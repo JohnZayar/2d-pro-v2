@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.1
+ * app.js — 2D Agent Offline v1.0.2
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -24,9 +24,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=2';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=2';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=2';
+import * as db from './lib/db.js?v=3';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=3';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=3';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -38,7 +38,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -322,6 +322,7 @@ async function enterApp() {
     currentSessionId = null;
     try { currentSessionId = localStorage.getItem(LS_SESSION) || ''; } catch (e) {}
     await ensureTodaySessions();
+    await ensurePersonCodes();
     await refreshSession();
     updateAgentReminders().catch(() => {});
     setInterval(() => { updateAgentReminders().catch(() => {}); }, 30000);
@@ -375,12 +376,21 @@ async function getAgentSessions() {
     return out.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
 }
 
-/** Pick the latest open session (local-first). */
-async function refreshSession() {
+/** Pick the current session by DATE + TIME OF DAY (Pho Dec 8 09:17:
+ *  "သူ့ဘာသာ Dateနဲ့ပွဲစဥ်ဖွင့်မယ်" — the session opens by itself.
+ *  Morning (before 12:00) → မနက်ပိုင်း, afternoon (from 12:00) → ညနေပိုင်း.
+ *  The manual Session dropdown stays for viewing other sessions.
+ *  `now` is injectable for tests; callers pass nothing. */
+async function refreshSession(now) {
+    now = now || new Date();
     try {
         const sessions = await getAgentSessions();
         const open = sessions.filter((s) => s.is_open !== false && !s.closed);
-        const pick = open[0] || sessions[0] || null;
+        const todayStr = formatDateStr(now);
+        const isAMNow = now.getHours() < 12;
+        const todays = open.filter((s) => (s.date || '') === todayStr);
+        const timePick = todays.find((s) => ((s.timeType || '') === 'မနက်ပိုင်း') === isAMNow) || null;
+        const pick = timePick || open[0] || sessions[0] || null;
         // Never move the working session while unsaved pending entries exist.
         if (pick && pick.id !== currentSessionId && !pendingEntries.length) {
             currentSessionId = pick.id;
@@ -411,6 +421,7 @@ async function refreshSession() {
         console.warn('[agent-offline] refreshSession failed', e);
     }
 }
+window.refreshSession = refreshSession; // harness + console can drive the pick with a fixed Date
 
 /** ⏰ Session-close countdown banner for the agent's current session. */
 async function updateAgentReminders() {
@@ -659,6 +670,42 @@ async function getPlayers() {
     }
 }
 
+/* ================= Person 4-digit codes (Pho Dec 8 09:18/09:22) ============
+   The app AUTO-assigns a unique 4-digit code (ကုတ်) to each person when the
+   person is added — "App က သူ့အလိုလို ပေးမယ်". Same name → different code.
+   The code has NOTHING to do with the voucher number (NO). Zero-padded
+   (e.g. 0042). Stable once assigned; never changes; no editing UI. */
+function _pickFreeCode(used) {
+    for (let i = 0; i < 200; i++) {
+        const c = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+        if (!used.has(c)) return c;
+    }
+    for (let n = 0; n < 10000; n++) {
+        const c = String(n).padStart(4, '0');
+        if (!used.has(c)) return c;
+    }
+    return null; // all 10,000 codes taken — practically unreachable
+}
+async function nextPersonCode() {
+    const players = await db.getAll('players').catch(() => []);
+    return _pickFreeCode(new Set(players.map((p) => p.code).filter(Boolean)));
+}
+/** Backfill: persons added before codes existed (e.g. Zz on Pho's phone)
+ *  get one assigned on load, persisted. Never touches existing codes. */
+async function ensurePersonCodes() {
+    const players = await db.getAll('players').catch(() => []);
+    const missing = players.filter((p) => !p.code);
+    if (!missing.length) return;
+    const used = new Set(players.map((p) => p.code).filter(Boolean));
+    for (const p of missing) {
+        const c = _pickFreeCode(used);
+        if (!c) continue;
+        used.add(c);
+        try { await db.put('players', Object.assign({}, p, { code: c })); } catch (e) {}
+    }
+}
+window.ensurePersonCodes = ensurePersonCodes;
+
 window.openPlayerModal = function openPlayerModal(editId) {
     editingPlayerId = editId || null;
     document.getElementById('playerModalTitle').textContent = editId ? '✏️ လူ ပြင်မည်' : '👥 လူအသစ်';
@@ -702,7 +749,8 @@ window.savePlayer = async function savePlayer() {
             showToast('✅ ပြင်ပြီးပြီ');
         } else {
             await db.put('players', {
-                id: uid(), name, phone, commission, multiplier, created: Date.now()
+                id: uid(), name, phone, commission, multiplier,
+                code: (await nextPersonCode()) || '', created: Date.now()
             });
             showToast('✅ လူ ထည့်ပြီးပြီ');
         }
@@ -760,6 +808,7 @@ async function renderPlayers() {
         return '<div class="player-row">' +
             '<div class="player-info" onclick="openPlayerModal(\'' + p.id + '\')">' +
                 '<div class="player-name">👤 ' + escHtml(p.name) + '</div>' +
+                (p.code ? '<div class="player-code">ကုတ်: ' + escHtml(p.code) + '</div>' : '') +
                 (p.phone ? '<div class="player-phone">📞 ' + escHtml(p.phone) + '</div>' : '') +
                 '<div class="player-sess">ဒီ session: ' + formatMoney(t.amount) + '</div>' +
             '</div>' +
@@ -1169,7 +1218,8 @@ window.renderRecordsView = async function renderRecordsView() {
     const prevSess = sessSel.value;
 
     // Per-person ONLY: no "__all" option in the player select.
-    let pHtml = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('');
+    // Option text shows the auto 4-digit code (same name → different code).
+    let pHtml = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('');
     playerSel.innerHTML = pHtml;
     if (prevPlayer && Array.from(playerSel.options).some((o) => o.value === prevPlayer)) {
         playerSel.value = prevPlayer;
@@ -1230,6 +1280,9 @@ window.renderRecordsView = async function renderRecordsView() {
     const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
     const voucherPlayers = [];
     let grandAmt = 0, grandCount = 0;
+    // Name → code (first person with that name; records link by name).
+    const codeByName = {};
+    players.forEach((p) => { if (p.code && !codeByName[p.name]) codeByName[p.name] = p.code; });
 
     playerOrder.forEach((k) => {
         const pRecs = byPlayer[k]; // already entry order
@@ -1253,7 +1306,7 @@ window.renderRecordsView = async function renderRecordsView() {
         const pCount = batches.reduce((s, b) => s + b.totalCount, 0);
         grandAmt += pAmt;
         grandCount += pCount;
-        voucherPlayers.push({ key: k, label: playerLabel(k), batches, totalAmt: pAmt, totalCount: pCount });
+        voucherPlayers.push({ key: k, label: playerLabel(k), code: codeByName[k] || '', batches, totalAmt: pAmt, totalCount: pCount });
     });
 
     lastVoucher = {
@@ -1267,10 +1320,13 @@ window.renderRecordsView = async function renderRecordsView() {
     };
 
     let html = '';
+    // Receipt sheet header: which session this sheet belongs to, so a
+    // photographed sheet is self-contained (Pho Dec 8 09:21 — receipt).
+    html += '<div class="v-sheet-head">🧾 ဘောက်ချာ · ' + escHtml(sessName) + '</div>';
     voucherPlayers.forEach((p, pIdx) => {
         if (pIdx > 0) html += '<div style="border-top:1px dashed #3b82f6;margin:12px 0;opacity:0.5"></div>';
         html += '<div class="v-player-block">' +
-            '<div class="v-player-name">' + escHtml(p.label) + '</div>';
+            '<div class="v-player-name">' + escHtml(p.label) + (p.code ? ' <span class="v-code">ကုတ် ' + escHtml(p.code) + '</span>' : '') + '</div>';
         p.batches.forEach((b) => {
             html += '<div class="v-batch">' +
                 '<div class="v-batch-no" onclick="openBatchDetail(\'' + escHtml(p.key) + '\',' + b.no + ')" title="အသေးစိတ် ကြည့်ရန် (ပြင်/ဖျက်)">' + escHtml(b.label) + '</div>' +
@@ -1365,7 +1421,7 @@ function buildVoucherText() {
     const lines = [];
     v.players.forEach((p, pi) => {
         if (pi > 0) lines.push('');
-        lines.push(p.label);
+        lines.push(p.label + (p.code ? ' [ကုတ် ' + p.code + ']' : ''));
         p.batches.forEach((b, bi) => {
             if (bi > 0) lines.push('');
             lines.push(b.label);
@@ -1427,7 +1483,7 @@ window.printVoucher = function printVoucher() {
     const area = $('printArea');
     let body = '';
     v.players.forEach((p) => {
-        body += '<div class="pr-player">' + escHtml(p.label) + '</div>';
+        body += '<div class="pr-player">' + escHtml(p.label) + (p.code ? ' <span class="pr-code">ကုတ် ' + escHtml(p.code) + '</span>' : '') + '</div>';
         p.batches.forEach((b) => {
             body += '<div class="pr-batch">' + escHtml(b.label) +
                 (b.time ? ' <span class="pr-time">' + escHtml(b.time) + '</span>' : '') + '</div>' +
@@ -1661,7 +1717,8 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     if (!existing) {
         try {
             await db.put('players', {
-                id: uid(), name, phone: '', commission: 0, multiplier: 80, created: Date.now()
+                id: uid(), name, phone: '', commission: 0, multiplier: 80,
+                code: (await nextPersonCode()) || '', created: Date.now()
             });
         } catch (e) { showToast('❌ သိမ်းမရပါ: ' + e.message); return; }
     }

@@ -82,7 +82,7 @@ button { font-family: inherit; }
     font-size: 18px; width: 40px; height: 40px; border-radius: 10px; cursor: pointer;
 }
 
-.app-main { padding: 14px; display: flex; flex-direction: column; gap: 14px; max-width: 640px; width: 100%; margin: 0 auto; }
+.app-main { padding: 14px; display: flex; flex-direction: column; gap: 14px; max-width: 640px; width: 100%; margin: 0 auto; flex: 1; }
 
 .session-banner {
     background: linear-gradient(135deg, #1a2436 0%, #141d31 100%);
@@ -224,6 +224,11 @@ button { font-family: inherit; }
     width: 100%; max-width: 400px; border-radius: 18px; padding: 20px;
     border: 1px solid var(--border);
     display: flex; flex-direction: column; gap: 12px;
+    /* Pho Dec 8 09:16: the card is taller than a phone screen (name + PIN
+       change + Admin PIN + reset) — without a scroll the Admin PIN save
+       button sits below the fold and can never be reached. Same cap as
+       .board-card (94vh) so every modal scrolls. */
+    max-height: 94vh; overflow-y: auto;
 }
 .settings-row {
     display: flex; justify-content: space-between; align-items: center;
@@ -430,6 +435,34 @@ select.field-input { appearance: auto; }
 .voucher-actions {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
 }
+
+/* ---------- Voucher top (v1.0.2 rev — Pho Dec 8 09:24: controls COMPACT,
+   each in its own place at the top; NO single horizontally-scrolling bar —
+   everything visible at once with tight spacing. Sticky under the app
+   header, like the entry topbar, so the controls stay reachable while the
+   paper scrolls. The paper fills the page below.) ---------- */
+#screen-records { gap: 8px; flex: 1; min-height: 0; }
+.voucher-top {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 8px;
+    background: linear-gradient(160deg, var(--card) 0%, #141d31 100%);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    position: sticky; top: 64px; z-index: 40;
+}
+.voucher-top-row { display: flex; align-items: center; gap: 6px; }
+.voucher-top-row .back-btn { padding: 8px 12px; font-size: 14px; }
+.voucher-top-select {
+    flex: 1; min-width: 0;
+    padding: 8px 10px; font-size: 14px;
+}
+.voucher-top .win-row-bar {
+    flex: 1; min-width: 0; margin: 0;
+    display: flex; align-items: center; gap: 6px;
+}
+.voucher-top .btn-action { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+.voucher-actions-row .btn-action { flex: 1; }
+#screen-records .voucher-content { flex: 1; min-height: 0; }
 .btn-action {
     background: linear-gradient(160deg, #1a2436 0%, #141d31 100%);
     border: 1px solid var(--border); color: var(--text);
@@ -685,6 +718,15 @@ select.field-input { appearance: auto; }
     padding: 4px 2px 8px;
     border-bottom: 1px solid var(--border);
 }
+/* Person 4-digit code (Pho Dec 8 09:18/09:22, auto-assigned by the app):
+   shown next to the name on the voucher so same-named persons are
+   distinguishable on the receipt photo. */
+.v-code { font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 1px; }
+/* Receipt sheet header: session + date, so a photographed sheet is
+   self-contained (which draw it belongs to). */
+.v-sheet-head { font-size: 13px; color: var(--muted); font-weight: 700; padding: 2px 2px 8px; }
+/* Person code in the people list (same code as on the voucher). */
+.player-code { font-size: 12px; color: var(--muted); margin-top: 2px; letter-spacing: 1px; }
 .v-batch {
     display: flex; flex-direction: column; gap: 6px;
     background: rgba(0,0,0,.18);

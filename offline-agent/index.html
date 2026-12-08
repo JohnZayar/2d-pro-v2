@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.1 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.2 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -198,22 +198,25 @@ window.addEventListener('load', () => {
         </section>
 
         <!-- ===== SCREEN: RECORDS (ဘောက်ချာ — per-person ONLY; All behind a button) ===== -->
+        <!-- v1.0.2 rev (Pho Dec 8 09:24): controls COMPACT, each in its own
+             place at the top (NO single scrolling bar — everything visible
+             at once, tight spacing); the voucher paper fills the page below. -->
         <section id="screen-records" class="screenpane" hidden>
-            <div class="screen-head">
-                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
-                <h2>📋 ဘောက်ချာ</h2>
-                <span></span>
-            </div>
-            <label class="field-label" for="recordsPlayer">လူ ရွေးပါ</label>
-            <select id="recordsPlayer" class="field-input"></select>
-            <label class="field-label" for="recordsSession">Session</label>
-            <select id="recordsSession" class="field-input"></select>
-            <div id="winRow" class="win-row-bar" style="margin:8px 0"></div>
-            <div class="voucher-actions">
-                <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
-                <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
-                <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
-                <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
+            <div class="voucher-top" id="voucherTop">
+                <div class="voucher-top-row">
+                    <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                    <select id="recordsPlayer" class="field-input voucher-top-select" title="လူ ရွေးပါ" aria-label="လူ ရွေးပါ"></select>
+                    <select id="recordsSession" class="field-input voucher-top-select" title="Session" aria-label="Session"></select>
+                </div>
+                <div class="voucher-top-row">
+                    <div id="winRow" class="win-row-bar"></div>
+                    <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
+                </div>
+                <div class="voucher-top-row voucher-actions-row">
+                    <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
+                    <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
+                    <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
+                </div>
             </div>
             <div id="recordsViewContent" class="voucher-content"></div>
         </section>
@@ -459,7 +462,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.1</b>
+            <b id="settingsAppVersion">v1.0.2</b>
         </div>
         <div>
             <label class="field-label" for="settingsAgentNameInput">နာမည် ပြင်မည်</label>
@@ -487,7 +490,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>

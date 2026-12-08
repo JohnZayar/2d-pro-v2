@@ -1,4 +1,4 @@
-/* 2D Agent Offline v1.0.1 — caching service worker.
+/* 2D Agent Offline v1.0.2 — caching service worker.
  * First load downloads the shell once; repeat opens serve from cache
  * (stale-while-revalidate), so the app opens instantly even offline or on
  * a 0.2KB/s link, and fixes still arrive automatically on the next load
@@ -7,16 +7,16 @@
  * NOTE: the service worker only runs on the web (https origin). In the
  * APK WebView (file://) there is no serviceWorker, so registration in
  * app.js is guarded and the APK needs no cache at all (files are local). */
-const CACHE_NAME = 'a2d-shell-v1.0.1';
+const CACHE_NAME = 'a2d-shell-v1.0.2';
 const SHELL = [
     './',
     './index.html',
-    './app.js?v=2',
-    './style.css?v=2',
+    './app.js?v=3',
+    './style.css?v=3',
     './manifest.json',
-    './lib/db.js?v=2',
-    './lib/parser.js?v=2',
-    './lib/utils.js?v=2',
+    './lib/db.js?v=3',
+    './lib/parser.js?v=3',
+    './lib/utils.js?v=3',
     './icon-192.png',
     './icon-512.png',
 ];
