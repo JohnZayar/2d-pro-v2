@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.10
+ * app.js — 2D Agent Offline v1.0.11
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=11';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=11';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=11';
+import * as db from './lib/db.js?v=12';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=12';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=12';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.10';
+const APP_VERSION = '1.0.11';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -461,41 +461,19 @@ async function refreshSession(now) {
 }
 window.refreshSession = refreshSession; // harness + console can drive the pick with a fixed Date
 
-/** ⏰ Session-close countdown banner for the agent's current session. */
+/** ⏰ Session-close countdown banner — REMOVED v1.0.11 (Pho Dec 8 16:01:
+ *  "၁၁:၅၅ / 3:55 ကြိုပိတ်ဖြုတ်မယ်"). The 11:55 / 15:55 clock cutoff is
+ *  gone, so there is nothing to count down to. Kept as a hide-only no-op
+ *  so the init + 30s-interval callers keep working; the bar never shows. */
 async function updateAgentReminders() {
     const bar = document.getElementById('reminderBar');
-    if (!bar || !currentSessionId) { if (bar) bar.style.display = 'none'; return; }
-    try {
-        const s = await db.get('sessions', currentSessionId).catch(() => null);
-        if (!s || !s.date || s.closed) { bar.style.display = 'none'; return; }
-        const now = new Date();
-        const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
-        const [hh, mi] = isAM ? [11, 55] : [15, 55];
-        const parts = String(s.date).split('.');
-        let cutoff;
-        if (parts.length === 3) {
-            cutoff = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), hh, mi, 0);
-        } else {
-            return;
-        }
-        const msLeft = cutoff.getTime() - now.getTime();
-        if (msLeft > 0 && msLeft <= 15 * 60 * 1000) {
-            const mins = Math.max(1, Math.ceil(msLeft / 60000));
-            bar.className = 'reminder-bar warn';
-            bar.textContent = `⏰ ${mins} မိနစ် အလို — ထိုးခွင့် ပိတ်တော့မယ်`;
-            bar.style.display = '';
-            if (!_agentRemind.warned[s.id]) {
-                _agentRemind.warned[s.id] = true;
-                try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
-            }
-        } else {
-            bar.style.display = 'none';
-        }
-    } catch (e) { /* ignore */ }
+    if (bar) bar.style.display = 'none';
 }
 
 /** Session lock (same rules as online Agent): manually closed → locked;
- *  winning number entered → locked; past the 11:55 / 15:55 cutoff → locked. */
+ *  winning number entered → locked. v1.0.11 (Pho Dec 8 16:01 — "၁၁:၅၅ /
+ *  3:55 ကြိုပိတ်ဖြုတ်မယ်"): NO clock cutoff anymore — a session never
+ *  locks just because the time passed 11:55 / 15:55. */
 async function isAgentSessionLocked(sessionId) {
     if (!sessionId) return { locked: false };
     const [s, wins] = await Promise.all([
@@ -505,18 +483,6 @@ async function isAgentSessionLocked(sessionId) {
     if (!s) return { locked: false };
     if (s.closed) return { locked: true, reason: 'အချိန်ပြည့်လို့ပိတ်သွားပါပြီ' };
     if (wins && wins.length) return { locked: true, reason: 'ပေါက်ဂဏန်း ထည့်ပြီးပြီ' };
-    if (s.date) {
-        const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
-        const [hh, mm] = isAM ? [11, 55] : [15, 55];
-        const parts = String(s.date).split('.');
-        let cutoff;
-        if (parts.length === 3) {
-            cutoff = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), hh, mm, 0);
-        } else {
-            cutoff = new Date(s.date + `T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
-        }
-        if (!isNaN(cutoff.getTime()) && new Date() > cutoff) return { locked: true, reason: 'ထိုးခွင့် ပိတ်ပြီ' };
-    }
     return { locked: false };
 }
 
