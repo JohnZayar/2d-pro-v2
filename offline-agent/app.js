@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.3
+ * app.js — 2D Agent Offline v1.0.4
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -30,9 +30,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=4';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=4';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=4';
+import * as db from './lib/db.js?v=5';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=5';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=5';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -44,7 +44,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.3';
+const APP_VERSION = '1.0.4';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -847,14 +847,17 @@ async function renderPlayers() {
         return;
     }
     emptyEl.hidden = true;
+    // v1.0.4 (Pho Dec 8 11:27): ONE person = ONE line — name + code +
+    // session total + delete, all on the same row. 30+ people must be
+    // scannable without scrolling through big cards. Phone is NOT shown
+    // here (still editable in the person modal).
     listEl.innerHTML = players.map((p) => {
         const t = totals[p.name] || { amount: 0, count: 0 };
         return '<div class="player-row">' +
             '<div class="player-info" onclick="openPlayerModal(\'' + p.id + '\')">' +
-                '<div class="player-name">👤 ' + escHtml(p.name) + (isAkanPerson(p) ? ' <span class="akan-tag">🔄 အကန်ဒိုင်</span>' : '') + '</div>' +
-                (p.code ? '<div class="player-code">ကုတ်: ' + escHtml(p.code) + '</div>' : '') +
-                (p.phone ? '<div class="player-phone">📞 ' + escHtml(p.phone) + '</div>' : '') +
-                '<div class="player-sess">ဒီ session: ' + (isAkanPerson(p) && t.amount ? '⬆️ ' : '') + formatMoney(t.amount) + '</div>' +
+                '<span class="player-name">👤 ' + escHtml(p.name) + (isAkanPerson(p) ? ' <span class="akan-tag">🔄 အကန်ဒိုင်</span>' : '') + '</span>' +
+                (p.code ? '<span class="player-code">ကုတ်: ' + escHtml(p.code) + '</span>' : '') +
+                '<span class="player-sess">ဒီ session: ' + (isAkanPerson(p) && t.amount ? '⬆️ ' : '') + formatMoney(t.amount) + '</span>' +
             '</div>' +
             '<button class="rec-del" onclick="deletePlayer(\'' + p.id + '\')" title="ဖျက်မည်">×</button>' +
         '</div>';
@@ -1231,14 +1234,44 @@ window.toggleAllVoucher = async function toggleAllVoucher() {
     await renderRecordsView();
 };
 
+/* ================= Secret 2D-ledger unlock (Pho Dec 8 11:37–11:41) =====
+ *  The ledger-opening code is HIDDEN — there is NO Admin PIN field anywhere
+ *  in Settings anymore (removed in v1.0.4). Instead the Settings ပေါက်သီး
+ *  field does double duty: 2 digits = winning number (unchanged); the exact
+ *  6-digit code below PERMANENTLY unlocks the ledger (persisted flag —
+ *  opens the 2D ledger file, never closes again). A WRONG 6-digit entry
+ *  unlocks nothing and is NOT saved as a win. The code lives ONLY here
+ *  (app.js, the check itself) — never in docs, memory, or GOAL.md. */
+const LEDGER_UNLOCK_CODE = '650669';
+
 /** Save the winning number for the current session (manual — no Master
  *  to sync it from). v1.0.3 (Pho Dec 8 09:49): entered in SETTINGS, not on
  *  the voucher — the voucher/banner only DISPLAY it. Entering a win locks
- *  the session for further entry, same as the online rule. */
+ *  the session for further entry, same as the online rule.
+ *  v1.0.4: the same field also takes the secret 6-digit ledger code —
+ *  see LEDGER_UNLOCK_CODE above. */
 window.saveWinningNumber = async function saveWinningNumber() {
     const sessId = currentSessionId || ($('recordsSession') || {}).value;
     if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
-    let num = (($('winNumberInput') || {}).value || '').replace(/\D/g, '').slice(0, 2);
+    const raw = (($('winNumberInput') || {}).value || '').replace(/\D/g, '');
+    // 6 digits = the secret ledger code, NOT a winning number.
+    if (raw.length === 6) {
+        const inp = $('winNumberInput');
+        if (raw === LEDGER_UNLOCK_CODE) {
+            await persistLedgerUnlock();
+            if (inp) inp.value = '';
+            await refreshWinSection();
+            window.closeSettings();
+            window.openScreen('ledger2d');
+            showToast('✅ 2D လည်ဂျာ ဖွင့်ပြီးပြီ');
+            return;
+        }
+        if (inp) inp.value = '';
+        await refreshWinSection();
+        showToast('❌ ကုတ် မှားနေတယ်');
+        return;
+    }
+    const num = raw.slice(0, 2);
     if (num.length !== 2) { showToast('ဂဏန်း ၂ လုံး ထည့်ပါ'); return; }
     const existing = await _getWins(sessId);
     if (existing.length) {
@@ -2033,25 +2066,11 @@ window.openSettings = async function openSettings() {
     const sv = document.getElementById('settingsAppVersion');
     if (sv) sv.textContent = 'v' + APP_VERSION;
     $('settingsModal').hidden = false;
-    await refreshAdminPinSection();
     await refreshWinSection();
 };
 
 window.closeSettings = function closeSettings() {
     $('settingsModal').hidden = true;
-};
-
-/** Agent name change (Settings). */
-window.saveAgentName = async function saveAgentName() {
-    const name = (document.getElementById('settingsAgentNameInput') || {}).value || '';
-    if (!name.trim()) { showToast('နာမည် ထည့်ပါ'); return; }
-    agentName = name.trim();
-    try { localStorage.setItem(LS_AGENT_NAME, agentName); } catch (e) {}
-    const hn = document.getElementById('headerAgentName');
-    if (hn) hn.textContent = agentName;
-    const nm = document.getElementById('settingsAgentName');
-    if (nm) nm.textContent = agentName;
-    showToast('✅ နာမည် ချိန်းပြီးပြီ');
 };
 
 /* ================= Daily (တနေ့စာ) ================= */
@@ -2452,7 +2471,7 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
     }
 };
 
-/* ================= LEDGERS (hidden — permanent Settings Admin PIN unlock) ================= */
+/* ================= LEDGERS (hidden — permanent SECRET-CODE unlock) ================= */
 // Pho Dec 8 (CORRECTED 10:02 — supersedes the 08:32 per-session rule):
 // BOTH ledgers — ကြီးငယ် AND the usual 2D ledger — are HIDDEN COMPLETELY
 // by default. No trace anywhere: no tab/card/menu/drawer item, no ledger
@@ -2460,12 +2479,13 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
 // app must not know a ledger is in it. The per-session open/close
 // ("ပင်ထည့်လိုက်ရင်ပွင့်ဆိုတာ ခုလိုပိတ်လိုက်ဖွင့်လိုက်မဟုတ်ဘူး") is WRONG
 // and removed — there is no re-lock, no lock button, no re-hide.
-// The PIN is entered in SETTINGS (neutral 'Admin PIN' label — the field
-// never mentions the ledger, or Settings would leak it). A correct PIN
-// unlocks PERMANENTLY (persisted flag in app_settings): the ledgers stay
-// visible across leave/restart and NEVER re-hide. First time: set the PIN
-// (4+ digits). Later: enter it. Only a user who needs the ledger asks Pho
-// for it ("ဆရာရေ လည်ဂျာ ပါမှ ကျွန်တော် အဆင်ပြေတာ") — then Pho opens it
+// v1.0.4 (Pho Dec 8 11:37–11:41): the unlock is SECRET — there is NO Admin
+// PIN field anywhere in Settings anymore. The code is entered in the
+// Settings ပေါက်သီး field (6 digits; see LEDGER_UNLOCK_CODE near
+// saveWinningNumber). A correct code unlocks PERMANENTLY (persisted flag
+// in app_settings): the ledgers stay visible across leave/restart and
+// NEVER re-hide. Only a user who needs the ledger asks Pho for it
+// ("ဆရာရေ လည်ဂျာ ပါမှ ကျွန်တော် အဆင်ပြေတာ") — then Pho opens it
 // for good. No re-lock UI (Pho did not ask for one).
 // Pho Dec 8 10:03: the unlocked 2D ledger is the MASTER-style big ledger
 // — 10×10 grid, vertically scrollable, Limite shown (see renderLedgerGrid).
@@ -2483,75 +2503,21 @@ async function restoreLedgerUnlock() {
 }
 window.restoreLedgerUnlock = restoreLedgerUnlock; // harness + console can drive it
 
-/** Persist the permanent unlock (called on every successful Admin PIN). */
+/** Persist the permanent unlock (called on the correct secret code). */
 async function persistLedgerUnlock() {
     try { await db.put('app_settings', { id: 'ledger_unlocked', value: '1' }); } catch (e) {}
     ledgerUnlocked = true;
     updateLedgerCard();
 }
 
-async function ledgerPinHash(pin) {
-    return offSha256Hex('a2dledgerpin:' + pin);
-}
-
-async function isLedgerPinSet() {
-    try {
-        return !!(await db.get('app_settings', 'ledger_pin_hash'));
-    } catch (e) { return false; }
-}
-
-async function checkLedgerPin(pin) {
-    const stored = (await db.get('app_settings', 'ledger_pin_hash')) || {};
-    const hash = stored.value || '';
-    return !!hash && (await ledgerPinHash(pin)) === hash;
-}
-
 /** Show/hide BOTH ledger home cards. Hidden by default — they only exist
- *  once the Settings Admin PIN has permanently unlocked them. */
+ *  once the secret code has permanently unlocked them. */
 function updateLedgerCard() {
     const card2d = $('ledger2dCard');
     if (card2d) card2d.hidden = !ledgerUnlocked;
     const cardBs = $('bsCard');
     if (cardBs) cardBs.hidden = !ledgerUnlocked;
 }
-
-/** Refresh the Settings Admin PIN section (set flow vs unlock flow). */
-async function refreshAdminPinSection() {
-    const set = await isLedgerPinSet();
-    const wrap = $('adminPinConfirmWrap');
-    if (wrap) wrap.style.display = set ? 'none' : '';
-    const btn = $('btnAdminPin');
-    if (btn) btn.textContent = set ? '🔑 Admin PIN ဖွင့်မည်' : '🔑 Admin PIN သတ်မှတ်မည်';
-    const hint = $('adminPinHint');
-    if (hint) hint.textContent = set ? '' : 'Admin PIN မသတ်မှတ်ရသေးပါ';
-}
-
-/** Submit the Settings Admin PIN: set (first time) or unlock. A correct PIN
- *  PERMANENTLY unlocks both ledgers (persisted flag — stays open across
- *  leave/restart, never re-hides); Settings closes so the ledger cards
- *  are visible on the home menu. Wrong PIN keeps everything hidden. */
-window.submitAdminPin = async function submitAdminPin() {
-    const pin = ($('adminPinInput').value || '').trim();
-    if (!/^\d{4,}$/.test(pin)) { showToast('PIN ၄ လုံး အနည်းဆုံး ထည့်ပါ'); return; }
-    const set = await isLedgerPinSet();
-    if (!set) {
-        const confirmPin = ($('adminPinConfirmInput').value || '').trim();
-        if (pin !== confirmPin) { showToast('PIN နှစ်ခု မတူပါ'); return; }
-        await db.put('app_settings', { id: 'ledger_pin_hash', value: await ledgerPinHash(pin) });
-        await persistLedgerUnlock();
-        $('adminPinInput').value = '';
-        $('adminPinConfirmInput').value = '';
-        window.closeSettings();
-        showToast('✅ Admin PIN သတ်မှတ်ပြီးပြီ');
-        return;
-    }
-    const ok = await checkLedgerPin(pin);
-    if (!ok) { showToast('❌ PIN မှားနေတယ်'); return; }
-    await persistLedgerUnlock();
-    $('adminPinInput').value = '';
-    window.closeSettings();
-    showToast('✅ Admin PIN မှန်ပါတယ်');
-};
 
 /** 2D ledger grid 00–99 — MASTER-style big ledger (Pho Dec 8 10:03):
  *  "မာစတာလိုလည်ဂျာ အကြီးအပေါ်အောက်ရွေ့ကြည့်ရတဲ့လည်ဂျာ Limiteပါတဲ့ဟာ".
@@ -2771,7 +2737,7 @@ function bindUI() {
     on('dailyPlayer', 'change', () => window.renderDaily());
     // Big-small ledger
     on('bsSession', 'change', () => window.renderBigSmall());
-    // Hidden 2D ledger (tab appears only after the Settings Admin PIN unlock)
+    // Hidden 2D ledger (tab appears only after the secret-code unlock)
     on('ledgerSession', 'change', () => window.renderLedger2d());
     on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
     // Home menu cards

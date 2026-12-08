@@ -225,8 +225,8 @@ button { font-family: inherit; }
     border: 1px solid var(--border);
     display: flex; flex-direction: column; gap: 12px;
     /* Pho Dec 8 09:16: the card is taller than a phone screen (name + PIN
-       change + Admin PIN + reset) — without a scroll the Admin PIN save
-       button sits below the fold and can never be reached. Same cap as
+       change + win + reset) — without a scroll the App Reset button sits
+       below the fold and can never be reached. Same cap as
        .board-card (94vh) so every modal scrolls. */
     max-height: 94vh; overflow-y: auto;
 }
@@ -276,6 +276,13 @@ button { font-family: inherit; }
     min-height: 128px; justify-content: center;
 }
 .menu-card:active { transform: scale(.95); border-color: var(--accent); }
+/* v1.0.4 (Pho Dec 8 11:33 — v1.0.3 BUG): .menu-card sets display:flex,
+   which BEATS the UA [hidden] rule, so the ledger cards stayed VISIBLE
+   while locked (and their taps hit the silent openScreen guard — "နှိပ်မရ").
+   Every other hidden element in this file already has an explicit
+   [hidden] override (.screenpane, .modal, .screen, #entryKeypad…);
+   .menu-card was the one miss. */
+.menu-card[hidden] { display: none; }
 .menu-icon { font-size: 38px; line-height: 1; }
 .menu-label { font-size: 16px; font-weight: 800; }
 .menu-sub { font-size: 11px; color: var(--muted); }
@@ -312,16 +319,18 @@ button { font-family: inherit; }
 .player-row {
     background: linear-gradient(160deg, var(--card) 0%, #141d31 100%);
     border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 12px 14px;
+    border-radius: var(--radius); padding: 8px 12px;
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     box-shadow: var(--shadow);
     transition: transform .12s ease;
 }
 .player-row:active { transform: scale(.99); }
-.player-info { flex: 1; cursor: pointer; }
-.player-name { font-size: 16px; font-weight: 800; }
+/* v1.0.4 (Pho Dec 8 11:27): ONE person = ONE line — name + code + session
+   total on a single row (no stacked card). 30+ people stay scannable. */
+.player-info { flex: 1; cursor: pointer; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.player-name { font-size: 16px; font-weight: 800; flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player-phone { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.player-sess { font-size: 12px; color: var(--green); margin-top: 4px; }
+.player-sess { font-size: 12px; color: var(--green); margin-top: 0; white-space: nowrap; flex-shrink: 0; }
 .rec-player {
     display: block; font-size: 11px; font-weight: 400;
     color: var(--muted); margin-top: 2px;
@@ -515,12 +524,17 @@ select.field-input { appearance: auto; }
     border: 1px solid var(--border); border-radius: 8px;
     padding: 6px; font-size: 12px; font-weight: 700;
 }
+/* v1.0.4 (Pho Dec 8 11:30): the person picker sits IN the topbar as the
+   third box — [‹ ပင်မ | session | picker] in one row, actions below.
+   The fieldwrap's own width:100% rule is overridden here (higher
+   specificity) so the picker shares the row instead of filling it. */
+.entry-topbar .entry-player-fieldwrap { flex: 1.2 1 0; width: auto; min-width: 0; }
 #entrySyncPill { font-size: 13px; white-space: nowrap; }
 
-/* v1.0.3 (Pho Dec 8 09:52): picker + actions are COMPACT HORIZONTAL
-   rows, row by row — the picker is its own full-width row (small text,
-   single line, no wrap), the action buttons their own row below.
-   No squeezed vertical boxes. */
+/* v1.0.4 (Pho Dec 8 11:30): the playerbar now holds ONLY the action
+   buttons row — the picker moved up into the topbar (row 1). The top is
+   just 2 rows: [‹ ပင်မ | session | picker] + actions. No squeezed
+   vertical boxes. */
 .entry-playerbar {
     display: flex; flex-direction: column; gap: 6px;
 }
@@ -741,7 +755,7 @@ select.field-input { appearance: auto; }
    self-contained (which draw it belongs to). */
 .v-sheet-head { font-size: 13px; color: var(--muted); font-weight: 700; padding: 2px 2px 8px; }
 /* Person code in the people list (same code as on the voucher). */
-.player-code { font-size: 12px; color: var(--muted); margin-top: 2px; letter-spacing: 1px; }
+.player-code { font-size: 12px; color: var(--muted); margin-top: 0; letter-spacing: 1px; white-space: nowrap; flex-shrink: 0; }
 .v-batch {
     display: flex; flex-direction: column; gap: 6px;
     background: rgba(0,0,0,.18);
