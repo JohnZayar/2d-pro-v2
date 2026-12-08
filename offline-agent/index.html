@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.3 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.4 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -107,23 +107,22 @@ window.addEventListener('load', () => {
 
         <!-- ===== SCREEN: ENTRY (စာရင်းသွင်းရန်) — v1 POS style ===== -->
         <section id="screen-entry" class="screenpane" hidden>
+            <!-- v1.0.4 (Pho Dec 8 11:30): the top is just 2 rows — row 1 holds
+                 THREE boxes [‹ ပင်မ | session | person picker], row 2 is the
+                 action buttons. No wasted empty space in the session box. -->
             <div class="entry-topbar">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
                 <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
-            </div>
-
-            <!-- v1.0.3 (Pho Dec 8 09:52): picker + actions are COMPACT
-                 HORIZONTAL rows, row by row — the picker is its own full-width
-                 row (small text, single line, no wrap), the action buttons
-                 their own row below. No squeezed vertical boxes. -->
-            <div class="entry-playerbar">
-                <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
-                    <option value="">-- ထိုးသား ရွေးပါ --</option>
-                </select>
                 <div class="entry-player-fieldwrap">
                 <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
                 <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
                 </div>
+            </div>
+
+            <div class="entry-playerbar">
+                <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
+                    <option value="">-- ထိုးသား ရွေးပါ --</option>
+                </select>
                 <div class="entry-player-actions">
                 <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
                 <button class="top-btn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
@@ -497,13 +496,12 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.3</b>
+            <b id="settingsAppVersion">v1.0.4</b>
         </div>
-        <div>
-            <label class="field-label" for="settingsAgentNameInput">နာမည် ပြင်မည်</label>
-            <input type="text" id="settingsAgentNameInput" class="field-input" placeholder="ကိုယ့်နာမည်" autocomplete="off">
-        </div>
-        <button class="btn-primary" onclick="saveAgentName()">💾 နာမည် သိမ်းမည်</button>
+        <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
+             REMOVED — Settings stays compact. The ledger code is SECRET
+             (entered as 6 digits in the ပေါက်သီး field below); no ledger-PIN
+             field/button/status anywhere in Settings. -->
         <div style="margin-top:14px">
             <label class="field-label" for="pinOld">လက်ရှိ PIN</label>
             <input type="password" id="pinOld" class="field-input" inputmode="numeric" placeholder="လက်ရှိ PIN" autocomplete="off">
@@ -511,23 +509,14 @@ window.addEventListener('load', () => {
             <input type="password" id="pinNew" class="field-input" inputmode="numeric" placeholder="PIN အသစ် (၄ လုံး အနည်းဆုံး)" autocomplete="off">
         </div>
         <button class="btn-primary" onclick="offChangePin()">🔑 PIN ချိန်းမည်</button>
-        <div style="margin-top:14px">
-            <label class="field-label" for="adminPinInput">Admin PIN</label>
-            <input type="password" id="adminPinInput" class="field-input" inputmode="numeric" placeholder="Admin PIN ထည့်ပါ" autocomplete="off">
-            <div id="adminPinConfirmWrap" style="display:none;margin-top:8px">
-                <label class="field-label" for="adminPinConfirmInput">Admin PIN ထပ်ရိုက်</label>
-                <input type="password" id="adminPinConfirmInput" class="field-input" inputmode="numeric" placeholder="Admin PIN ထပ်ရိုက်" autocomplete="off">
-            </div>
-            <div id="adminPinHint" class="muted" style="margin-top:6px"></div>
-        </div>
-        <button class="btn-primary" id="btnAdminPin" onclick="submitAdminPin()">🔑 Admin PIN ဖွင့်မည်</button>
         <!-- v1.0.3 (Pho Dec 8 09:49): ပေါက်သီး lives HERE now — set it for the
-             current session; the voucher/banner only DISPLAY it. -->
+             current session; the voucher/banner only DISPLAY it.
+             v1.0.4: the same field takes the secret 6-digit ledger code. -->
         <div style="margin-top:14px">
             <label class="field-label">🏆 ပေါက်သီး</label>
             <div class="muted" id="winSettingsSession" style="margin-bottom:6px">—</div>
             <div style="display:flex;gap:6px;">
-                <input id="winNumberInput" type="text" inputmode="numeric" maxlength="2" placeholder="ပေါက်သီး ၂ လုံး" class="field-input" style="flex:1;min-width:0;" autocomplete="off">
+                <input id="winNumberInput" type="text" inputmode="numeric" maxlength="6" placeholder="ပေါက်သီး ၂ လုံး" class="field-input" style="flex:1;min-width:0;" autocomplete="off">
                 <button class="btn-primary" onclick="saveWinningNumber()" style="white-space:nowrap">🏆 ထည့်မည်</button>
             </div>
             <div id="winSettingsHint" class="muted" style="margin-top:6px"></div>
@@ -536,7 +525,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
