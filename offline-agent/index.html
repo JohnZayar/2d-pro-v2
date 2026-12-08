@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.8 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.9 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -280,14 +280,10 @@ window.addEventListener('load', () => {
             </div>
             <label class="field-label" for="ledgerSession">Session</label>
             <select id="ledgerSession" class="field-input"></select>
-            <!-- v1.0.3 (Pho Dec 8 10:03/10:08): Limite is set HERE (Master-style,
-                 stored on the session); the အကျွံ section below shows the
-                 excess over Limite, as its own separate list. -->
-            <div class="ledger-limit-row">
-                <span>Limite:</span>
-                <input type="number" id="ledgerLimitInput" class="field-input" inputmode="numeric" placeholder="0">
-                <button class="btn-action" id="ledgerLimitSaveBtn" type="button" onclick="saveLedgerLimit()">💾 သိမ်း</button>
-            </div>
+            <!-- v1.0.9 (Pho Dec 8 14:40): NO Limite input row anymore — the
+                 "Limite: X" label in the ledger meta row IS the editor
+                 (tap → inline input → ✔ in one go). The အကျွံ section
+                 below shows the excess over Limite, as its own list. -->
             <div id="ledgerContent" class="daily-content"></div>
             <div class="over-section">
                 <div class="over-head">
@@ -519,7 +515,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.8</b>
+            <b id="settingsAppVersion">v1.0.9</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -548,7 +544,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
