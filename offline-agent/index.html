@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.6 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.7 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -86,7 +86,7 @@ window.addEventListener('load', () => {
                 <button class="menu-card" id="bsCard">
                     <span class="menu-icon">🔢</span>
                     <span class="menu-label">ကြီးငယ်လည်ဂျာ</span>
-                    <span class="menu-sub">အစောင်ခွဲ · မျှ</span>
+                    <span class="menu-sub">အစောင်ခွဲ</span>
                 </button>
                 <button class="menu-card" id="dailyCard">
                     <span class="menu-icon">📅</span>
@@ -246,14 +246,19 @@ window.addEventListener('load', () => {
         </section>
 
         <!-- ===== SCREEN: BIG-SMALL LEDGER (ကြီးငယ်) ===== -->
+        <!-- v1.0.7 (Pho Dec 8 13:11–13:16): top row is 4 buttons — back +
+             Date (session picker) + အစောင်ခွဲ (10/20/30) + ကြီးငယ်/လည်ဂျာ
+             (sort toggle, shows the current order). No h2 title, no
+             Session dropdown, no split/divide rows in the body. Divide removed. -->
         <section id="screen-bigsmall" class="screenpane" hidden>
-            <div class="screen-head">
+            <div class="screen-head bs-head">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
-                <h2>🔢 ကြီးငယ်လည်ဂျာ</h2>
-                <span></span>
+                <button class="bs-top-btn" id="bsDateBtn" type="button">Date</button>
+                <button class="bs-top-btn" id="bsSplitBtn" type="button">အစောင်ခွဲ</button>
+                <button class="bs-top-btn" id="bsSortBtn" type="button">လည်ဂျာ</button>
             </div>
-            <label class="field-label" for="bsSession">Session</label>
-            <select id="bsSession" class="field-input"></select>
+            <div id="bsDatePanel" class="bs-panel" hidden></div>
+            <div id="bsSplitPanel" class="bs-panel" hidden></div>
             <div id="bsContent" class="daily-content"></div>
         </section>
 
@@ -273,7 +278,7 @@ window.addEventListener('load', () => {
                  excess over Limite, as its own separate list. -->
             <div class="ledger-limit-row">
                 <span>Limite:</span>
-                <input type="number" id="ledgerLimitInput" class="field-input" inputmode="numeric" placeholder="50000">
+                <input type="number" id="ledgerLimitInput" class="field-input" inputmode="numeric" placeholder="0">
                 <button class="btn-action" id="ledgerLimitSaveBtn" type="button" onclick="saveLedgerLimit()">💾 သိမ်း</button>
             </div>
             <div id="ledgerContent" class="daily-content"></div>
@@ -500,7 +505,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.6</b>
+            <b id="settingsAppVersion">v1.0.7</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -529,7 +534,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
