@@ -900,7 +900,13 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 
 /* voucher formula expansion (စာရင်းဖြေ) */
 .vx-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; font-size: 13px; font-weight: 400; letter-spacing: 0; }
-.vx-chip.win { color: #f5c542; font-weight: 700; }
+/* ITEM 3 (v1.0.13) — Master-style expansion lines + SMALL ပြင်/ဖျက်
+   text buttons (no trash icon, no giant sheet). */
+.vx-line { display: block; cursor: pointer; padding: 2px 0; }
+.vx-line.win { color: #f5c542; font-weight: 700; }
+.vx-line .vx-acts { margin-left: 8px; }
+.vx-act { padding: 2px 8px; font-size: 12px; font-weight: 700; border-radius: 6px; border: 1px solid #3b82f6; background: #1e3a5f; color: #fff; cursor: pointer; }
+.vx-act.vx-del { border-color: #ef4444; background: #7f1d1d; }
 .v-table tr.vx-row td { background: rgba(127, 127, 127, 0.08); }
 .v-table tr.vx-row td { text-align: left; }
 
@@ -1039,8 +1045,9 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ledger-meta > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ledger-meta #ledgerLimitLabel { flex-shrink: 0; }
 
-/* ITEM 3 — voucher line sheet: BIG text buttons, no trash-can icon. */
-.btn-big { width: 100%; padding: 16px; font-size: 18px; font-weight: 800; }
+/* ITEM 3 (v1.0.13) — the v1.0.12 giant voucher sheet is REMOVED (Pho Dec 8
+   20:38 "ဒီလိုမဟုတ်ဘူး"); the big-button class is gone with it. Small .vx-act
+   buttons live with the .vx-line rules below. */
 .btn-danger { margin-top: 10px; padding: 16px; font-size: 18px; font-weight: 800; background: linear-gradient(135deg, #dc2626, #b91c1c); color: #fff; border: none; border-radius: 12px; cursor: pointer; box-shadow: 0 4px 14px rgba(220, 38, 38, .35); }
 .btn-danger:active { transform: scale(.98); }
 .btn-neutral { margin-top: 10px; padding: 14px; font-size: 17px; font-weight: 700; background: #1e293b; color: #e2e8f0; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }

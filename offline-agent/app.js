@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.12
+ * app.js — 2D Agent Offline v1.0.13
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=13';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=13';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=13';
+import * as db from './lib/db.js?v=14';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=14';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=14';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.12';
+const APP_VERSION = '1.0.13';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -1551,13 +1551,13 @@ window.renderRecordsView = async function renderRecordsView() {
                             const ft = (grp[0].formula_text || '').trim();
                             const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
                             const ids = grp.map((r) => r.id).join(',');
-                            return '<tr data-rids="' + escHtml(ids) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="openVoucherLineSheet(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + up + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
+                            return '<tr data-rids="' + escHtml(ids) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="toggleVoucherExpand(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + up + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
                         }
                         const r = grp[0];
                         const numStr = String(r.number).padStart(2, '0');
                         const isWin = winNums.has(numStr);
-                        return '<tr data-rid="' + escHtml(r.id) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="openVoucherLineSheet(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
-                            escHtml(r.number) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + up + formatMoney(r.amount) + '</td></tr>';
+                        return '<tr data-rid="' + escHtml(r.id) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="toggleVoucherExpand(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
+                            escHtml(r.number) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + up + formatMoney(r.amount) + '</td></tr>' + voucherExpandRow(grp, winNums);
                     }).join('');
                 })() +
                 '</tbody><tfoot><tr><td>Total</td><td>' + up + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>' +
@@ -1613,9 +1613,18 @@ function sortVoucherGroup(records, formulaText) {
 }
 
 function voucherExpandRow(grp, winNums) {
+    // v1.0.13 — Master-style expansion (Pho Dec 8 20:38 "ဒီလိုထိ ဖြည်ပြတာ"):
+    // one "NN - AMOUNT" line per number, pair order (sortVoucherGroup).
+    // Each line is tappable: it reveals SMALL ပြင် / ဖျက် text buttons
+    // for that one record — no trash-can icon, no giant sheet, no modal.
     const lines = grp.map((r) => {
         const ns = String(r.number).padStart(2, '0');
-        return '<span class="vx-chip' + (winNums.has(ns) ? ' win' : '') + '" style="display:block">' + ns + '&nbsp;&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;&nbsp;' + formatMoney(r.amount) + '</span>';
+        return '<div class="vx-line' + (winNums.has(ns) ? ' win' : '') + '" data-rid="' + escHtml(r.id) + '" onclick="voucherExpandLineTap(this)">' +
+            '<span class="vx-num">' + ns + ' - ' + formatMoney(r.amount) + '</span>' +
+            '<span class="vx-acts" hidden>' +
+            '<button type="button" class="vx-act" onclick="event.stopPropagation();openEditRecord(\'' + escHtml(r.id) + '\')">ပြင်</button>' +
+            '<button type="button" class="vx-act vx-del" onclick="event.stopPropagation();deleteRecord(\'' + escHtml(r.id) + '\')">ဖျက်</button>' +
+            '</span></div>';
     }).join('');
     return '<tr class="vx-row" hidden><td colspan="2" style="padding-bottom:12px"><div class="vx-grid" style="display:block">' + lines + '</div></td></tr>';
 }
@@ -1727,62 +1736,32 @@ window.shareVoucher = async function shareVoucher() {
 
 /* ================= Batch detail (per-batch edit/delete) ================= */
 
-// v1.0.12 (Pho Dec 8 19:18 "ထိဖြည် ထိ ပြင်/ဖျက်", refined 19:32
-// "ထိ ပြင်ဖျက် ထည့်ပေး ခလုတ်အကြီး အမှိုက်ပုံးမယူ"): tapping a voucher
-// row opens a sheet with BIG text buttons — ပြင် / ဖျက်မည် / ပိတ်မည် —
-// NO trash-can icon anywhere in the sheet. ပြင် edits that line (a
-// single record opens the record editor; a formula group opens its
-// batch detail where each record can be edited). ဖျက်မည် deletes the
-// line (the whole group for a formula row) with a confirm. Totals and
-// the voucher refresh after the change; layout and copy/share/print
-// are untouched.
+// v1.0.13 REVISED item 3 (Pho Dec 8 20:38 "ဒီလိုထိ ဖြည်ပြတာ", Master
+// Offline voucher NO 1 screenshot; SUPERSEDES the v1.0.12 giant sheet —
+// Pho Dec 8 20:38 "ဒီလိုမဟုတ်ဘူး"): tapping a voucher row EXPANDS it in
+// place, Master-style — the formula line stays on top, then each number
+// on its own line as "NN - AMOUNT" (pair order via sortVoucherGroup),
+// group by group. Tapping the header again collapses it. Tapping an
+// expanded number row opens SMALL compact ပြင် / ဖျက် text buttons for
+// that one record (no trash-can icon, no giant sheet, no modal covering
+// the voucher). Long-press still toggles expansion (same guard as
+// v1.0.12: a tap within 900ms of a long-press is ignored — the
+// long-press already toggled it).
 let voucherLpAt = 0;
-let voucherLineCtx = null;
-window.openVoucherLineSheet = async function openVoucherLineSheet(tr) {
+window.toggleVoucherExpand = function toggleVoucherExpand(tr) {
     if (!tr) return;
-    if (Date.now() - voucherLpAt < 900) return; // long-press just expanded the group
-    const ids = tr.dataset.rids ? String(tr.dataset.rids).split(',').filter(Boolean)
-        : (tr.dataset.rid ? [String(tr.dataset.rid)] : []);
-    if (!ids.length) return;
-    const playerKey = tr.dataset.pk || '';
-    const batchNo = Number(tr.dataset.bno) || 0;
-    const recs = [];
-    for (const id of ids) { try { const r = await db.get('lottery_records', id); if (r) recs.push(r); } catch (e) {} }
-    if (!recs.length) { showToast('⚠️ စာရင်း မတွေ့ပါ'); return; }
-    const isGroup = recs.length > 1;
-    const total = recs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-    const label = isGroup ? (String(recs[0].formula_text || '').trim() || 'စာရင်း ' + recs.length + ' ကွက်') : String(recs[0].number).padStart(2, '0');
-    voucherLineCtx = { ids: recs.map((r) => r.id), playerKey, batchNo, isGroup, label, total };
-    $('voucherLineTitle').textContent = '🧾 ' + label;
-    $('voucherLineInfo').textContent = isGroup
-        ? label + ' · ' + recs.length + ' ကွက် · စုစုပေါင်း ' + formatMoney(total)
-        : label + ' · ' + formatMoney(total);
-    $('voucherLineSheet').hidden = false;
+    if (Date.now() - voucherLpAt < 900) return; // long-press just toggled it
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains('vx-row')) next.hidden = !next.hidden;
 };
-window.closeVoucherLineSheet = function closeVoucherLineSheet() {
-    const m = $('voucherLineSheet');
-    if (m) m.hidden = true;
-    voucherLineCtx = null;
-};
-window.voucherLineEdit = async function voucherLineEdit() {
-    const ctx = voucherLineCtx;
-    if (!ctx) return;
-    window.closeVoucherLineSheet();
-    if (ctx.isGroup) { await window.openBatchDetail(ctx.playerKey, ctx.batchNo); }
-    else { await window.openEditRecord(ctx.ids[0]); }
-};
-window.voucherLineDelete = async function voucherLineDelete() {
-    const ctx = voucherLineCtx;
-    if (!ctx) return;
-    const what = ctx.isGroup ? ctx.label + ' (' + ctx.ids.length + ' ကွက်)' : ctx.label + ' (' + formatMoney(ctx.total) + ')';
-    if (!confirm(what + ' ဖျက်မှာလား?')) return;
-    try {
-        for (const id of ctx.ids) { await db.del('lottery_records', id); }
-    } catch (e) { showToast('❌ ဖျက်မရပါ: ' + e.message); return; }
-    window.closeVoucherLineSheet();
-    if (activeScreen === 'records') await renderRecordsView();
-    await refreshBatchDetail();
-    showToast('✅ ဖျက်ပြီးပြီ');
+window.voucherExpandLineTap = function voucherExpandLineTap(el) {
+    if (!el) return;
+    const acts = el.querySelector('.vx-acts');
+    if (!acts) return;
+    // Close any other open action strip in this voucher first.
+    const scope = el.closest('#recordsViewContent') || document;
+    scope.querySelectorAll('.vx-acts').forEach((a) => { if (a !== acts) a.hidden = true; });
+    acts.hidden = !acts.hidden;
 };
 window.openBatchDetail = async function openBatchDetail(playerKey, batchNo) {
     const v = lastVoucher;
@@ -3202,7 +3181,7 @@ function bindUI() {
         const tr = e.target.closest ? e.target.closest('tr[data-rids]') : null;
         if (!tr) return;
         const t = setTimeout(() => {
-            voucherLpAt = Date.now(); // a tap right after a long-press must NOT open the edit sheet
+            voucherLpAt = Date.now(); // a tap right after a long-press must NOT toggle the expansion again
             const next = tr.nextElementSibling;
             if (next && next.classList.contains('vx-row')) next.hidden = !next.hidden;
         }, 600);
