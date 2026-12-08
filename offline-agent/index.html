@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.11 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.12 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -468,6 +468,17 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
+<!-- ============ VOUCHER LINE SHEET (v1.0.12: tap a voucher row) ============ -->
+<div id="voucherLineSheet" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title"><span id="voucherLineTitle">🧾</span><span class="close-x" onclick="closeVoucherLineSheet()">✕</span></div>
+        <div id="voucherLineInfo" class="muted" style="font-size:14px"></div>
+        <button class="btn-primary btn-big" onclick="voucherLineEdit()">✏️ ပြင်မည်</button>
+        <button class="btn-danger btn-big" onclick="voucherLineDelete()">ဖျက်မည်</button>
+        <button class="btn-neutral btn-big" onclick="closeVoucherLineSheet()">ပိတ်မည်</button>
+    </div>
+</div>
+
 <!-- ============ BATCH DETAIL MODAL ============ -->
 <div id="batchDetailModal" class="modal" hidden>
     <div class="settings-card detail-card">
@@ -516,13 +527,13 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.11</b>
+            <b id="settingsAppVersion">v1.0.12</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
              (entered as 6 digits in the ပေါက်သီး field below); no ledger-PIN
              field/button/status anywhere in Settings. -->
-        <div style="margin-top:14px">
+        <div style="margin-top:8px">
             <label class="field-label" for="pinOld">လက်ရှိ PIN</label>
             <input type="password" id="pinOld" class="field-input" inputmode="numeric" placeholder="လက်ရှိ PIN" autocomplete="off">
             <label class="field-label" for="pinNew">PIN အသစ်</label>
@@ -532,7 +543,7 @@ window.addEventListener('load', () => {
         <!-- v1.0.3 (Pho Dec 8 09:49): ပေါက်သီး lives HERE now — set it for the
              current session; the voucher/banner only DISPLAY it.
              v1.0.4: the same field takes the secret 6-digit ledger code. -->
-        <div style="margin-top:14px">
+        <div style="margin-top:8px">
             <label class="field-label">🏆 ပေါက်သီး</label>
             <div class="muted" id="winSettingsSession" style="margin-bottom:6px">—</div>
             <div style="display:flex;gap:6px;">
@@ -545,7 +556,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
