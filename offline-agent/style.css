@@ -524,19 +524,23 @@ select.field-input { appearance: auto; }
     border: 1px solid var(--border); border-radius: 8px;
     padding: 6px; font-size: 12px; font-weight: 700;
 }
-/* v1.0.4 (Pho Dec 8 11:30): the person picker sits IN the topbar —
-   v1.0.5 (Pho Dec 8 12:29): order SWAPPED to [‹ ပင်မ | picker | session].
-   The fieldwrap's own width:100% rule is overridden here (higher
-   specificity) so the picker shares the row instead of filling it. */
-.entry-topbar .entry-player-fieldwrap { flex: 1.2 1 0; width: auto; min-width: 0; }
+/* v1.0.6 (Pho Dec 8 12:34–12:37, SUPERSEDES the v1.0.5 swap): the person
+   picker sits in the playerbar (row 2, first box) — the fieldwrap's own
+   width:100% rule is overridden here (higher specificity) so the picker
+   shares the row with the 4 action buttons instead of filling it.
+   Picker is the widest box in row 2 (flex 1.2). */
+.entry-playerbar .entry-player-fieldwrap { flex: 1.2 1 0; width: auto; min-width: 0; }
+/* Save sits in the topbar (row 1, right) — keep it prominent: never shrink
+   or wrap, blue gradient from .btn-save-top. */
+.entry-topbar .btn-save-top { flex: 0 0 auto; white-space: nowrap; }
 #entrySyncPill { font-size: 13px; white-space: nowrap; }
 
-/* v1.0.4 (Pho Dec 8 11:30): the playerbar now holds ONLY the action
-   buttons row — the picker moved up into the topbar (row 1). The top is
-   just 2 rows: [‹ ပင်မ | picker | session] + actions (v1.0.5 swap).
-   No squeezed vertical boxes. */
+/* v1.0.6 (Pho Dec 8 12:34–12:37): the playerbar is row 2 — ONE row holding
+   the person picker (လူရွေး, widest) + the 4 action buttons [keyboard |
+   paste | block | delete]. Save moved UP into the topbar (row 1). The top
+   is still just 2 rows: [‹ ပင်မ | session | Save] + [picker | 4 buttons]. */
 .entry-playerbar {
-    display: flex; flex-direction: column; gap: 6px;
+    display: flex; flex-direction: row; gap: 6px; align-items: center;
 }
 .entry-player-fieldwrap { position: relative; width: 100%; }
 #entryPlayerField {
@@ -545,7 +549,6 @@ select.field-input { appearance: auto; }
     padding: 8px 10px; font-size: 13px;
 }
 .entry-player-actions { display: flex; gap: 6px; align-items: center; }
-.entry-player-actions .btn-save-top { flex: 1; }
 .player-select {
     flex: 1; min-width: 0;
     background: #0a0f1a; color: #38bdf8;
