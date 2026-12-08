@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.2
+ * app.js — 2D Agent Offline v1.0.3
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -8,8 +8,12 @@
  * Frame: 2D Agent Pro v169 (home menu, POS entry, board, vouchers,
  * players, daily, weekly). Inside rebuilt: local sessions / players /
  * records / winning numbers; voucher-first (per-person only, All
- * voucher behind a button); two ledgers — ကြီးငယ် (big-small, visible)
- * and the usual 2D ledger (hidden behind an Admin ledger PIN).
+ * voucher behind a button); two ledgers — ကြီးငယ် (big-small) and the
+ * usual 2D ledger — BOTH hidden completely until the Settings Admin
+ * PIN unlocks them PERMANENTLY (Pho Dec 8 10:02: "ပင်ထည့်လိုက်ရင်
+ * ပွင့်ဆိုတာ ခုလိုပိတ်လိုက်ဖွင့်လိုက်မဟုတ်ဘူး" — once opened it stays
+ * open for good, never re-hides; no trace of either ledger while
+ * locked, nothing that names it).
  *
  * Screens (home menu):
  *  - entry    : 📝 စာရင်းသွင်းရန် — v1 POS style (boxes + color keypad + numpad + ထည့်မည်)
@@ -18,15 +22,17 @@
  *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — biggest-first list, copy by sheets (10/15/20), မျှ equal split
  *  - daily    : 📅 တနေ့စာ
  *  - weekly   : 📊 တပတ်စာ
- *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN (no tab until the Settings Admin PIN unlocks it for the session)
+ *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN until the permanent Admin-PIN unlock;
+ *               Master-style big ledger: 10×10 grid, vertically scrollable,
+ *               Limite shown (Pho Dec 8 10:03)
  *
  * Each ထည့်မည် press creates a new batch (No1, No2…) per player per session.
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=3';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=3';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=3';
+import * as db from './lib/db.js?v=4';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=4';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=4';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -38,7 +44,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -46,14 +52,16 @@ let agentName = null;
 let currentSessionId = null;
 const _agentRemind = { warned: {}, knownWins: {} };
 let saveInFlight = false; // double-tap guard
-let pendingEntries = []; // typed but NOT yet saved: [{player_name, number, amount}]
+let pendingEntries = []; // typed but NOT yet saved: [{player_name, number, amount, record_type}]
 
-/** Add to pending, skipping exact duplicates (prevents double-add glitches). */
-function addPendingUnique(playerName, number, amount, fromFormula, formulaText, lineIdx) {
+/** Add to pending, skipping exact duplicates (prevents double-add glitches).
+ *  recordType is 'akan' when the picked person is a hedge bookie (Master:
+ *  an akan person stages OUTGOING rows); 'pos' otherwise. */
+function addPendingUnique(playerName, number, amount, fromFormula, formulaText, lineIdx, recordType) {
     const num = String(number).padStart(2, '0');
     const amt = Number(amount) || 0;
     // Pho: duplicates allowed (e.g. 55x500 then 55x2500) — user deletes mistakes manually
-    pendingEntries.push({ player_name: playerName, number: num, amount: amt, fromFormula: !!fromFormula, formula_text: formulaText || '', line_idx: lineIdx ?? -1 });
+    pendingEntries.push({ player_name: playerName, number: num, amount: amt, fromFormula: !!fromFormula, formula_text: formulaText || '', line_idx: lineIdx ?? -1, record_type: recordType === 'akan' ? 'akan' : 'pos' });
     return true;
 }
 
@@ -323,6 +331,7 @@ async function enterApp() {
     try { currentSessionId = localStorage.getItem(LS_SESSION) || ''; } catch (e) {}
     await ensureTodaySessions();
     await ensurePersonCodes();
+    await restoreLedgerUnlock();
     await refreshSession();
     updateAgentReminders().catch(() => {});
     setInterval(() => { updateAgentReminders().catch(() => {}); }, 30000);
@@ -334,6 +343,12 @@ async function enterApp() {
 function sessionLabel(s) {
     return (s.date || '') + ' ' + (s.timeType || '');
 }
+/** Session Limite (Pho Dec 8 10:03: the 2D ledger shows Limite like the
+ *  Master ledger). Same rule as the Master: the session's stored limit,
+ *  default 50000 (legacy sessions without a limit field read 50000). */
+function sessionLimit(s) {
+    return Number(s && s.limit) || 50000;
+}
 /* Today's AM + PM sessions, created locally if missing. Never duplicated:
    one session per (date, timeType). */
 async function ensureTodaySessions() {
@@ -344,7 +359,7 @@ async function ensureTodaySessions() {
     const mk = (timeType) => ({
         id: uid(), name: dateStr + ' ' + timeType, date: dateStr, timeType,
         is_open: true, closed: false, blocked_numbers: '[]', hot_open: true, blocked_limit: 0,
-        created: Date.now()
+        limit: 50000, created: Date.now()
     });
     for (const tt of ['မနက်ပိုင်း', 'ညနေပိုင်း']) {
         if (!have.has(dateStr + '|' + tt)) {
@@ -585,11 +600,12 @@ window.saveBlockedEditor = async function saveBlockedEditor() {
 
 let activeScreen = 'home';
 
-/** Open a feature screen. The hidden 2D ledger has no entry point while
- *  locked — its tab only appears after the Settings Admin PIN unlocks it.
- *  Locked access is refused silently (no modal, no hint it exists). */
+/** Open a feature screen. BOTH ledgers have no entry point while locked
+ *  (Pho Dec 8 10:02: hidden completely — no tab, no icon, no gesture,
+ *  nothing naming them). Locked access is refused silently (no modal,
+ *  no hint they exist). */
 window.openScreen = function openScreen(name) {
-    if (name === 'ledger2d' && !ledgerUnlocked) { return; }
+    if ((name === 'ledger2d' || name === 'bigsmall') && !ledgerUnlocked) { return; }
     activeScreen = name;
     document.querySelectorAll('.screenpane').forEach((p) => { p.hidden = true; });
     const pane = document.getElementById('screen-' + name);
@@ -599,11 +615,11 @@ window.openScreen = function openScreen(name) {
     refreshActiveScreen();
 };
 
-/** Back to the home menu screen. Leaving the 2D ledger re-locks it. */
+/** Back to the home menu screen. The ledger never re-locks (Pho Dec 8
+ *  10:02: the Admin-PIN unlock is PERMANENT — once opened it stays open
+ *  across leave/restart; the old per-session re-hide is removed). */
 window.goHome = function goHome() {
     hideEntryKeyboard();
-    if (activeScreen === 'ledger2d') ledgerUnlocked = false;
-    updateLedgerCard();
     activeScreen = 'home';
     document.querySelectorAll('.screenpane').forEach((p) => { p.hidden = true; });
     document.getElementById('screen-home').hidden = false;
@@ -670,6 +686,30 @@ async function getPlayers() {
     }
 }
 
+/* ================= အကန် (hedge bookie) — Pho Dec 8 10:08, Master mirror =====
+ *  People carry person_type: 'player' (ထိုးသား, default) or 'akan'
+ *  (အကန်ဒိုင် — hedge bookie), exactly like the Master (person_type
+ *  agent/player/akan). An akan person stages OUTGOING rows: entries under
+ *  them save with record_type 'akan', the ledger nets them out (pos − akan),
+ *  and vouchers exclude them (a hedge is money sent OUT, not a sale).
+ *  Akan names show RED with an (အကန်) suffix, same as the Master board. */
+function isAkanPerson(p) {
+    return !!p && (p.person_type || 'player') === 'akan';
+}
+/** Record direction for a person name (records link by name, like players).
+ *  Returns 'akan' for a hedge bookie, 'pos' for everyone else. */
+async function personRecordType(name) {
+    try {
+        const players = await getPlayers();
+        const p = players.find((x) => (x.name || '') === (name || ''));
+        return isAkanPerson(p) ? 'akan' : 'pos';
+    } catch (e) { return 'pos'; }
+}
+/** Option label for a person (Master style): akan names carry the suffix. */
+function personOptionLabel(p) {
+    return (p.name || '') + (isAkanPerson(p) ? ' (အကန်)' : '');
+}
+
 /* ================= Person 4-digit codes (Pho Dec 8 09:18/09:22) ============
    The app AUTO-assigns a unique 4-digit code (ကုတ်) to each person when the
    person is added — "App က သူ့အလိုလို ပေးမယ်". Same name → different code.
@@ -713,6 +753,7 @@ window.openPlayerModal = function openPlayerModal(editId) {
     document.getElementById('playerPhoneInput').value = '';
     document.getElementById('playerCommInput').value = '';
     document.getElementById('playerMultInput').value = '';
+    document.getElementById('playerTypeInput').value = 'player';
     if (editId) {
         db.get('players', editId).then((p) => {
             if (p) {
@@ -720,6 +761,7 @@ window.openPlayerModal = function openPlayerModal(editId) {
                 document.getElementById('playerPhoneInput').value = p.phone || '';
                 document.getElementById('playerCommInput').value = p.commission != null ? p.commission : '';
                 document.getElementById('playerMultInput').value = p.multiplier != null ? p.multiplier : '';
+                document.getElementById('playerTypeInput').value = (p.person_type || 'player');
             }
         }).catch(() => { /* deleted elsewhere: modal stays blank, save recreates */ });
     }
@@ -739,17 +781,18 @@ window.savePlayer = async function savePlayer() {
     const multRaw = document.getElementById('playerMultInput').value.trim();
     const commission = commRaw === '' ? 0 : parseFloat(commRaw) || 0;
     const multiplier = multRaw === '' ? 80 : parseFloat(multRaw) || 80;
+    const personType = document.getElementById('playerTypeInput').value === 'akan' ? 'akan' : 'player';
     if (!name) { showToast('နာမည် ထည့်ပါ'); return; }
     try {
         if (editingPlayerId) {
             const existing = await db.get('players', editingPlayerId).catch(() => ({})) || {};
             await db.put('players', Object.assign({}, existing, {
-                id: editingPlayerId, name, phone, commission, multiplier
+                id: editingPlayerId, name, phone, commission, multiplier, person_type: personType
             }));
             showToast('✅ ပြင်ပြီးပြီ');
         } else {
             await db.put('players', {
-                id: uid(), name, phone, commission, multiplier,
+                id: uid(), name, phone, commission, multiplier, person_type: personType,
                 code: (await nextPersonCode()) || '', created: Date.now()
             });
             showToast('✅ လူ ထည့်ပြီးပြီ');
@@ -793,7 +836,8 @@ async function renderPlayers() {
     sessRecs.forEach((r) => {
         const k = r.player_name || '';
         totals[k] = totals[k] || { amount: 0, count: 0 };
-        totals[k].amount += Number(r.amount) || 0;
+        // Hedge (akan) records are money OUT — they subtract from the total.
+        totals[k].amount += (Number(r.amount) || 0) * ((r.record_type || 'pos') === 'akan' ? -1 : 1);
         totals[k].count += 1;
     });
 
@@ -807,10 +851,10 @@ async function renderPlayers() {
         const t = totals[p.name] || { amount: 0, count: 0 };
         return '<div class="player-row">' +
             '<div class="player-info" onclick="openPlayerModal(\'' + p.id + '\')">' +
-                '<div class="player-name">👤 ' + escHtml(p.name) + '</div>' +
+                '<div class="player-name">👤 ' + escHtml(p.name) + (isAkanPerson(p) ? ' <span class="akan-tag">🔄 အကန်ဒိုင်</span>' : '') + '</div>' +
                 (p.code ? '<div class="player-code">ကုတ်: ' + escHtml(p.code) + '</div>' : '') +
                 (p.phone ? '<div class="player-phone">📞 ' + escHtml(p.phone) + '</div>' : '') +
-                '<div class="player-sess">ဒီ session: ' + formatMoney(t.amount) + '</div>' +
+                '<div class="player-sess">ဒီ session: ' + (isAkanPerson(p) && t.amount ? '⬆️ ' : '') + formatMoney(t.amount) + '</div>' +
             '</div>' +
             '<button class="rec-del" onclick="deletePlayer(\'' + p.id + '\')" title="ဖျက်မည်">×</button>' +
         '</div>';
@@ -893,7 +937,7 @@ async function refreshEntryScreen() {
     const prevPlayer = pSel.value;
     const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
     pSel.innerHTML = '<option value="">-- ထိုးသား ရွေးပါ --</option>' +
-        players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('') +
+        players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
         pSel.value = prevPlayer;
@@ -949,7 +993,7 @@ async function renderEntryTable() {
             const gTotal = g.entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const idxList = g.indices.join(',');
             return '<tr>' +
-                '<td>' + escHtml(e0.player_name || 'ကိုယ်တိုင်') + '</td>' +
+                '<td>' + ((e0.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e0.player_name || 'ကိုယ်တိုင်') + '</td>' +
                 '<td class="cell-no">' + escHtml(ft) + ' (' + g.entries.length + ')</td>' +
                 '<td class="cell-amt">' + formatMoney(gTotal) + '</td>' +
                 '<td class="cell-del"><button class="rec-del" onclick="deletePendingGroup(\'' + idxList + '\')" title="ဖျက်မည်">×</button></td>' +
@@ -957,7 +1001,7 @@ async function renderEntryTable() {
         }
         const e = g.entries[0]; const i = g.indices[0];
         return '<tr>' +
-            '<td>' + escHtml(e.player_name || 'ကိုယ်တိုင်') + '</td>' +
+            '<td>' + ((e.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e.player_name || 'ကိုယ်တိုင်') + '</td>' +
             '<td class="cell-no">' + escHtml(e.number) + '</td>' +
             '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
             '<td class="cell-del"><button class="rec-del" onclick="deletePendingEntry(' + i + ')" title="ဖျက်မည်">×</button></td>' +
@@ -1047,9 +1091,12 @@ window.submitEntry = async function submitEntry() {
         return false;
     });
     if (!allowedItems.length) { clearInputs(); showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ'); return; }
+    // Hedge direction follows the picked person (Master Oct 28 merged entry):
+    // an အကန် person stages OUTGOING rows (record_type 'akan').
+    const rTypeE = await personRecordType(playerName);
     let addedCount = 0;
     allowedItems.forEach((it) => {
-        if (addPendingUnique(playerName, it.number, it.amount, isFormulaLine)) addedCount++;
+        if (addPendingUnique(playerName, it.number, it.amount, isFormulaLine, undefined, undefined, rTypeE)) addedCount++;
     });
     // Pho: duplicates allowed — no safety-net dedup
     clearInputs();
@@ -1059,7 +1106,7 @@ window.submitEntry = async function submitEntry() {
     if (blockedHit.length) blkParts.push([...new Set(blockedHit)].join(',') + ' ပိတ်');
     if (overHit.length) blkParts.push([...new Set(overHit)].join(',') + ' တကွက် ' + formatMoney(hotE.cap) + ' ကျော်');
     const blkMsg = blkParts.length ? ' (🚫 ' + blkParts.join(' · ') + ')' : '';
-    showToast('✅ ထည့်ပြီးပြီ' +
+    showToast('✅ ထည့်ပြီးပြီ' + (rTypeE === 'akan' ? ' (⬆️ အထွက်)' : '') +
         (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : '') + blkMsg);
 };
 
@@ -1108,7 +1155,7 @@ window.savePendingBatch = async function savePendingBatch() {
                     amount: e.amount,
                     agent_name: agentName,
                     player_name: e.player_name,
-                    record_type: 'pos',
+                    record_type: (e.record_type || 'pos') === 'akan' ? 'akan' : 'pos',
                     batch_no: batchNos[k],
                     fromFormula: !!e.fromFormula,
                     formula_text: e.formula_text || '',
@@ -1122,7 +1169,7 @@ window.savePendingBatch = async function savePendingBatch() {
         }
         pendingEntries = [];
         await renderEntryTable();
-        showToast('✅ သိမ်းပြီးပြီ');
+        showToast(recs.some((r) => r.record_type === 'akan') ? '✅ သိမ်းပြီးပြီ (⬆️ အထွက်)' : '✅ သိမ်းပြီးပြီ');
     } catch (e) {
         console.error('[agent-offline] savePendingBatch failed', e);
         // Roll back this attempt's rows best-effort so a retry never duplicates them.
@@ -1184,11 +1231,12 @@ window.toggleAllVoucher = async function toggleAllVoucher() {
     await renderRecordsView();
 };
 
-/** Save the winning number for the selected session (manual — no Master
- *  to sync it from). Entering a win locks the session for further entry,
- *  same as the online rule. */
+/** Save the winning number for the current session (manual — no Master
+ *  to sync it from). v1.0.3 (Pho Dec 8 09:49): entered in SETTINGS, not on
+ *  the voucher — the voucher/banner only DISPLAY it. Entering a win locks
+ *  the session for further entry, same as the online rule. */
 window.saveWinningNumber = async function saveWinningNumber() {
-    const sessId = ($('recordsSession') || {}).value || currentSessionId;
+    const sessId = currentSessionId || ($('recordsSession') || {}).value;
     if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     let num = (($('winNumberInput') || {}).value || '').replace(/\D/g, '').slice(0, 2);
     if (num.length !== 2) { showToast('ဂဏန်း ၂ လုံး ထည့်ပါ'); return; }
@@ -1201,9 +1249,31 @@ window.saveWinningNumber = async function saveWinningNumber() {
         await db.put('winning_numbers', { id: uid(), session: sessId, number: num, created: Date.now(), updated: Date.now() });
     }
     showToast('🏆 ပေါက်သီး ' + num + ' သိမ်းပြီးပြီ');
+    await refreshWinSection();
     await renderRecordsView();
     await refreshSession();
 };
+
+/** Fill the Settings ပေါက်သီး section for the current session (v1.0.3):
+ *  session name, saved win prefilled in the input, hint showing the
+ *  saved state. Null-safe: older HTML has no win section at all. */
+async function refreshWinSection() {
+    const sessEl = $('winSettingsSession');
+    const hintEl = $('winSettingsHint');
+    const inp = $('winNumberInput');
+    const sessId = currentSessionId;
+    let sessName = '—';
+    if (sessId) {
+        try { const s = await db.get('sessions', sessId); if (s) sessName = s.name || sessName; } catch (e) {}
+    }
+    if (sessEl) sessEl.textContent = sessName;
+    let nw = '';
+    if (sessId) { try { nw = newestWinNum(await _getWins(sessId)); } catch (e) {} }
+    if (inp) inp.value = nw || '';
+    if (hintEl) hintEl.textContent = nw
+        ? 'ပေါက်သီး ' + nw + ' သိမ်းပြီးသား — ပြန်ထည့်ရင် အစားထိုးမယ်'
+        : 'မထည့်ရသေးပါ';
+}
 
 window.renderRecordsView = async function renderRecordsView() {
     const playerSel = $('recordsPlayer');
@@ -1219,7 +1289,10 @@ window.renderRecordsView = async function renderRecordsView() {
 
     // Per-person ONLY: no "__all" option in the player select.
     // Option text shows the auto 4-digit code (same name → different code).
-    let pHtml = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('');
+    // Hedge (akan) persons have NO voucher — a hedge is money sent OUT,
+    // not a sale — so they are not in this dropdown (Master: vouchers
+    // exclude akan records).
+    let pHtml = players.filter((p) => !isAkanPerson(p)).map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('');
     playerSel.innerHTML = pHtml;
     if (prevPlayer && Array.from(playerSel.options).some((o) => o.value === prevPlayer)) {
         playerSel.value = prevPlayer;
@@ -1237,16 +1310,8 @@ window.renderRecordsView = async function renderRecordsView() {
 
     const selPlayer = voucherShowAll ? '__all' : playerSel.value;
     const sessId = sessSel.value;
-    // Winning-number row for this session (manual entry, offline).
-    const winRow = $('winRow');
-    if (winRow) {
-        const wins = sessId ? await _getWins(sessId) : [];
-        const nw = newestWinNum(wins);
-        winRow.innerHTML = nw
-            ? '🏆 ပေါက်သီး <b>' + escHtml(nw) + '</b>'
-            : '<input id="winNumberInput" type="text" inputmode="numeric" maxlength="2" placeholder="ပေါက်သီး ၂ လုံး" style="width:130px"> ' +
-              '<button class="btn-action" onclick="saveWinningNumber()">🏆 ထည့်မယ်</button>';
-    }
+    // v1.0.3: the voucher only DISPLAYS the winning number (set in
+    // Settings now) — no win-entry UI on this screen at all.
     if (!sessId) {
         lastVoucher = null;
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
@@ -1254,6 +1319,8 @@ window.renderRecordsView = async function renderRecordsView() {
     }
 
     let recs = await getSessionRecords(sessId);
+    // Vouchers are bettor receipts only — hedge (akan) records are excluded.
+    recs = recs.filter((r) => (r.record_type || 'pos') !== 'akan');
     if (selPlayer !== '__all') {
         recs = recs.filter((r) => (r.player_name || '') === selPlayer);
     }
@@ -1646,7 +1713,7 @@ window.openBoard = function openBoard() {
 async function populateBoardPlayer() {
     const sel = $('boardPlayer');
     const players = await getPlayers();
-    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('') +
+    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     sel.value = players.length ? players[0].name : '';
     renderPlayerPanel('board');
@@ -1772,7 +1839,9 @@ function renderPlayerPanel(which) {
     Array.from(sel.options).forEach((o, idx) => {
         if (!o.value || o.value === '__new__') return;
         const hl = o.value === cur ? 'background:#1e3a5f;font-weight:bold;' : '';
-        html += '<div onclick="pickPanelPlayer(\'' + which + '\',' + idx + ')" style="padding:10px 12px;border-bottom:1px solid #1e293b;cursor:pointer;' + hl + '">' + escHtml(o.textContent) + '</div>';
+        // Akan (hedge) names show RED, Master style — they can't be mistaken.
+        const akan = o.dataset && o.dataset.akan ? 'color:#f87171;' : '';
+        html += '<div onclick="pickPanelPlayer(\'' + which + '\',' + idx + ')" style="padding:10px 12px;border-bottom:1px solid #1e293b;cursor:pointer;' + hl + akan + '">' + escHtml(o.textContent) + '</div>';
     });
     panel.innerHTML = html;
 }
@@ -1927,9 +1996,11 @@ window.saveBoard = async function saveBoard() {
             return false;
         });
         if (!allowedBoard.length) { saveInFlight = false; showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ'); return; }
+        // Hedge direction follows the picked person (same as typed entry).
+        const rTypeB = await personRecordType(playerName);
         let addedBoard = 0;
         allowedBoard.forEach((it) => {
-            if (addPendingUnique(playerName, it.number, it.amount, it._fromFormula, it.formula_text, it.line_idx)) addedBoard++;
+            if (addPendingUnique(playerName, it.number, it.amount, it._fromFormula, it.formula_text, it.line_idx, rTypeB)) addedBoard++;
         });
         await renderEntryTable();
         const blkPartsB = [];
@@ -1963,6 +2034,7 @@ window.openSettings = async function openSettings() {
     if (sv) sv.textContent = 'v' + APP_VERSION;
     $('settingsModal').hidden = false;
     await refreshAdminPinSection();
+    await refreshWinSection();
 };
 
 window.closeSettings = function closeSettings() {
@@ -2038,6 +2110,9 @@ window.renderDaily = async function renderDaily() {
     }
 
     let recs = allRecs.filter((r) => { const k = recordDateKey(r, sessById); return k !== null && k === key; });
+    // Daily is the bettor settlement sheet — hedge (akan) records are money
+    // OUT and live in the ledger net, not in a bettor's တက်ငွေ.
+    recs = recs.filter((r) => (r.record_type || 'pos') !== 'akan');
     const selPlayer = playerSel.value;
     if (selPlayer !== '__all') {
         recs = recs.filter((r) => (r.player_name || '') === selPlayer);
@@ -2142,7 +2217,10 @@ window.renderWeekly = async function renderWeekly() {
 
     label.textContent = formatDateStr(monday) + ' – ' + formatDateStr(sunday);
 
-    const [recs, players, sessions] = await Promise.all([getAgentRecords(), getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
+    const [recsAll, players, sessions] = await Promise.all([getAgentRecords(), getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
+    // Weekly is the bettor settlement sheet — hedge (akan) records live in
+    // the ledger net, not in a bettor's တက်ငွေ.
+    const recs = recsAll.filter((r) => (r.record_type || 'pos') !== 'akan');
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
     const playerInfo = {};
     players.forEach((p) => {
@@ -2281,7 +2359,9 @@ window.renderBigSmall = async function renderBigSmall() {
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
     }
-    const recs = await getSessionRecords(sessId);
+    // ကြီးငယ် is the INCOMING sheet (what to send to the bookie) — hedge
+    // (akan) records are money OUT and never belong on it.
+    const recs = (await getSessionRecords(sessId)).filter((r) => (r.record_type || 'pos') !== 'akan');
     if (!recs.length) {
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
@@ -2372,18 +2452,43 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
     }
 };
 
-/* ================= 2D LEDGER (hidden — Settings Admin PIN only) ================= */
-// Pho Dec 8 (corrected 08:32): the usual 2D ledger (ငါတို့ထည့်နေကျ 2D လည်ဂျာ)
-// is HIDDEN. The PIN is entered in SETTINGS (neutral 'Admin PIN' label —
-// the field never mentions the 2D ledger, or Settings would leak it).
-// Only then does the 2D-ledger tab appear on the home menu. By default
-// there is NO trace of it — no tab, no drawer item, no long-press gesture
-// (a hidden gesture leaks existence). People who don't need it don't even
-// know the file exists ("မလိုတဲ့လူ ဖိုင်ရှိမှန်းတောင်မသိအောင်").
-// Unlock lives only in memory — leaving the ledger re-locks it and the
-// tab hides again. First time: set the PIN (4+ digits). Later: enter it.
+/* ================= LEDGERS (hidden — permanent Settings Admin PIN unlock) ================= */
+// Pho Dec 8 (CORRECTED 10:02 — supersedes the 08:32 per-session rule):
+// BOTH ledgers — ကြီးငယ် AND the usual 2D ledger — are HIDDEN COMPLETELY
+// by default. No trace anywhere: no tab/card/menu/drawer item, no ledger
+// icon, no long-press gesture, nothing naming them. A user searching the
+// app must not know a ledger is in it. The per-session open/close
+// ("ပင်ထည့်လိုက်ရင်ပွင့်ဆိုတာ ခုလိုပိတ်လိုက်ဖွင့်လိုက်မဟုတ်ဘူး") is WRONG
+// and removed — there is no re-lock, no lock button, no re-hide.
+// The PIN is entered in SETTINGS (neutral 'Admin PIN' label — the field
+// never mentions the ledger, or Settings would leak it). A correct PIN
+// unlocks PERMANENTLY (persisted flag in app_settings): the ledgers stay
+// visible across leave/restart and NEVER re-hide. First time: set the PIN
+// (4+ digits). Later: enter it. Only a user who needs the ledger asks Pho
+// for it ("ဆရာရေ လည်ဂျာ ပါမှ ကျွန်တော် အဆင်ပြေတာ") — then Pho opens it
+// for good. No re-lock UI (Pho did not ask for one).
+// Pho Dec 8 10:03: the unlocked 2D ledger is the MASTER-style big ledger
+// — 10×10 grid, vertically scrollable, Limite shown (see renderLedgerGrid).
 
 let ledgerUnlocked = false;
+
+/** Restore the permanent unlock at boot (enterApp). The flag survives
+ *  leave/restart — only a full App Reset clears it (app_settings wipe). */
+async function restoreLedgerUnlock() {
+    try {
+        const row = await db.get('app_settings', 'ledger_unlocked');
+        ledgerUnlocked = !!(row && row.value === '1');
+    } catch (e) { ledgerUnlocked = false; }
+    updateLedgerCard();
+}
+window.restoreLedgerUnlock = restoreLedgerUnlock; // harness + console can drive it
+
+/** Persist the permanent unlock (called on every successful Admin PIN). */
+async function persistLedgerUnlock() {
+    try { await db.put('app_settings', { id: 'ledger_unlocked', value: '1' }); } catch (e) {}
+    ledgerUnlocked = true;
+    updateLedgerCard();
+}
 
 async function ledgerPinHash(pin) {
     return offSha256Hex('a2dledgerpin:' + pin);
@@ -2401,11 +2506,13 @@ async function checkLedgerPin(pin) {
     return !!hash && (await ledgerPinHash(pin)) === hash;
 }
 
-/** Show/hide the 2D-ledger home tab. Hidden by default — it only exists
- *  while the session is unlocked via the Settings Admin PIN. */
+/** Show/hide BOTH ledger home cards. Hidden by default — they only exist
+ *  once the Settings Admin PIN has permanently unlocked them. */
 function updateLedgerCard() {
-    const card = $('ledger2dCard');
-    if (card) card.hidden = !ledgerUnlocked;
+    const card2d = $('ledger2dCard');
+    if (card2d) card2d.hidden = !ledgerUnlocked;
+    const cardBs = $('bsCard');
+    if (cardBs) cardBs.hidden = !ledgerUnlocked;
 }
 
 /** Refresh the Settings Admin PIN section (set flow vs unlock flow). */
@@ -2419,9 +2526,10 @@ async function refreshAdminPinSection() {
     if (hint) hint.textContent = set ? '' : 'Admin PIN မသတ်မှတ်ရသေးပါ';
 }
 
-/** Submit the Settings Admin PIN: set (first time) or unlock. Correct PIN
- *  reveals the 2D-ledger tab for this session; Settings closes so the tab
- *  is visible on the home menu. Wrong PIN keeps everything hidden. */
+/** Submit the Settings Admin PIN: set (first time) or unlock. A correct PIN
+ *  PERMANENTLY unlocks both ledgers (persisted flag — stays open across
+ *  leave/restart, never re-hides); Settings closes so the ledger cards
+ *  are visible on the home menu. Wrong PIN keeps everything hidden. */
 window.submitAdminPin = async function submitAdminPin() {
     const pin = ($('adminPinInput').value || '').trim();
     if (!/^\d{4,}$/.test(pin)) { showToast('PIN ၄ လုံး အနည်းဆုံး ထည့်ပါ'); return; }
@@ -2430,31 +2538,28 @@ window.submitAdminPin = async function submitAdminPin() {
         const confirmPin = ($('adminPinConfirmInput').value || '').trim();
         if (pin !== confirmPin) { showToast('PIN နှစ်ခု မတူပါ'); return; }
         await db.put('app_settings', { id: 'ledger_pin_hash', value: await ledgerPinHash(pin) });
-        ledgerUnlocked = true;
+        await persistLedgerUnlock();
         $('adminPinInput').value = '';
         $('adminPinConfirmInput').value = '';
-        updateLedgerCard();
         window.closeSettings();
         showToast('✅ Admin PIN သတ်မှတ်ပြီးပြီ');
         return;
     }
     const ok = await checkLedgerPin(pin);
     if (!ok) { showToast('❌ PIN မှားနေတယ်'); return; }
-    ledgerUnlocked = true;
+    await persistLedgerUnlock();
     $('adminPinInput').value = '';
-    updateLedgerCard();
     window.closeSettings();
     showToast('✅ Admin PIN မှန်ပါတယ်');
 };
 
-/** Lock the 2D ledger again (in-memory unlock only — leaving re-locks). */
-function lockLedger() {
-    ledgerUnlocked = false;
-}
-
-/** 2D ledger grid 00–99 (like the offline Master renderLedger): per-number
- *  totals for the selected session, biggest first is NOT used here — the
- *  usual ledger is a 10×10 grid. */
+/** 2D ledger grid 00–99 — MASTER-style big ledger (Pho Dec 8 10:03):
+ *  "မာစတာလိုလည်ဂျာ အကြီးအပေါ်အောက်ရွေ့ကြည့်ရတဲ့လည်ဂျာ Limiteပါတဲ့ဟာ".
+ *  Per-number totals for the selected session in a 10×10 grid inside a
+ *  vertically scrollable container, with the session Limite shown above
+ *  the grid (like the Master: limit 50000 by default), over-limit cells
+ *  marked, the winning number marked, and Total + boxes (total ÷ Limite)
+ *  below. Uses this app's own local session data. */
 window.renderLedgerGrid = async function renderLedgerGrid() {
     const sessSel = $('ledgerSession');
     const content = $('ledgerContent');
@@ -2472,34 +2577,131 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
     }
+    const sess = sessions.find((s) => s.id === sessId) || null;
+    const limit = sessionLimit(sess);
+    const limInp = $('ledgerLimitInput');
+    if (limInp) limInp.value = limit;
     const recs = await getSessionRecords(sessId);
     const totals = {};
     recs.forEach((r) => {
         const n = String(r.number || '').padStart(2, '0');
-        totals[n] = (totals[n] || 0) + (Number(r.amount) || 0);
+        // Master ledger nets OUTGOING hedge records: pos − akan.
+        totals[n] = (totals[n] || 0) + (Number(r.amount) || 0) * (((r.record_type || 'pos') === 'akan') ? -1 : 1);
     });
     const grand = Object.values(totals).reduce((s, v) => s + v, 0);
     const max = Math.max(0, ...Object.values(totals));
-    let html = '<table class="ledger-grid"><tbody>';
+    let winNum = '';
+    try { winNum = newestWinNum(await _getWins(sessId)) || ''; } catch (e) {}
+    let html = '<div class="ledger-meta"><span>' + escHtml(sess ? (sess.name || 'Session') : 'Session') +
+        '</span><span>Limite: <b>' + formatMoney(limit) + '</b></span></div>';
+    html += '<div class="ledger-scroll"><table class="ledger-grid"><tbody>';
     for (let row = 0; row < 10; row++) {
         html += '<tr>';
         for (let col = 0; col < 10; col++) {
             const n = String(row * 10 + col).padStart(2, '0');
             const amt = totals[n] || 0;
-            const cls = amt ? (amt === max ? 'hot' : 'has') : '';
-            html += '<td class="' + cls + '"><div class="lg-num">' + n + '</div>' +
+            const cls = [];
+            if (amt) cls.push(amt === max ? 'hot' : 'has');
+            if (amt > limit) cls.push('over');
+            if (winNum && n === winNum) cls.push('win');
+            html += '<td class="' + cls.join(' ') + '"><div class="lg-num">' + n + '</div>' +
                 '<div class="lg-amt">' + (amt ? formatMoney(amt) : '') + '</div></td>';
         }
         html += '</tr>';
     }
-    html += '</tbody></table>';
-    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grand) + '</b></div>';
+    html += '</tbody></table></div>';
+    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grand) +
+        '</b><span class="ledger-boxes">အကွက် ' + (limit ? (grand / limit).toFixed(1) : '0') + '</span></div>';
     content.innerHTML = html;
 };
 
-/** Alias used by chunk-2 refreshActiveScreen for the 'ledger2d' pane. */
+/** Over-limit (အကျွံ) — Master mirror (calcOverlimit): net per-number
+ *  totals (pos − akan); every number whose NET total is over the session
+ *  Limite is over-limit, with excess = total − Limite. */
+async function calcOverlimit(sessId) {
+    const sessions = await getAgentSessions();
+    const sess = sessions.find((s) => s.id === sessId) || null;
+    const limit = sessionLimit(sess);
+    const recs = await getSessionRecords(sessId);
+    const agg = {};
+    recs.forEach((r) => {
+        const n = String(r.number || '').padStart(2, '0');
+        agg[n] = (agg[n] || 0) + (Number(r.amount) || 0) * (((r.record_type || 'pos') === 'akan') ? -1 : 1);
+    });
+    const over = [];
+    for (let i = 0; i < 100; i++) {
+        const n = String(i).padStart(2, '0');
+        const total = agg[n] || 0;
+        if (total > limit) over.push({ number: n, total, excess: total - limit });
+    }
+    return { limit, over };
+}
+window.calcOverlimit = calcOverlimit; // harness + console can drive it
+
+let lastOverText = ''; // for copyOverlimit
+
+/** Render the SEPARATE အကျွံ section in the 2D ledger (Pho Dec 8 10:08):
+ *  its own list under the grid — ဂဏန်း | စုစုပေါင်း | အကျွံ (excess).
+ *  Follows the ledger screen's selected session. Empty when nothing is
+ *  over Limite. */
+window.renderOverlimit = async function renderOverlimit() {
+    const box = $('overContent');
+    const lbl = $('overLimitLabel');
+    if (!box) return;
+    const sessId = ($('ledgerSession') || {}).value || currentSessionId;
+    if (!sessId) {
+        box.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
+        if (lbl) lbl.textContent = '';
+        lastOverText = '';
+        return;
+    }
+    const { limit, over } = await calcOverlimit(sessId);
+    if (lbl) lbl.textContent = 'Limite ' + formatMoney(limit);
+    if (!over.length) {
+        box.innerHTML = '<div class="empty-state">✅ အကျွံ မရှိပါ<br>Limite ' + formatMoney(limit) + ' ကျော်တာ မရှိဘူး</div>';
+        lastOverText = '';
+        return;
+    }
+    box.innerHTML = '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>စုစုပေါင်း</th><th>အကျွံ</th></tr></thead><tbody>' +
+        over.map((o) =>
+            '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
+            '<td>' + formatMoney(o.total) + '</td>' +
+            '<td><b>' + formatMoney(o.excess) + '</b></td></tr>'
+        ).join('') +
+        '</tbody></table><div class="small muted mt">အနီရောင် = Limite ကျော်နေတဲ့ ဂဏန်းများ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ပါ</div>';
+    lastOverText = over.map((o) => o.number + ' ' + o.excess).join('\n');
+};
+
+/** Copy the over-limit list ("number excess" per line, Master style). */
+window.copyOverlimit = async function copyOverlimit() {
+    if (!lastOverText) { showToast('အကျွံ မရှိပါ'); return; }
+    const ok = await copyTextToClipboard(lastOverText);
+    showToast(ok ? '✅ အကျွံစာရင်း ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+};
+
+/** Save the session Limite from the ledger screen (Master-style limit
+ *  edit, stored on the session row). The grid + အကျွံ section re-render. */
+window.saveLedgerLimit = async function saveLedgerLimit() {
+    const sessId = ($('ledgerSession') || {}).value || currentSessionId;
+    if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const v = Number(($('ledgerLimitInput') || {}).value) || 0;
+    if (v <= 0) { showToast('Limite ပမာဏ ထည့်ပါ'); return; }
+    try {
+        const s = await db.get('sessions', sessId);
+        if (!s) { showToast('⚠️ Session မတွေ့ပါ'); return; }
+        await db.put('sessions', Object.assign({}, s, { limit: v }));
+        await window.renderLedger2d();
+        showToast('✅ Limite ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
+    } catch (e) {
+        showToast('❌ သိမ်းမရပါ: ' + e.message);
+    }
+};
+
+/** Alias used by chunk-2 refreshActiveScreen for the 'ledger2d' pane:
+ *  the big grid AND the separate အကျွံ section. */
 window.renderLedger2d = async function renderLedger2d() {
-    return window.renderLedgerGrid();
+    await window.renderLedgerGrid();
+    await window.renderOverlimit();
 };
 
 /* ================= App Reset (Settings) ================= */
@@ -2527,10 +2729,8 @@ window.resetApp = async function resetApp() {
 /* ================= Navigation ================= */
 
 /** Alias for chunk-2 openScreen (screenpane system). 'ledger' maps to the
- *  hidden 'ledger2d' pane. Leaving the 2D ledger re-locks it (in-memory
- *  unlock only). */
+ *  hidden 'ledger2d' pane. No re-lock on leave — the unlock is permanent. */
 function showScreen(name) {
-    if (activeScreen === 'ledger2d' && name !== 'ledger' && name !== 'ledger2d') lockLedger();
     window.openScreen(name === 'ledger' ? 'ledger2d' : name);
 }
 window.showScreen = showScreen;
@@ -2572,8 +2772,7 @@ function bindUI() {
     // Big-small ledger
     on('bsSession', 'change', () => window.renderBigSmall());
     // Hidden 2D ledger (tab appears only after the Settings Admin PIN unlock)
-    on('ledgerSession', 'change', () => window.renderLedgerGrid());
-    on('ledgerLockBtn', 'click', () => { ledgerUnlocked = false; updateLedgerCard(); window.goHome(); showToast('🔒 2D လည်ဂျာ ပိတ်ပြီးပြီ'); });
+    on('ledgerSession', 'change', () => window.renderLedger2d());
     on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
     // Home menu cards
     on('entryCard', 'click', () => window.openScreen('entry'));

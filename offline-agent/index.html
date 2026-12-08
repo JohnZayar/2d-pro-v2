@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.2 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.3 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -79,7 +79,10 @@ window.addEventListener('load', () => {
                     <span class="menu-label">လူစာရင်း</span>
                     <span class="menu-sub" id="menuPlayersSub">—</span>
                 </button>
-                <button class="menu-card" id="bsCard">
+                <!-- v1.0.3 (Pho Dec 8 10:02): BOTH ledger cards hidden by
+                     default — no trace of either ledger until the permanent
+                     Admin-PIN unlock. -->
+                <button class="menu-card" id="bsCard" hidden>
                     <span class="menu-icon">🔢</span>
                     <span class="menu-label">ကြီးငယ်လည်ဂျာ</span>
                     <span class="menu-sub">အစောင်ခွဲ · မျှ</span>
@@ -109,19 +112,25 @@ window.addEventListener('load', () => {
                 <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
             </div>
 
+            <!-- v1.0.3 (Pho Dec 8 09:52): picker + actions are COMPACT
+                 HORIZONTAL rows, row by row — the picker is its own full-width
+                 row (small text, single line, no wrap), the action buttons
+                 their own row below. No squeezed vertical boxes. -->
             <div class="entry-playerbar">
                 <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
                     <option value="">-- ထိုးသား ရွေးပါ --</option>
                 </select>
-                <div style="flex:1;min-width:0;position:relative;">
-                <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()" style="text-align:left;width:100%;">-- ထိုးသား ရွေးပါ -- ▾</button>
+                <div class="entry-player-fieldwrap">
+                <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
                 <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
                 </div>
+                <div class="entry-player-actions">
                 <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
                 <button class="top-btn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
                 <button class="top-btn" type="button" onclick="openBlockedEditor()" title="ပိတ်ဂဏန်း">🚫</button>
                 <button class="top-btn" id="btnClearPending" type="button" title="မသိမ်းရသေးတဲ့ စာရင်း ရှင်း">🗑️</button>
                 <button class="top-btn btn-save-top" id="btnSavePending" type="button">💾 Save</button>
+                </div>
             </div>
 
             <div id="newPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
@@ -198,27 +207,26 @@ window.addEventListener('load', () => {
         </section>
 
         <!-- ===== SCREEN: RECORDS (ဘောက်ချာ — per-person ONLY; All behind a button) ===== -->
-        <!-- v1.0.2 rev (Pho Dec 8 09:24): controls COMPACT, each in its own
-             place at the top (NO single scrolling bar — everything visible
-             at once, tight spacing); the voucher paper fills the page below. -->
+        <!-- v1.0.3 (Pho Dec 8 09:49–09:52): top row keeps ONLY 4 items —
+             ‹ ပင်မ / All / Date / လူစာရင်း — one wrapping row (overflow drops
+             UNDER the person picker, never overlapping, never hidden);
+             ပေါက်သီး lives in Settings now; Copy/Print/Share sit directly
+             beneath the paper. The paper fills the page below. -->
         <section id="screen-records" class="screenpane" hidden>
             <div class="voucher-top" id="voucherTop">
-                <div class="voucher-top-row">
+                <div class="voucher-top-row voucher-top-main">
                     <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                    <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
                     <select id="recordsPlayer" class="field-input voucher-top-select" title="လူ ရွေးပါ" aria-label="လူ ရွေးပါ"></select>
                     <select id="recordsSession" class="field-input voucher-top-select" title="Session" aria-label="Session"></select>
                 </div>
-                <div class="voucher-top-row">
-                    <div id="winRow" class="win-row-bar"></div>
-                    <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
-                </div>
-                <div class="voucher-top-row voucher-actions-row">
-                    <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
-                    <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
-                    <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
-                </div>
             </div>
             <div id="recordsViewContent" class="voucher-content"></div>
+            <div class="voucher-actions-below" id="voucherActionsBelow">
+                <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
+                <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
+                <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
+            </div>
         </section>
 
         <!-- ===== SCREEN: PLAYERS ===== -->
@@ -246,16 +254,34 @@ window.addEventListener('load', () => {
             <div id="bsContent" class="daily-content"></div>
         </section>
 
-        <!-- ===== SCREEN: 2D LEDGER (hidden behind Admin PIN — no menu card) ===== -->
+        <!-- ===== SCREEN: 2D LEDGER (hidden completely until the permanent
+             Admin-PIN unlock — Pho Dec 8 10:02; Master-style big ledger with
+             Limite — Pho Dec 8 10:03; NO lock button, no re-lock) ===== -->
         <section id="screen-ledger2d" class="screenpane" hidden>
             <div class="screen-head">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
                 <h2>📊 2D လည်ဂျာ</h2>
-                <button class="btn-action" id="ledgerLockBtn" type="button">🔒 ပိတ်</button>
+                <span></span>
             </div>
             <label class="field-label" for="ledgerSession">Session</label>
             <select id="ledgerSession" class="field-input"></select>
+            <!-- v1.0.3 (Pho Dec 8 10:03/10:08): Limite is set HERE (Master-style,
+                 stored on the session); the အကျွံ section below shows the
+                 excess over Limite, as its own separate list. -->
+            <div class="ledger-limit-row">
+                <span>Limite:</span>
+                <input type="number" id="ledgerLimitInput" class="field-input" inputmode="numeric" placeholder="50000">
+                <button class="btn-action" id="ledgerLimitSaveBtn" type="button" onclick="saveLedgerLimit()">💾 သိမ်း</button>
+            </div>
             <div id="ledgerContent" class="daily-content"></div>
+            <div class="over-section">
+                <div class="over-head">
+                    <span>🔴 အကျွံ</span>
+                    <span id="overLimitLabel" class="muted"></span>
+                    <button class="btn-action" id="overCopyBtn" type="button" onclick="copyOverlimit()">📋 ကူးမယ်</button>
+                </div>
+                <div id="overContent"></div>
+            </div>
         </section>
 
         <!-- ===== SCREEN: DAILY ===== -->
@@ -379,6 +405,15 @@ window.addEventListener('load', () => {
             <label class="field-label" for="playerNameInput">နာမည်</label>
             <input type="text" id="playerNameInput" class="field-input" placeholder="လူနာမည်" autocomplete="off">
         </div>
+        <!-- v1.0.3 (Pho Dec 8 10:08): အကန် (hedge bookie) is added HERE, at the
+             new-person place — same as the Master (person_type agent/player/akan). -->
+        <div>
+            <label class="field-label" for="playerTypeInput">အမျိုးအစား</label>
+            <select id="playerTypeInput" class="field-input">
+                <option value="player">ထိုးသား</option>
+                <option value="akan">🔄 အကန်ဒိုင် (အထွက်)</option>
+            </select>
+        </div>
         <div>
             <label class="field-label" for="playerPhoneInput">ဖုန်း (မဖြစ်မနေ မဟုတ်)</label>
             <input type="tel" id="playerPhoneInput" class="field-input" placeholder="09xxxxxxxxx" autocomplete="off">
@@ -462,7 +497,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.2</b>
+            <b id="settingsAppVersion">v1.0.3</b>
         </div>
         <div>
             <label class="field-label" for="settingsAgentNameInput">နာမည် ပြင်မည်</label>
@@ -486,11 +521,22 @@ window.addEventListener('load', () => {
             <div id="adminPinHint" class="muted" style="margin-top:6px"></div>
         </div>
         <button class="btn-primary" id="btnAdminPin" onclick="submitAdminPin()">🔑 Admin PIN ဖွင့်မည်</button>
+        <!-- v1.0.3 (Pho Dec 8 09:49): ပေါက်သီး lives HERE now — set it for the
+             current session; the voucher/banner only DISPLAY it. -->
+        <div style="margin-top:14px">
+            <label class="field-label">🏆 ပေါက်သီး</label>
+            <div class="muted" id="winSettingsSession" style="margin-bottom:6px">—</div>
+            <div style="display:flex;gap:6px;">
+                <input id="winNumberInput" type="text" inputmode="numeric" maxlength="2" placeholder="ပေါက်သီး ၂ လုံး" class="field-input" style="flex:1;min-width:0;" autocomplete="off">
+                <button class="btn-primary" onclick="saveWinningNumber()" style="white-space:nowrap">🏆 ထည့်မည်</button>
+            </div>
+            <div id="winSettingsHint" class="muted" style="margin-top:6px"></div>
+        </div>
         <button class="btn-danger-outline" onclick="resetApp()" style="margin-top:8px">🔄 App Reset (အချက်အလက် အားလုံး ဖျက်)</button>
     </div>
 </div>
 
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>

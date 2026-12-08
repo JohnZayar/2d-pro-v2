@@ -450,18 +450,21 @@ select.field-input { appearance: auto; }
     box-shadow: var(--shadow);
     position: sticky; top: 64px; z-index: 40;
 }
-.voucher-top-row { display: flex; align-items: center; gap: 6px; }
-.voucher-top-row .back-btn { padding: 8px 12px; font-size: 14px; }
+.voucher-top-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* v1.0.3 (Pho Dec 8 09:49): top row keeps ONLY 4 items — back / All /
+   person / session — in ONE wrapping row. The session select wraps UNDER
+   the person picker when the 4 don't fit; never overlapping, never hidden
+   behind another button, no horizontal scroll. */
+.voucher-top-row .back-btn { flex: 0 0 auto; padding: 8px 12px; font-size: 14px; }
+.voucher-top-row .btn-action { flex: 0 0 auto; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+#recordsPlayer { flex: 1 1 130px; min-width: 120px; }
+#recordsSession { flex: 1 1 150px; min-width: 140px; }
 .voucher-top-select {
-    flex: 1; min-width: 0;
     padding: 8px 10px; font-size: 14px;
 }
-.voucher-top .win-row-bar {
-    flex: 1; min-width: 0; margin: 0;
-    display: flex; align-items: center; gap: 6px;
-}
-.voucher-top .btn-action { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
-.voucher-actions-row .btn-action { flex: 1; }
+/* v1.0.3: Copy/Print/Share sit directly beneath the voucher paper. */
+.voucher-actions-below { display: flex; gap: 6px; padding: 8px 0 0; }
+.voucher-actions-below .btn-action { flex: 1; padding: 10px 12px; font-size: 13px; white-space: nowrap; }
 #screen-records .voucher-content { flex: 1; min-height: 0; }
 .btn-action {
     background: linear-gradient(160deg, #1a2436 0%, #141d31 100%);
@@ -514,9 +517,21 @@ select.field-input { appearance: auto; }
 }
 #entrySyncPill { font-size: 13px; white-space: nowrap; }
 
+/* v1.0.3 (Pho Dec 8 09:52): picker + actions are COMPACT HORIZONTAL
+   rows, row by row — the picker is its own full-width row (small text,
+   single line, no wrap), the action buttons their own row below.
+   No squeezed vertical boxes. */
 .entry-playerbar {
-    display: flex; align-items: center; gap: 6px;
+    display: flex; flex-direction: column; gap: 6px;
 }
+.entry-player-fieldwrap { position: relative; width: 100%; }
+#entryPlayerField {
+    width: 100%; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding: 8px 10px; font-size: 13px;
+}
+.entry-player-actions { display: flex; gap: 6px; align-items: center; }
+.entry-player-actions .btn-save-top { flex: 1; }
 .player-select {
     flex: 1; min-width: 0;
     background: #0a0f1a; color: #38bdf8;
@@ -924,3 +939,25 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ledger-grid td.hot { background: #3b2f0b; border-color: #d4af37; }
 .lg-num { font-size: 14px; font-weight: 800; color: #e2e8f0; }
 .lg-amt { font-size: 11px; color: #fbbf24; min-height: 14px; }
+/* Master-style big ledger (Pho Dec 8 10:03): Limite row above the grid,
+   grid in a vertically scrollable container, over-limit cells red,
+   winning-number cell gold-outlined, boxes (total ÷ Limite) in the total row. */
+.ledger-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #cbd5e1; padding: 2px 2px 0; }
+.ledger-meta b { color: #fbbf24; }
+.ledger-scroll { overflow-y: auto; max-height: calc(100vh - 260px); min-height: 200px; }
+.ledger-grid td.over { background: #4a1620; border-color: #ef4444; }
+.ledger-grid td.win { outline: 2px solid #d4af37; outline-offset: -2px; }
+.ledger-boxes { font-size: 13px; font-weight: 700; color: #94a3b8; }
+/* အကန် (hedge) — Pho Dec 8 10:08, Master style: red badge in the people
+   list; Limite editor row on the ledger screen; the separate အကျွံ
+   section under the grid. */
+.akan-tag { color: #f87171; font-size: 11px; font-weight: 800; }
+.ledger-limit-row { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #cbd5e1; }
+.ledger-limit-row .field-input { flex: 1; min-width: 0; }
+.ledger-limit-row .btn-action { flex: 0 0 auto; }
+.over-section { border-top: 1px solid #1e293b; padding-top: 10px; }
+.over-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: #f87171; }
+.over-head .muted { flex: 1; font-size: 12px; font-weight: 700; color: #94a3b8; }
+.over-head .btn-action { flex: 0 0 auto; }
+.over-row td { background: #4a1620 !important; color: #fca5a5; }
+.over-row td b { color: #f87171; }
