@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.5 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.6 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -108,31 +108,31 @@ window.addEventListener('load', () => {
 
         <!-- ===== SCREEN: ENTRY (စာရင်းသွင်းရန်) — v1 POS style ===== -->
         <section id="screen-entry" class="screenpane" hidden>
-            <!-- v1.0.4 (Pho Dec 8 11:30): the top is just 2 rows — row 1 holds
-                 THREE boxes [‹ ပင်မ | person picker | session], row 2 is the
-                 action buttons. v1.0.5 (Pho Dec 8 12:29: "ထိုးသား နဲ့
-                 ရက်စွဲချိန်းပေးပါ"): picker and session SWAPPED — the
-                 person picker (ထိုးသား) is now the 2nd box, the session/date
-                 dropdown (ရက်စွဲ) the 3rd. Picker stays the wider box. -->
+            <!-- v1.0.6 (Pho Dec 8 12:34–12:37, annotated screenshot:
+                 "ဒီလို" — SUPERSEDES the v1.0.5 swap): row 1 is [‹ ပင်မ |
+                 session/date (ရက်စွဲ) | Save] — Save moved UP to row 1
+                 right; row 2 is [person picker (လူရွေး) | keyboard | paste
+                 | block | delete] — the picker moved DOWN to row 2 left.
+                 Still just 2 rows; picker stays the widest box in row 2. -->
             <div class="entry-topbar">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
-                <div class="entry-player-fieldwrap">
-                <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
-                <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
-                </div>
                 <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
+                <button class="top-btn btn-save-top" id="btnSavePending" type="button">💾 Save</button>
             </div>
 
             <div class="entry-playerbar">
                 <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
                     <option value="">-- ထိုးသား ရွေးပါ --</option>
                 </select>
+                <div class="entry-player-fieldwrap">
+                    <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
+                    <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
+                </div>
                 <div class="entry-player-actions">
                 <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
                 <button class="top-btn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
                 <button class="top-btn" type="button" onclick="openBlockedEditor()" title="ပိတ်ဂဏန်း">🚫</button>
                 <button class="top-btn" id="btnClearPending" type="button" title="မသိမ်းရသေးတဲ့ စာရင်း ရှင်း">🗑️</button>
-                <button class="top-btn btn-save-top" id="btnSavePending" type="button">💾 Save</button>
                 </div>
             </div>
 
@@ -500,7 +500,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.5</b>
+            <b id="settingsAppVersion">v1.0.6</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -529,7 +529,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
