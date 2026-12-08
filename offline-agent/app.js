@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.9
+ * app.js — 2D Agent Offline v1.0.10
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=10';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=10';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=10';
+import * as db from './lib/db.js?v=11';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=11';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=11';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.9';
+const APP_VERSION = '1.0.10';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -871,10 +871,20 @@ window.deletePlayer = async function deletePlayer(id) {
 async function renderPlayers() {
     const listEl = document.getElementById('playersList');
     const emptyEl = document.getElementById('playersEmpty');
-    const [players, sessRecs] = await Promise.all([
+    const [players, sessRecs, sessions] = await Promise.all([
         getPlayers(),
         currentSessionId ? getSessionRecords(currentSessionId) : Promise.resolve([]),
+        getAgentSessions().catch(() => []),
     ]);
+    // v1.0.10 (Pho Dec 8 16:00): the session is EXPLICIT — the totals
+    // below are for THIS session (the working session, same as entry /
+    // ledger / big-small). Before, the list showed e.g. 20,500 while the
+    // PM voucher showed 251,000, with nothing saying which session.
+    const sessLbl = document.getElementById('playersSessionLabel');
+    if (sessLbl) {
+        const cur = (sessions || []).find((s) => s.id === currentSessionId);
+        sessLbl.textContent = '📅 ' + (cur ? (cur.name || 'Session') : 'Session မရှိသေးပါ');
+    }
     const totals = {};
     sessRecs.forEach((r) => {
         const k = r.player_name || '';
@@ -904,7 +914,11 @@ async function renderPlayers() {
                 // a long "..."-prefixed name can't collapse to bare dots.
                 '<span class="player-name">👤 ' + escHtml(p.name) + '</span>' + (isAkanPerson(p) ? '<span class="akan-tag">🔄 အကန်ဒိုင်</span>' : '') +
                 (p.code ? '<span class="player-code">ကုတ်: ' + escHtml(p.code) + '</span>' : '') +
-                '<span class="player-sess">ဒီ session: ' + (isAkanPerson(p) && t.amount ? '⬆️ ' : '') + formatMoney(t.amount) + '</span>' +
+                // v1.0.10: the session name now sits in the header above the
+                // list, so the row shows just the amount — and a hedge row
+                // shows ⬆️ + the POSITIVE amount (voucher convention), so
+                // the value is never clipped off the edge behind the badge.
+                '<span class="player-sess">' + (isAkanPerson(p) && t.amount ? '⬆️ ' + formatMoney(Math.abs(t.amount)) : formatMoney(t.amount)) + '</span>' +
             '</div>' +
             '<button class="rec-del" onclick="deletePlayer(\'' + p.id + '\')" title="ဖျက်မည်">×</button>' +
         '</div>';
@@ -1011,6 +1025,13 @@ async function refreshEntryScreen() {
 window.onEntrySessionChange = function onEntrySessionChange(sel) {
     if (!sel.value) return;
     currentSessionId = sel.value;
+    // v1.0.10 (Pho Dec 8 15:50 — ledger/big-small showed the OLD session):
+    // switching the working session in entry re-points every screen at it.
+    // A screen keeps its own picked session ONLY while the user tapped that
+    // screen's own session picker (ledger dropdown / big-small Date chip);
+    // the next entry switch follows the new working session again.
+    ledgerSessManual = false;
+    bsSessManual = false;
     try { localStorage.setItem(LS_SESSION, currentSessionId); } catch (e) {}
     refreshEntryScreen();
     // v1.0.9: the header banner follows the picked session too (it used to
@@ -2302,9 +2323,9 @@ window.renderDaily = async function renderDaily() {
     paintPersonSelect(playerSel);
 
     let recs = allRecs.filter((r) => { const k = recordDateKey(r, sessById); return k !== null && k === key; });
-    // Daily is the bettor settlement sheet — hedge (akan) records are money
-    // OUT and live in the ledger net, not in a bettor's တက်ငွေ.
-    recs = recs.filter((r) => (r.record_type || 'pos') !== 'akan');
+    // v1.0.10 (Pho Dec 8 16:00 — "ကိုဦး ၁ ယောက်ပဲစာရင်းဝင်တယ်"): hedge
+    // (akan) rows ARE in the sheet — signed (money OUT is negative, like
+    // the people list) and purple. The old bettor-only filter hid them.
     const selPlayer = playerSel.value;
     if (selPlayer !== '__all') {
         recs = recs.filter((r) => (r.player_name || '') === selPlayer);
@@ -2331,6 +2352,9 @@ async function renderDailyTable(recs, dateKeyStr) {
         };
     });
     const getInfo = (name) => playerInfo[name || ''] || { commission: 0, multiplier: 80 };
+    // v1.0.10: hedge (akan) persons, for signed rows + purple names.
+    const playerIsAkan = {};
+    players.forEach((p) => { playerIsAkan[p.name || ''] = isAkanPerson(p); });
 
     const sessName = (id) => (sessions.find((s) => s.id === id) || {}).name || '';
 
@@ -2371,16 +2395,22 @@ async function renderDailyTable(recs, dateKeyStr) {
         for (const k of pOrder) {
             const pRecs = byPlayer[k];
             const info = getInfo(k);
-            const bet = pRecs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-            const win = pRecs
+            // v1.0.10 (Pho Dec 8 16:00): hedge rows are SIGNED — money OUT
+            // is negative, like the people list — and the name is purple.
+            const sgn = playerIsAkan[k] ? -1 : 1;
+            const bet = sgn * pRecs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            const win = sgn * pRecs
                 .filter((r) => winNums.has(String(r.number).padStart(2, '0')))
                 .reduce((s, r) => s + (Number(r.amount) || 0), 0);
             // ကျန် = bet×(1−commission%) − win×payout (Weekly netAmt logic)
-            const net = pRecs.reduce((s, r) => s + (Number(r.amount) || 0) * (1 - info.commission / 100), 0) - win * info.multiplier;
+            const net = bet * (1 - info.commission / 100) - win * info.multiplier;
             sessBet += bet;
             sessWin += win;
             sessNet += net;
-            html += '<tr><td>' + escHtml(playerLabel(k)) + '</td><td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) + '</td><td style="color:' + (net >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(net) + '</td></tr>';
+            const nameCell = playerIsAkan[k]
+                ? '<td style="color:#a78bfa">' + escHtml(playerLabel(k)) + ' (အကန်)</td>'
+                : '<td>' + escHtml(playerLabel(k)) + '</td>';
+            html += '<tr>' + nameCell + '<td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) + '</td><td style="color:' + (net >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(net) + '</td></tr>';
         }
         html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sessBet) + '</td><td>' + formatMoney(sessWin) + '</td><td>' + formatMoney(sessNet) + '</td></tr></tfoot></table>';
         html += '</div>';
@@ -2410,9 +2440,10 @@ window.renderWeekly = async function renderWeekly() {
     label.textContent = formatDateStr(monday) + ' – ' + formatDateStr(sunday);
 
     const [recsAll, players, sessions] = await Promise.all([getAgentRecords(), getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
-    // Weekly is the bettor settlement sheet — hedge (akan) records live in
-    // the ledger net, not in a bettor's တက်ငွေ.
-    const recs = recsAll.filter((r) => (r.record_type || 'pos') !== 'akan');
+    // v1.0.10 (Pho Dec 8 16:00 — "ကိုဦး ၁ ယောက်ပဲစာရင်းဝင်တယ်"): hedge
+    // (akan) rows ARE in the sheet — signed (money OUT is negative, like
+    // the people list) and purple. The old bettor-only filter hid them.
+    const recs = recsAll;
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
     const playerInfo = {};
     players.forEach((p) => {
@@ -2422,6 +2453,9 @@ window.renderWeekly = async function renderWeekly() {
         };
     });
     const getInfo = (name) => playerInfo[name || ''] || { commission: 0, multiplier: 80 };
+    // v1.0.10: hedge (akan) persons, for signed rows + purple names.
+    const playerIsAkan = {};
+    players.forEach((p) => { playerIsAkan[p.name || ''] = isAkanPerson(p); });
     const sessIds = [...new Set(recs.map((r) => r.session).filter(Boolean))];
     const winLists = await Promise.all(sessIds.map((sid) => _getWins(sid).catch(() => [])));
     const winBySess = {};
@@ -2467,11 +2501,19 @@ window.renderWeekly = async function renderWeekly() {
         let dayBet = 0, dayWin = 0, dayTotal = 0;
         pOrder.forEach((k) => {
             const info = getInfo(k);
-            const bet = perPlayer[k].bet;
-            const win = perPlayer[k].win;
-            const total = (win * info.multiplier) - (bet * (1 - info.commission / 100));
+            // v1.0.10 (Pho Dec 8 16:00): SAME formula as Daily — the old
+            // weekly formula was its exact negation (+213,350 daily vs
+            // −213,350 weekly for the same person/session). Hedge rows are
+            // SIGNED (money OUT is negative) and the name is purple.
+            const sgn = playerIsAkan[k] ? -1 : 1;
+            const bet = sgn * perPlayer[k].bet;
+            const win = sgn * perPlayer[k].win;
+            const total = (bet * (1 - info.commission / 100)) - (win * info.multiplier);
             dayBet += bet; dayWin += win; dayTotal += total;
-            html += '<tr><td>' + escHtml(playerLabel(k)) + '</td><td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) +
+            const nameCell = playerIsAkan[k]
+                ? '<td style="color:#a78bfa">' + escHtml(playerLabel(k)) + ' (အကန်)</td>'
+                : '<td>' + escHtml(playerLabel(k)) + '</td>';
+            html += '<tr>' + nameCell + '<td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) +
                 '</td><td style="color:' + (total >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(total) + '</td></tr>';
         });
         html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(dayBet) + '</td><td>' + formatMoney(dayWin) +
@@ -2522,6 +2564,7 @@ let bsWhole = true;        // whole-sheet view (default) — one sheet, no chunk
 let bsOrder = 'ledger';    // 'ledger' = number asc 00→99 (default);
                            // 'bigsmall' = amount desc, ties number asc
 let bsSessionId = null;    // session shown on the big-small screen
+let bsSessManual = false;  // user tapped a session chip in the Date panel
 
 /** Hide the Date / split picker panels (called on any big-small action). */
 function hideBsPanels() {
@@ -2565,6 +2608,7 @@ window.toggleBsSplitPanel = function toggleBsSplitPanel() {
 
 window.pickBsSession = function pickBsSession(id) {
     bsSessionId = id;
+    bsSessManual = true; // the user deliberately picked this session here
     hideBsPanels();
     renderBigSmall();
 };
@@ -2575,9 +2619,12 @@ window.getBsSessionId = function getBsSessionId() { return bsSessionId; };
 window.renderBigSmall = async function renderBigSmall() {
     const content = $('bsContent');
     const sessions = await getAgentSessions();
-    // Session: keep the picked one; fall back to the current session,
-    // else the first session (same choice as the old dropdown).
-    if (!bsSessionId || !sessions.some((s) => s.id === bsSessionId)) {
+    // Session (v1.0.10, Pho Dec 8 15:50): follow the WORKING session
+    // (currentSessionId) unless the user tapped a session chip in THIS
+    // screen's Date panel. The old "keep the first-picked session
+    // forever" stuck on AM after the entry switch to PM, so the sheet
+    // showed the wrong session's numbers.
+    if (!bsSessManual || !bsSessionId || !sessions.some((s) => s.id === bsSessionId)) {
         bsSessionId = (currentSessionId && sessions.some((s) => s.id === currentSessionId))
             ? currentSessionId : (sessions[0] ? sessions[0].id : null);
     }
@@ -2607,10 +2654,24 @@ window.renderBigSmall = async function renderBigSmall() {
         return;
     }
     const sessId = bsSessionId;
-    // ကြီးငယ် is the INCOMING sheet (what to send to the bookie) — hedge
-    // (akan) records are money OUT and never belong on it.
-    const recs = (await getSessionRecords(sessId)).filter((r) => (r.record_type || 'pos') !== 'akan');
-    if (!recs.length) {
+    // v1.0.10 (Pho Dec 8 15:50 — "ကြီးငယ်တွေစာရင်းမနှုတ်ဘူး"): the sheet
+    // shows the NET per number (bettor − hedge), then the Limite
+    // deduction — the same rule as the 2D ledger. A number that nets to 0
+    // is excluded (it carries nothing to send). The old bettor-only
+    // filter is gone: it showed the GROSS and never subtracted the hedge.
+    const recs = await getSessionRecords(sessId);
+    const bsLimit = sessionLimit(sessions.find((s) => s.id === sessId) || null);
+    const perNum = {};
+    recs.forEach((r) => {
+        const n = String(r.number || '').padStart(2, '0');
+        if (!perNum[n]) perNum[n] = { gross: 0, hedge: 0 };
+        if ((r.record_type || 'pos') === 'akan') perNum[n].hedge += Number(r.amount) || 0;
+        else perNum[n].gross += Number(r.amount) || 0;
+    });
+    const totals = Object.keys(perNum)
+        .map((n) => ({ number: n, amount: Math.max(0, (perNum[n].gross - perNum[n].hedge) - bsLimit) }))
+        .filter((t) => t.amount !== 0);
+    if (!totals.length) {
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
     }
@@ -2624,10 +2685,6 @@ window.renderBigSmall = async function renderBigSmall() {
     // DISPLAYED amount first, ties by number ascending. Numeric sort (not
     // string) so e.g. '5' still orders before '55'. The chunking below
     // follows the DISPLAYED order.
-    const bsLimit = sessionLimit(sessions.find((s) => s.id === sessId) || null);
-    const totals = groupByNumberKeepOrder(recs)
-        .map((t) => ({ number: t.number, amount: Math.max(0, (Number(t.amount) || 0) - bsLimit) }))
-        .filter((t) => t.amount !== 0);
     if (bsOrder === 'bigsmall') {
         totals.sort((a, b) => (b.amount - a.amount) || (Number(a.number) - Number(b.number)));
     } else {
@@ -2729,6 +2786,7 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
 // — 10×10 grid, vertically scrollable, Limite shown (see renderLedgerGrid).
 
 let ledgerUnlocked = false;
+let ledgerSessManual = false; // user changed the ledger's own session dropdown
 
 /** Restore the permanent unlock at boot (enterApp). The flag survives
  *  leave/restart — only a full App Reset clears it (app_settings wipe). */
@@ -2772,7 +2830,12 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
     const prevSess = sessSel.value;
     sessSel.innerHTML = sessions.map((s) =>
         '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+    // v1.0.10 (Pho Dec 8 15:50 — "လည်ဂျာမှာစာရင်းမဝင်"): follow the
+    // WORKING session (currentSessionId) unless the user changed THIS
+    // screen's own dropdown. The old "keep prevSess forever" stuck on AM
+    // after the entry switch to PM, so the grid showed AM (empty) while
+    // the PM bettor + hedge records sat in the other session.
+    if (ledgerSessManual && prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
         sessSel.value = prevSess;
     } else if (currentSessionId) {
         sessSel.value = currentSessionId;
@@ -2787,8 +2850,9 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
     const recs = await getSessionRecords(sessId);
     // v1.0.9 (Pho Dec 8 14:40 — "လည်ဂျာမှာမလျော့"): keep the bettor GROSS
     // and the hedge separate per number, so a fully-hedged cell can show
-    // its hedge (⬆️ 0) instead of looking like a never-bet cell. The NET
+    // plain "0" instead of looking like a never-bet cell. The NET
     // (gross − hedge) still drives every amount, red test and Total.
+    // v1.0.10 refinement (Pho Dec 8 16:00): NO ⬆️ arrows in the grid.
     const perNum = {};
     recs.forEach((r) => {
         const n = String(r.number || '').padStart(2, '0');
@@ -2826,15 +2890,16 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
             const p = perNum[n] || { gross: 0, hedge: 0 };
             const cls = [];
             let amtHtml = '';
+            // v1.0.10 refinement (Pho Dec 8 16:00 — "ဘာမြှားတွေလိုက်ထည့်ထားတာလဲ?"):
+            // NO arrows in the grid — Pho never asked for them. A partial
+            // hedge shows the plain net amount; a fully-hedged cell shows
+            // plain "0" (never blank — money moved), not an arrow.
             if (amt) {
                 cls.push(amt === max ? 'hot' : 'has');
-                // Partial hedge: the ⬆️ marks the deduction in the cell.
-                if (p.hedge > 0) { cls.push('has-hedge'); amtHtml = '<span class="lg-hedge">⬆️</span> ' + formatMoney(amt); }
-                else amtHtml = formatMoney(amt);
+                amtHtml = formatMoney(amt);
             } else if (p.gross > 0 && p.hedge > 0) {
-                // Fully hedged: net 0, but money moved — never blank.
                 cls.push('hedged-zero');
-                amtHtml = '<span class="lg-hedge">⬆️ 0</span>';
+                amtHtml = '0';
             }
             // v1.0.7: over = NET total > Limite (kept); limit 0 = UNLIMITED.
             if (limit > 0 && net > limit) cls.push('over');
@@ -3044,7 +3109,7 @@ function bindUI() {
     on('bsSplitBtn', 'click', () => window.toggleBsSplitPanel());
     on('bsSortBtn', 'click', () => window.toggleBsSort());
     // Hidden 2D ledger (tab appears only after the secret-code unlock)
-    on('ledgerSession', 'change', () => window.renderLedger2d());
+    on('ledgerSession', 'change', () => { ledgerSessManual = true; window.renderLedger2d(); });
     on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
     // Home menu cards
     on('entryCard', 'click', () => window.openScreen('entry'));
