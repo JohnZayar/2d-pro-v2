@@ -1,0 +1,2582 @@
+/**
+ * app.js — 2D Agent Offline v1.0.0
+ * Fully offline: IndexedDB on this phone is the ONLY data store.
+ * No server, no sync, nothing ever sent anywhere. License key + PIN
+ * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
+ * app marker '2DA' — a Master key cannot open this app and vice versa).
+ *
+ * Frame: 2D Agent Pro v169 (home menu, POS entry, board, vouchers,
+ * players, daily, weekly). Inside rebuilt: local sessions / players /
+ * records / winning numbers; voucher-first (per-person only, All
+ * voucher behind a button); two ledgers — ကြီးငယ် (big-small, visible)
+ * and the usual 2D ledger (hidden behind an Admin ledger PIN).
+ *
+ * Screens (home menu):
+ *  - entry    : 📝 စာရင်းသွင်းရန် — v1 POS style (boxes + color keypad + numpad + ထည့်မည်)
+ *  - records  : 📋 ဘောက်ချာ — per-person vouchers ONLY (All voucher behind a button)
+ *  - players  : 👥 လူစာရင်း
+ *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — biggest-first list, copy by sheets (10/15/20), မျှ equal split
+ *  - daily    : 📅 တနေ့စာ
+ *  - weekly   : 📊 တပတ်စာ
+ *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN (no tab until the Settings Admin PIN unlocks it for the session)
+ *
+ * Each ထည့်မည် press creates a new batch (No1, No2…) per player per session.
+ * Batches keep entry order — never re-sorted — so they match what was sent.
+ */
+
+import * as db from './lib/db.js?v=1';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=1';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=1';
+
+// Global safety net: log unhandled promise rejections instead of failing silently.
+if (typeof window !== 'undefined') {
+    window.addEventListener('unhandledrejection', (e) => {
+        console.error('[agent-offline] Unhandled rejection:', e.reason);
+    });
+}
+
+/* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
+function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
+
+const APP_VERSION = '1.0.0';
+const LS_AGENT_NAME = 'a2d_agent_name';
+const LS_SESSION = 'a2d_session';
+
+let agentName = null;
+let currentSessionId = null;
+const _agentRemind = { warned: {}, knownWins: {} };
+let saveInFlight = false; // double-tap guard
+let pendingEntries = []; // typed but NOT yet saved: [{player_name, number, amount}]
+
+/** Add to pending, skipping exact duplicates (prevents double-add glitches). */
+function addPendingUnique(playerName, number, amount, fromFormula, formulaText, lineIdx) {
+    const num = String(number).padStart(2, '0');
+    const amt = Number(amount) || 0;
+    // Pho: duplicates allowed (e.g. 55x500 then 55x2500) — user deletes mistakes manually
+    pendingEntries.push({ player_name: playerName, number: num, amount: amt, fromFormula: !!fromFormula, formula_text: formulaText || '', line_idx: lineIdx ?? -1 });
+    return true;
+}
+
+/** Formula keywords: board lines containing these expand via formula
+ *  — formula-derived numbers are EXCLUDED from hot-number limits.
+ *  Exempt (Pho): ပါ/အပါ, ပူး/အပူး, ခွေ/အခွေ, ပတ်/အပတ်, နက္ခတ်/ထိုင်းနက္ခတ်,
+ *  ပါဝါ/ထိုင်းပါဝါ, ဘရိတ်/ပွင့်, ညီအစ်ကို, စုံစုံ, မမ, စုံမ, မစုံ,
+ *  ထိပ်, နောက်. Only pure direct numbers are capped. အာ is NOT exempt
+ *  (explicit-list reverse counts as direct, Pho Oct 29 15:06). */
+const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ'];
+function lineHasFormula(line) {
+    const s = String(line || '');
+    return FORMULA_KEYWORDS.some((kw) => s.includes(kw));
+}
+
+/* ================= OFFLINE AUTH (device license + PIN) ================= */
+// License scheme (Pho Nov 3, same as 2D Master Offline v24): key =
+// "deviceId|app|expiry.sig", ECDSA P-256 over the UTF-8 payload. Trial
+// expiry is YYYYMMDD fixed from issue date; paid is NEVER. App marker
+// '2DA' — a 2D Master key (marker '2D') cannot open this app.
+// Binding is ANDROID_ID via the Java bridge (install-ID fallback only
+// when the bridge is absent).
+// ECDSA P-256 public key (SPKI DER, base64). The private key stays ONLY with Pho.
+// Anyone reading this file cannot forge license keys.
+// localStorage keys are 'a2d_*' (NOT 'off_*'): on the web this app shares
+// an origin with 2D Master Offline, so the keys must not collide.
+const OFF_PUBKEY_B64 = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECmHe8rKGM3xv4VCKtrg1CyNkeCl0rZfWSbZDX9R1LgslGQqbWxEq10N8UaZI6meL3CXqrq78dgXN4+vqMZux6w==';
+const OFF_LS = { installId: 'a2d_install_id', activated: 'a2d_activated', pinHash: 'a2d_pin_hash', license: 'a2d_license' };
+const OFF_APP_MARKER = '2DA';
+
+function offInstallId() {
+    let id = null;
+    try { id = localStorage.getItem(OFF_LS.installId); } catch (e) {}
+    if (!id) {
+        id = 'offa2d-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+        try { localStorage.setItem(OFF_LS.installId, id); } catch (e) {}
+    }
+    return id;
+}
+/* Stable device ID: ANDROID_ID from the Java bridge survives app delete +
+   reinstall on the same phone. Falls back to the persisted install ID when
+   the bridge is absent (browser test). */
+function offDeviceId() {
+    try {
+        if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.getDeviceId === 'function') {
+            const d = window.DeviceBridge.getDeviceId();
+            if (d) return String(d);
+        }
+    } catch (e) {}
+    return offInstallId();
+}
+function offIsActivated() { try { return localStorage.getItem(OFF_LS.activated) === '1'; } catch (e) { return false; } }
+function offHasPin() { try { return !!localStorage.getItem(OFF_LS.pinHash); } catch (e) { return false; } }
+async function offSha256Hex(s) {
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/* Padding-tolerant base64/base64url decoder (keygen may emit unpadded). */
+function _b64ToBytes(b64) {
+    let s = b64.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    const bin = atob(s);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+}
+async function offVerifySig(payload, sigB64) {
+    try {
+        const pubKey = await crypto.subtle.importKey('spki', _b64ToBytes(OFF_PUBKEY_B64),
+            { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        const sig = _b64ToBytes(sigB64);
+        return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' },
+            pubKey, sig, new TextEncoder().encode(payload));
+    } catch (e) { return false; }
+}
+function offTodayYMD() {
+    const n = new Date();
+    return n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
+}
+/** Check a license string "payload.sig" — payload is "deviceId|app|expiry".
+    expiry is YYYYMMDD (trial, fixed from issue date) or NEVER (paid).
+    Returns { ok:true } or { ok:false, reason:'expired'|'mismatch'|'bad'|'none' }. */
+async function offCheckLicense(stored) {
+    if (!stored) return { ok: false, reason: 'none' };
+    const dot = stored.lastIndexOf('.');
+    if (dot <= 0) return { ok: false, reason: 'bad' };
+    const payload = stored.slice(0, dot);
+    const sig = stored.slice(dot + 1);
+    const parts = payload.split('|');
+    if (parts.length !== 3) return { ok: false, reason: 'bad' };
+    if (parts[1] !== OFF_APP_MARKER) return { ok: false, reason: 'mismatch' };
+    if (parts[0] !== offDeviceId()) return { ok: false, reason: 'mismatch' };
+    if (parts[2] !== 'NEVER') {
+        if (!/^\d{8}$/.test(parts[2])) return { ok: false, reason: 'bad' };
+        if (parts[2] < offTodayYMD()) return { ok: false, reason: 'expired' };
+    }
+    return (await offVerifySig(payload, sig)) ? { ok: true } : { ok: false, reason: 'bad' };
+}
+/* Gate screens (the card's innerHTML is swapped per step). */
+function offRenderActivation(expired) {
+    const id = offDeviceId();
+    document.querySelector('.link-card').innerHTML =
+        '<div class="app-logo">🎯</div>' +
+        '<h1 class="app-title">2D Agent Offline</h1>' +
+        '<p class="app-subtitle">v' + APP_VERSION + ' • 📴 Offline</p>' +
+        '<p class="link-desc">' + (expired ? 'Key သက်တမ်းကုန်ပြီ — Key အသစ် ထည့်ပါ' : 'License Key နဲ့ activate လုပ်ပါ') + '</p>' +
+        '<div class="small muted">Device ID (ဒါကို ရောင်းသူ့ဆီပို့ပါ)</div>' +
+        '<div class="act-id" id="offActId">' + escHtml(id) + '</div>' +
+        '<button class="btn small gray block" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById(\'offActId\').textContent).then(()=>showToast(\'ကူးပြီးပြီ\'))">📋 ID ကူးမယ်</button>' +
+        '<input id="offKey" type="text" placeholder="License Key ထည့်ပါ" autocomplete="off" style="margin-top:10px">' +
+        '<button class="btn-primary" onclick="window.offActivate()">Activate လုပ်မယ်</button>' +
+        '<p id="linkError" class="error-msg" hidden></p>';
+}
+function offRenderSetPin() {
+    document.querySelector('.link-card').innerHTML =
+        '<div class="app-logo">🎯</div>' +
+        '<h1 class="app-title">2D Agent Offline</h1>' +
+        '<p class="app-subtitle">PIN သတ်မှတ်ပါ (၄ လုံး)</p>' +
+        '<input id="offPin1" type="password" inputmode="numeric" placeholder="PIN (၄ လုံး)" autocomplete="new-password">' +
+        '<input id="offPin2" type="password" inputmode="numeric" placeholder="PIN ထပ်ရိုက်" autocomplete="new-password">' +
+        '<button class="btn-primary" onclick="window.offSetPin()">သိမ်းမယ်</button>' +
+        '<p id="linkError" class="error-msg" hidden></p>';
+}
+function offRenderPinEntry() {
+    document.querySelector('.link-card').innerHTML =
+        '<div class="app-logo">🎯</div>' +
+        '<h1 class="app-title">2D Agent Offline</h1>' +
+        '<p class="app-subtitle">📴 Offline</p>' +
+        '<input id="offPin" type="password" inputmode="numeric" placeholder="PIN ထည့်ပါ" autocomplete="current-password">' +
+        '<button class="btn-primary" onclick="window.offUnlock()">ဝင်မည်</button>' +
+        '<p id="linkError" class="error-msg" hidden></p>';
+    const el = document.getElementById('offPin');
+    if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.offUnlock(); });
+}
+function offRenderNameSetup() {
+    document.querySelector('.link-card').innerHTML =
+        '<div class="app-logo">🎯</div>' +
+        '<h1 class="app-title">2D Agent Offline</h1>' +
+        '<p class="app-subtitle">ကိုယ့်နာမည် ထည့်ပါ</p>' +
+        '<p class="link-desc">ဘောက်ချာမှာ ပေါ်မယ့် Agent နာမည်</p>' +
+        '<input id="offAgentName" type="text" placeholder="ကိုယ့်နာမည်" autocomplete="off">' +
+        '<button class="btn-primary" onclick="window.offSaveName()">စတင်မည်</button>' +
+        '<p id="linkError" class="error-msg" hidden></p>';
+    const el = document.getElementById('offAgentName');
+    if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.offSaveName(); });
+}
+function offGateError(msg) {
+    const err = document.getElementById('linkError');
+    if (err) { err.textContent = msg; err.hidden = false; }
+}
+window.offActivate = async function () {
+    const key = (document.getElementById('offKey') || {}).value || '';
+    if (!key.trim()) { offGateError('License Key ထည့်ပါ'); return; }
+    offGateError(''); document.getElementById('linkError').hidden = true;
+    const r = await offCheckLicense(key.trim());
+    if (!r.ok) { offGateError(r.reason === 'expired' ? 'Key သက်တမ်းကုန်နေပြီ — အသစ် တောင်းပါ' : 'Key မှားနေတယ် — ရောင်းသူ့ကို ပြန်မေးပါ'); return; }
+    try { localStorage.setItem(OFF_LS.license, key.trim()); } catch (e) {}
+    if (offHasPin()) offRenderPinEntry(); else offRenderSetPin();
+};
+window.offSetPin = async function () {
+    const p1 = (document.getElementById('offPin1') || {}).value || '';
+    const p2 = (document.getElementById('offPin2') || {}).value || '';
+    if (!/^\d{4,}$/.test(p1)) { offGateError('PIN က ဂဏန်း ၄ လုံးအထက် ဖြစ်ရမယ်'); return; }
+    if (p1 !== p2) { offGateError('PIN ၂ ခု မတူဘူး'); return; }
+    try { localStorage.setItem(OFF_LS.pinHash, await offSha256Hex('offpin:' + p1)); } catch (e) {}
+    await offEnterAppLocal();
+};
+window.offUnlock = async function () {
+    const p = (document.getElementById('offPin') || {}).value || '';
+    let saved = null;
+    try { saved = localStorage.getItem(OFF_LS.pinHash); } catch (e) {}
+    if (saved && saved === await offSha256Hex('offpin:' + p)) { await offEnterAppLocal(); return; }
+    offGateError('PIN မှားနေတယ်');
+};
+window.offSaveName = async function () {
+    const name = (document.getElementById('offAgentName') || {}).value || '';
+    if (!name.trim()) { offGateError('နာမည် ထည့်ပါ'); return; }
+    agentName = name.trim();
+    try { localStorage.setItem(LS_AGENT_NAME, agentName); } catch (e) {}
+    await enterApp();
+};
+window.offChangePin = async function () {
+    const o = (document.getElementById('pinOld') || {}).value || '';
+    const n = (document.getElementById('pinNew') || {}).value || '';
+    let saved = null;
+    try { saved = localStorage.getItem(OFF_LS.pinHash); } catch (e) {}
+    if (!saved || saved !== await offSha256Hex('offpin:' + o)) { showToast('လက်ရှိ PIN မှားနေတယ်'); return; }
+    if (!/^\d{4,}$/.test(n)) { showToast('PIN အသစ်က ဂဏန်း ၄ လုံးအထက် ဖြစ်ရမယ်'); return; }
+    try { localStorage.setItem(OFF_LS.pinHash, await offSha256Hex('offpin:' + n)); } catch (e) {}
+    const po = document.getElementById('pinOld'), pn = document.getElementById('pinNew');
+    if (po) po.value = ''; if (pn) pn.value = '';
+    showToast('PIN ချိန်းပြီးပြီ ✅');
+};
+async function offEnterAppLocal() {
+    agentName = null;
+    try { agentName = localStorage.getItem(LS_AGENT_NAME) || ''; } catch (e) {}
+    if (!agentName) { showGateScreen(); offRenderNameSetup(); return; }
+    await enterApp();
+}
+/* Device-license boot decision (Pho Nov 3, same as 2D Master Offline v24).
+   A stored new license governs over the legacy flag, so an expired trial
+   can never fall back to permanent access. Legacy installs without a
+   stored license are grandfathered. Expiry never wipes data or PIN. */
+async function offGateBoot() {
+    let lic = null;
+    try { lic = localStorage.getItem(OFF_LS.license); } catch (e) {}
+    if (lic) {
+        const r = await offCheckLicense(lic);
+        if (r.ok) { if (!offHasPin()) offRenderSetPin(); else offRenderPinEntry(); return; }
+        if (r.reason === 'expired') { offRenderActivation(true); return; }
+        offRenderActivation(false); return;
+    }
+    if (offIsActivated()) { if (!offHasPin()) offRenderSetPin(); else offRenderPinEntry(); return; }
+    offRenderActivation(false);
+}
+
+function showGateScreen() {
+    const g = document.getElementById('gateScreen');
+    const a = document.getElementById('appScreen');
+    if (g) g.hidden = false;
+    if (a) a.hidden = true;
+}
+function showApp() {
+    const g = document.getElementById('gateScreen');
+    const a = document.getElementById('appScreen');
+    if (g) g.hidden = true;
+    if (a) a.hidden = false;
+    const hn = document.getElementById('headerAgentName');
+    if (hn) hn.textContent = agentName || '—';
+    const tn = document.getElementById('headerTenantName');
+    if (tn) tn.textContent = '📴 Offline';
+    const sc = document.getElementById('settingsAgentName');
+    if (sc) sc.textContent = agentName || '—';
+    const sv = document.getElementById('settingsAppVersion');
+    if (sv) sv.textContent = 'v' + APP_VERSION;
+}
+
+/* ================= Boot ================= */
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', init);
+}
+
+async function init() {
+    if (typeof window !== 'undefined') window.appReady = true;
+    bindUI();
+    try { await db.openDB(); } catch (e) { console.error('IDB open failed', e); }
+    // Offline gate: device-bound license -> set PIN -> PIN entry -> agent name.
+    showGateScreen();
+    await offGateBoot();
+}
+
+async function enterApp() {
+    showApp();
+    currentSessionId = null;
+    try { currentSessionId = localStorage.getItem(LS_SESSION) || ''; } catch (e) {}
+    await ensureTodaySessions();
+    await refreshSession();
+    updateAgentReminders().catch(() => {});
+    setInterval(() => { updateAgentReminders().catch(() => {}); }, 30000);
+    refreshActiveScreen();
+}
+
+/* ================= Sessions (local) ================= */
+
+function sessionLabel(s) {
+    return (s.date || '') + ' ' + (s.timeType || '');
+}
+/* Today's AM + PM sessions, created locally if missing. Never duplicated:
+   one session per (date, timeType). */
+async function ensureTodaySessions() {
+    const now = new Date();
+    const dateStr = formatDateStr(now);
+    const all = await db.getAll('sessions').catch(() => []);
+    const have = new Set(all.map((s) => (s.date || '') + '|' + (s.timeType || '')));
+    const mk = (timeType) => ({
+        id: uid(), name: dateStr + ' ' + timeType, date: dateStr, timeType,
+        is_open: true, closed: false, blocked_numbers: '[]', hot_open: true, blocked_limit: 0,
+        created: Date.now()
+    });
+    for (const tt of ['မနက်ပိုင်း', 'ညနေပိုင်း']) {
+        if (!have.has(dateStr + '|' + tt)) {
+            try { await db.put('sessions', mk(tt)); } catch (e) { console.error('ensure session failed', e); }
+        }
+    }
+}
+/** All local sessions, newest first. Never two sessions for the same day-part. */
+async function getAgentSessions() {
+    const all = await db.getAll('sessions').catch(() => []);
+    const groups = new Map();
+    for (const s of all) {
+        const key = (s.date || '') + '|' + (s.timeType || '');
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(s);
+    }
+    const out = [];
+    for (const grp of groups.values()) {
+        if (grp.length === 1) { out.push(grp[0]); continue; }
+        // Duplicate slipped in: keep the one holding this agent's records (tie: earliest created).
+        let best = grp[0], bestCount = -1;
+        for (const s of grp) {
+            let cnt = 0;
+            try { cnt = (await db.query('lottery_records', 'by_session', s.id)).length; } catch (e) {}
+            if (cnt > bestCount || (cnt === bestCount && (s.created || 0) < (best.created || 0))) { best = s; bestCount = cnt; }
+        }
+        out.push(best);
+    }
+    return out.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+}
+
+/** Pick the latest open session (local-first). */
+async function refreshSession() {
+    try {
+        const sessions = await getAgentSessions();
+        const open = sessions.filter((s) => s.is_open !== false && !s.closed);
+        const pick = open[0] || sessions[0] || null;
+        // Never move the working session while unsaved pending entries exist.
+        if (pick && pick.id !== currentSessionId && !pendingEntries.length) {
+            currentSessionId = pick.id;
+            try { localStorage.setItem(LS_SESSION, pick.id); } catch (e) {}
+        }
+        const banner = document.getElementById('sessionBannerText');
+        if (pick) {
+            let winHtml = '';
+            try {
+                const wins = await _getWins(pick.id);
+                const _nw = newestWinNum(wins);
+                if (_nw) {
+                    winHtml = ' &nbsp;🏆 <b>' + escHtml(_nw) + '</b>';
+                    if (!_agentRemind.knownWins[pick.id]) {
+                        _agentRemind.knownWins[pick.id] = true;
+                        showToast('🏆 ပေါက်သီး ထွက်ပြီ: ' + _nw);
+                        try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            if (banner) banner.innerHTML = '📌 <b>' + escHtml(pick.name || 'Session') + '</b>' + winHtml;
+        } else {
+            currentSessionId = null;
+            try { localStorage.removeItem(LS_SESSION); } catch (e) {}
+            if (banner) banner.textContent = 'Session မရှိသေးပါ';
+        }
+    } catch (e) {
+        console.warn('[agent-offline] refreshSession failed', e);
+    }
+}
+
+/** ⏰ Session-close countdown banner for the agent's current session. */
+async function updateAgentReminders() {
+    const bar = document.getElementById('reminderBar');
+    if (!bar || !currentSessionId) { if (bar) bar.style.display = 'none'; return; }
+    try {
+        const s = await db.get('sessions', currentSessionId).catch(() => null);
+        if (!s || !s.date || s.closed) { bar.style.display = 'none'; return; }
+        const now = new Date();
+        const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
+        const [hh, mi] = isAM ? [11, 55] : [15, 55];
+        const parts = String(s.date).split('.');
+        let cutoff;
+        if (parts.length === 3) {
+            cutoff = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), hh, mi, 0);
+        } else {
+            return;
+        }
+        const msLeft = cutoff.getTime() - now.getTime();
+        if (msLeft > 0 && msLeft <= 15 * 60 * 1000) {
+            const mins = Math.max(1, Math.ceil(msLeft / 60000));
+            bar.className = 'reminder-bar warn';
+            bar.textContent = `⏰ ${mins} မိနစ် အလို — ထိုးခွင့် ပိတ်တော့မယ်`;
+            bar.style.display = '';
+            if (!_agentRemind.warned[s.id]) {
+                _agentRemind.warned[s.id] = true;
+                try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+            }
+        } else {
+            bar.style.display = 'none';
+        }
+    } catch (e) { /* ignore */ }
+}
+
+/** Session lock (same rules as online Agent): manually closed → locked;
+ *  winning number entered → locked; past the 11:55 / 15:55 cutoff → locked. */
+async function isAgentSessionLocked(sessionId) {
+    if (!sessionId) return { locked: false };
+    const [s, wins] = await Promise.all([
+        db.get('sessions', sessionId).catch(() => null),
+        _getWins(sessionId),
+    ]);
+    if (!s) return { locked: false };
+    if (s.closed) return { locked: true, reason: 'အချိန်ပြည့်လို့ပိတ်သွားပါပြီ' };
+    if (wins && wins.length) return { locked: true, reason: 'ပေါက်ဂဏန်း ထည့်ပြီးပြီ' };
+    if (s.date) {
+        const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
+        const [hh, mm] = isAM ? [11, 55] : [15, 55];
+        const parts = String(s.date).split('.');
+        let cutoff;
+        if (parts.length === 3) {
+            cutoff = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), hh, mm, 0);
+        } else {
+            cutoff = new Date(s.date + `T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00`);
+        }
+        if (!isNaN(cutoff.getTime()) && new Date() > cutoff) return { locked: true, reason: 'ထိုးခွင့် ပိတ်ပြီ' };
+    }
+    return { locked: false };
+}
+
+// Pho Nov 23 rule: winning number = NEWEST only, per session.
+// _getWins returns all rows for the session; pick the row with the
+// greatest `updated` (last write wins). `created` is the fallback.
+// Returns the 2-digit number string, or null.
+function newestWinNum(winList) {
+    let best = null, bestKey = '';
+    for (const w of winList || []) {
+        const k = String(w.updated || w.created || '');
+        if (!best || k >= bestKey) { best = w; bestKey = k; }
+    }
+    return best ? String(best.number).padStart(2, '0') : null;
+}
+
+async function _getWins(sessionId) {
+    try {
+        return await db.query('winning_numbers', 'by_session', sessionId);
+    } catch (e) { return []; }
+}
+
+/** This agent's records in a session, entry order (oldest first). */
+async function getSessionRecords(sessId) {
+    try {
+        const recs = await db.query('lottery_records', 'by_session', sessId);
+        return recs.sort((a, b) => (a.created || 0) - (b.created || 0));
+    } catch (e) {
+        return [];
+    }
+}
+
+async function getAgentRecords() {
+    try {
+        const all = await db.getAll('lottery_records');
+        return all.sort((a, b) => (a.created || 0) - (b.created || 0));
+    } catch (e) {
+        return [];
+    }
+}
+
+/* ================= Hot numbers (local, per session) ================= */
+// Pho Oct 29 hot toggle: MY hot rule — open flag + single per-line cap.
+// ပိတ် (open false/unset) = fully blocked; ဖွင့် + cap = per-line cap;
+// ဖွင့် + no cap = unlimited. Fail-closed on read failure (blocked).
+// Non-hot numbers are unlimited. Stored on the session row itself
+// (no Master to fetch from): hot_open, blocked_limit, blocked_numbers.
+async function getMyHotRule() {
+    try {
+        const s = currentSessionId ? await db.get('sessions', currentSessionId) : null;
+        if (!s) return { open: false, cap: 0 };
+        return { open: s.hot_open !== false, cap: Number(s.blocked_limit) || 0 };
+    } catch (e) { return { open: false, cap: 0 }; }
+}
+
+/** Blocked numbers for a session (stored on the session row). */
+async function getAgentBlocked(sessionId) {
+    try {
+        const s = sessionId ? await db.get('sessions', sessionId) : null;
+        if (s && s.blocked_numbers) {
+            const arr = JSON.parse(s.blocked_numbers);
+            if (Array.isArray(arr)) return arr.filter((n) => /^\d{2}$/.test(n));
+        }
+    } catch (e) {}
+    return [];
+}
+
+/* Blocked-numbers editor (entry screen 🚫 button): blocked list + cap +
+   open/closed toggle for the current session. Saved on the session row. */
+window.openBlockedEditor = async function openBlockedEditor() {
+    if (!currentSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const s = await db.get('sessions', currentSessionId).catch(() => null);
+    if (!s) { showToast('⚠️ Session မတွေ့ပါ'); return; }
+    const blocked = await getAgentBlocked(currentSessionId);
+    const m = document.getElementById('blockedModal');
+    if (!m) return;
+    document.getElementById('blockedListInput').value = blocked.join(', ');
+    document.getElementById('blockedCapInput').value = Number(s.blocked_limit) || '';
+    document.getElementById('blockedOpenInput').checked = s.hot_open !== false;
+    m.hidden = false;
+};
+window.closeBlockedEditor = function closeBlockedEditor() {
+    const m = document.getElementById('blockedModal');
+    if (m) m.hidden = true;
+};
+window.saveBlockedEditor = async function saveBlockedEditor() {
+    if (!currentSessionId) return;
+    const raw = (document.getElementById('blockedListInput').value || '');
+    const nums = [...new Set(raw.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^\d{2}$/.test(x)))];
+    const capRaw = (document.getElementById('blockedCapInput').value || '').trim();
+    const cap = capRaw === '' ? 0 : Math.max(0, parseInt(capRaw, 10) || 0);
+    const open = !!document.getElementById('blockedOpenInput').checked;
+    const s = await db.get('sessions', currentSessionId).catch(() => null);
+    if (!s) return;
+    s.blocked_numbers = JSON.stringify(nums);
+    s.blocked_limit = cap;
+    s.hot_open = open;
+    await db.put('sessions', s);
+    closeBlockedEditor();
+    showToast('✅ ပိတ်ဂဏန်း သိမ်းပြီးပြီ');
+};
+
+/* ================= Screens (home menu navigation) ================= */
+
+let activeScreen = 'home';
+
+/** Open a feature screen. The hidden 2D ledger has no entry point while
+ *  locked — its tab only appears after the Settings Admin PIN unlocks it.
+ *  Locked access is refused silently (no modal, no hint it exists). */
+window.openScreen = function openScreen(name) {
+    if (name === 'ledger2d' && !ledgerUnlocked) { return; }
+    activeScreen = name;
+    document.querySelectorAll('.screenpane').forEach((p) => { p.hidden = true; });
+    const pane = document.getElementById('screen-' + name);
+    if (pane) pane.hidden = false;
+    window.scrollTo(0, 0);
+    if (name === 'entry') hideEntryKeyboard(); // keypad hidden by default
+    refreshActiveScreen();
+};
+
+/** Back to the home menu screen. Leaving the 2D ledger re-locks it. */
+window.goHome = function goHome() {
+    hideEntryKeyboard();
+    if (activeScreen === 'ledger2d') ledgerUnlocked = false;
+    updateLedgerCard();
+    activeScreen = 'home';
+    document.querySelectorAll('.screenpane').forEach((p) => { p.hidden = true; });
+    document.getElementById('screen-home').hidden = false;
+    window.scrollTo(0, 0);
+    refreshActiveScreen();
+};
+
+/** Entry-screen keypad: hidden by default. It is a pure overlay layer —
+ *  fixed to the phone bottom, never moves, never pushes content.
+ *  Close it to scroll the records sheet underneath. */
+function hideEntryKeyboard() {
+    const kp = document.getElementById('entryKeypad');
+    if (kp) kp.hidden = true;
+    const btn = document.getElementById('entryKbToggle');
+    if (btn) btn.classList.remove('active');
+}
+
+/** Toggle the entry-screen keypad (⌨️ button next to the player select). */
+window.toggleEntryKeyboard = function toggleEntryKeyboard() {
+    const kp = document.getElementById('entryKeypad');
+    if (!kp) return;
+    kp.hidden = !kp.hidden;
+    const btn = document.getElementById('entryKbToggle');
+    if (btn) btn.classList.toggle('active', !kp.hidden);
+};
+
+/** Floating scroll-to-top button. */
+window.scrollToTop = function scrollToTop() {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+/** Re-render whichever screen is currently visible. */
+async function refreshActiveScreen() {
+    if (activeScreen === 'home') { updateMenuSubs(); }
+    else if (activeScreen === 'entry') refreshEntryScreen();
+    else if (activeScreen === 'records') renderRecordsView();
+    else if (activeScreen === 'players') renderPlayers();
+    else if (activeScreen === 'bigsmall') renderBigSmall();
+    else if (activeScreen === 'daily') renderDaily();
+    else if (activeScreen === 'weekly') renderWeekly();
+    else if (activeScreen === 'ledger2d') renderLedger2d();
+}
+
+async function updateMenuSubs() {
+    updateLedgerCard();
+    try {
+        const players = await getPlayers();
+        const el = document.getElementById('menuPlayersSub');
+        if (el) el.textContent = players.length ? players.length + ' ယောက်' : 'လူ ထည့်ရန်';
+    } catch (e) { /* ignore */ }
+}
+
+/* ================= Players (လူစာရင်း) ================= */
+
+let editingPlayerId = null;
+
+async function getPlayers() {
+    try {
+        const all = await db.getAll('players');
+        return all.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    } catch (e) {
+        console.warn('[agent-offline] getPlayers failed', e);
+        return [];
+    }
+}
+
+window.openPlayerModal = function openPlayerModal(editId) {
+    editingPlayerId = editId || null;
+    document.getElementById('playerModalTitle').textContent = editId ? '✏️ လူ ပြင်မည်' : '👥 လူအသစ်';
+    document.getElementById('playerNameInput').value = '';
+    document.getElementById('playerPhoneInput').value = '';
+    document.getElementById('playerCommInput').value = '';
+    document.getElementById('playerMultInput').value = '';
+    if (editId) {
+        db.get('players', editId).then((p) => {
+            if (p) {
+                document.getElementById('playerNameInput').value = p.name || '';
+                document.getElementById('playerPhoneInput').value = p.phone || '';
+                document.getElementById('playerCommInput').value = p.commission != null ? p.commission : '';
+                document.getElementById('playerMultInput').value = p.multiplier != null ? p.multiplier : '';
+            }
+        }).catch(() => { /* deleted elsewhere: modal stays blank, save recreates */ });
+    }
+    document.getElementById('playerModal').hidden = false;
+    setTimeout(() => document.getElementById('playerNameInput').focus(), 100);
+};
+
+window.closePlayerModal = function closePlayerModal() {
+    document.getElementById('playerModal').hidden = true;
+    editingPlayerId = null;
+};
+
+window.savePlayer = async function savePlayer() {
+    const name = document.getElementById('playerNameInput').value.trim();
+    const phone = document.getElementById('playerPhoneInput').value.trim();
+    const commRaw = document.getElementById('playerCommInput').value.trim();
+    const multRaw = document.getElementById('playerMultInput').value.trim();
+    const commission = commRaw === '' ? 0 : parseFloat(commRaw) || 0;
+    const multiplier = multRaw === '' ? 80 : parseFloat(multRaw) || 80;
+    if (!name) { showToast('နာမည် ထည့်ပါ'); return; }
+    try {
+        if (editingPlayerId) {
+            const existing = await db.get('players', editingPlayerId).catch(() => ({})) || {};
+            await db.put('players', Object.assign({}, existing, {
+                id: editingPlayerId, name, phone, commission, multiplier
+            }));
+            showToast('✅ ပြင်ပြီးပြီ');
+        } else {
+            await db.put('players', {
+                id: uid(), name, phone, commission, multiplier, created: Date.now()
+            });
+            showToast('✅ လူ ထည့်ပြီးပြီ');
+        }
+        closePlayerModal();
+        await renderPlayers();
+    } catch (e) {
+        showToast('❌ သိမ်းမရပါ: ' + e.message);
+    }
+};
+
+window.deletePlayer = async function deletePlayer(id) {
+    const p = await db.get('players', id).catch(() => null);
+    if (!p) return;
+    // Pho Oct 26: refuse when the player still has records.
+    // Records link players by player_name (text), not by id.
+    try {
+        const recs = await db.getAll('lottery_records').catch(() => []);
+        const mine = recs.filter((r) => r && r.player_name === p.name);
+        if (mine.length) { showToast('❌ စာရင်း ရှိသေးလို့ ဖျက်မရဘူး (' + mine.length + ' ကွက်) — စာရင်းတွေ အရင် ဖျက်ပါ'); return; }
+    } catch (e) { /* check failed: fall through */ }
+    if (!confirm('"' + p.name + '" ကို ဖျက်မှာလား?')) return;
+    try {
+        await db.del('players', id);
+    } catch (e) {
+        showToast('❌ ဖျက်မရပါ: ' + e.message);
+        return;
+    }
+    await renderPlayers();
+    showToast('🗑️ ဖျက်ပြီးပြီ');
+};
+
+async function renderPlayers() {
+    const listEl = document.getElementById('playersList');
+    const emptyEl = document.getElementById('playersEmpty');
+    const [players, sessRecs] = await Promise.all([
+        getPlayers(),
+        currentSessionId ? getSessionRecords(currentSessionId) : Promise.resolve([]),
+    ]);
+    const totals = {};
+    sessRecs.forEach((r) => {
+        const k = r.player_name || '';
+        totals[k] = totals[k] || { amount: 0, count: 0 };
+        totals[k].amount += Number(r.amount) || 0;
+        totals[k].count += 1;
+    });
+
+    if (!players.length) {
+        listEl.innerHTML = '';
+        emptyEl.hidden = false;
+        return;
+    }
+    emptyEl.hidden = true;
+    listEl.innerHTML = players.map((p) => {
+        const t = totals[p.name] || { amount: 0, count: 0 };
+        return '<div class="player-row">' +
+            '<div class="player-info" onclick="openPlayerModal(\'' + p.id + '\')">' +
+                '<div class="player-name">👤 ' + escHtml(p.name) + '</div>' +
+                (p.phone ? '<div class="player-phone">📞 ' + escHtml(p.phone) + '</div>' : '') +
+                '<div class="player-sess">ဒီ session: ' + formatMoney(t.amount) + '</div>' +
+            '</div>' +
+            '<button class="rec-del" onclick="deletePlayer(\'' + p.id + '\')" title="ဖျက်မည်">×</button>' +
+        '</div>';
+    }).join('');
+}
+
+/* ================= ENTRY SCREEN (စာရင်းသွင်းရန်) ================= */
+
+let activeBox = 'no'; // 'no' | 'amt' | 'rev'
+
+function $(id) { return document.getElementById(id); }
+function boxNo() { return $('boxNo'); }
+function boxAmt() { return $('boxAmt'); }
+function boxRev() { return $('boxRev'); }
+
+window.setFocusBox = function setFocusBox(boxName) {
+    activeBox = boxName;
+    boxNo().classList.remove('active-box');
+    boxAmt().classList.remove('active-box');
+    boxRev().classList.remove('active-box');
+    if (boxName === 'no') boxNo().classList.add('active-box');
+    else if (boxName === 'amt') boxAmt().classList.add('active-box');
+    else if (boxName === 'rev') boxRev().classList.add('active-box');
+};
+
+window.appendNum = function appendNum(val) {
+    if (activeBox === 'no') boxNo().value += val;
+    else if (activeBox === 'amt') boxAmt().value += val;
+    else if (activeBox === 'rev') boxRev().value += val;
+};
+
+window.backspaceNum = function backspaceNum() {
+    if (activeBox === 'no') boxNo().value = boxNo().value.slice(0, -1);
+    else if (activeBox === 'amt') boxAmt().value = boxAmt().value.slice(0, -1);
+    else if (activeBox === 'rev') boxRev().value = boxRev().value.slice(0, -1);
+};
+
+window.clearInputs = function clearInputs() {
+    boxNo().value = ''; boxAmt().value = ''; boxRev().value = '';
+    setFocusBox('no');
+};
+
+/**
+ * Keyboard formula buttons (screenshot layout).
+ * Labels insert into the ဂဏန်း box exactly as shown; known formulas
+ * map to their parser spelling. Then focus moves to the ဒဲ့ box.
+ */
+const FORMULA_INSERT = {
+    'ထိပ်': 'ထိပ်',
+    'နောက်': 'နောက်',
+    'ပတ်': 'ပတ်',
+    'ပူး': 'ပူး',
+    'ပါဝါ': 'ပါဝါ',
+    'နက္ခတ်': 'နက္ခတ်',
+    'ဘရိတ်': 'ဘရိတ်',
+    'ခွေ': 'ခွေ',
+    'ခွေပူးပါ': 'ခွေပူးပါ',
+    'ညီအစ်ကို': 'ညီအစ်ကို',
+    'စုံစုံ': 'စုံစုံ',
+    'မမ': 'မမ',
+    'စုံမ': 'စုံမ',
+    'မစုံ': 'မစုံ'
+};
+
+window.applyFormula = function applyFormula(fName) {
+    const insert = FORMULA_INSERT[fName] || fName;
+    const cur = boxNo().value.trim();
+    boxNo().value = cur ? cur + insert : insert;
+    setFocusBox('amt');
+};
+
+window.toggleRVal = function toggleRVal() {
+    boxRev().value = boxRev().value.trim() ? '' : 'R';
+};
+
+/** Refresh the entry screen: player select, session select, table, totals. */
+async function refreshEntryScreen() {
+    // Player select (preserve selection)
+    const pSel = $('entryPlayerSelect');
+    const prevPlayer = pSel.value;
+    const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
+    pSel.innerHTML = '<option value="">-- ထိုးသား ရွေးပါ --</option>' +
+        players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('') +
+        '<option value="__new__">+ လူသစ်…</option>';
+    if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
+        pSel.value = prevPlayer;
+    }
+
+    // Session select — the dropdown must always show the session saves go
+    // to (currentSessionId).
+    const sSel = $('entrySessionSelect');
+    sSel.innerHTML = sessions.map((s) =>
+        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('') ||
+        '<option value="">Session မရှိပါ</option>';
+    if (currentSessionId) {
+        sSel.value = currentSessionId;
+    }
+
+    await renderEntryTable();
+    renderPlayerPanel('entry');
+}
+
+window.onEntrySessionChange = function onEntrySessionChange(sel) {
+    if (!sel.value) return;
+    currentSessionId = sel.value;
+    try { localStorage.setItem(LS_SESSION, currentSessionId); } catch (e) {}
+    refreshEntryScreen();
+};
+
+/** Entry table: PENDING entries (typed, not saved yet).
+ *  Press ထည့်မည် to add to this table; press 💾 Save (top) to store as a batch. */
+async function renderEntryTable() {
+    const tbody = $('entryTableBody');
+    const total = pendingEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    $('entryTotal').textContent = formatMoney(total);
+    $('entryCount').textContent = pendingEntries.length;
+
+    if (!pendingEntries.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>';
+        return;
+    }
+    // Group by (formula_text, line_idx) for compact display — each input line is its own row (Pho)
+    const byF = {}; const fOrder = [];
+    pendingEntries.forEach((e, idx) => {
+        const ft = (e.formula_text || '').trim();
+        const key = ft ? ft + '‖' + (e.line_idx ?? -1) : `__s__${idx}`;
+        if (!byF[key]) { byF[key] = { indices: [], entries: [] }; fOrder.push(key); }
+        byF[key].indices.push(idx);
+        byF[key].entries.push(e);
+    });
+    tbody.innerHTML = fOrder.map((key) => {
+        const g = byF[key];
+        if (g.entries.length > 1) {
+            const e0 = g.entries[0];
+            const ft = (e0.formula_text || '').trim();
+            const gTotal = g.entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const idxList = g.indices.join(',');
+            return '<tr>' +
+                '<td>' + escHtml(e0.player_name || 'ကိုယ်တိုင်') + '</td>' +
+                '<td class="cell-no">' + escHtml(ft) + ' (' + g.entries.length + ')</td>' +
+                '<td class="cell-amt">' + formatMoney(gTotal) + '</td>' +
+                '<td class="cell-del"><button class="rec-del" onclick="deletePendingGroup(\'' + idxList + '\')" title="ဖျက်မည်">×</button></td>' +
+            '</tr>';
+        }
+        const e = g.entries[0]; const i = g.indices[0];
+        return '<tr>' +
+            '<td>' + escHtml(e.player_name || 'ကိုယ်တိုင်') + '</td>' +
+            '<td class="cell-no">' + escHtml(e.number) + '</td>' +
+            '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
+            '<td class="cell-del"><button class="rec-del" onclick="deletePendingEntry(' + i + ')" title="ဖျက်မည်">×</button></td>' +
+        '</tr>';
+    }).join('');
+}
+
+/** Remove one pending (unsaved) entry. */
+window.deletePendingEntry = function deletePendingEntry(i) {
+    pendingEntries.splice(i, 1);
+    renderEntryTable();
+};
+
+/** Remove a group of pending entries (by indices). */
+window.deletePendingGroup = function deletePendingGroup(idxList) {
+    const idxs = idxList.split(',').map((x) => parseInt(x, 10)).sort((a, b) => b - a);
+    idxs.forEach((i) => pendingEntries.splice(i, 1));
+    renderEntryTable();
+};
+
+/** Next batch number for (session, player). */
+async function getNextBatchNo(playerName, preFetched) {
+    const recs = preFetched || (currentSessionId ? await getSessionRecords(currentSessionId) : []);
+    let max = 0;
+    recs.forEach((r) => {
+        if ((r.player_name || '') === (playerName || '')) {
+            const b = Number(r.batch_no) || 0;
+            if (b > max) max = b;
+        }
+    });
+    return max + 1;
+}
+
+/**
+ * ထည့်မည် — expand the number-box formula and add to the PENDING table.
+ * Nothing is saved yet; press 💾 Save (top button) to store as a new batch.
+ */
+window.submitEntry = async function submitEntry() {
+    // Lock-check failure here only stages pending entries — the save gate
+    // (savePendingBatch) enforces the lock fail-closed, so proceed on error.
+    let lkE = { locked: false };
+    try { lkE = await isAgentSessionLocked(currentSessionId); } catch (e) { /* save gate enforces */ }
+    if (lkE.locked) { showToast('🔒 ' + lkE.reason + ' — တင် မရပါ'); return; }
+    const playerName = $('entryPlayerSelect').value || null;
+    if (playerName === '__new__') { showToast('❌ လူသစ် နာမည် အရင် ထည့်ပါ'); return; }
+    if (!playerName) { showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
+    const noText = boxNo().value.trim();
+    const amtText = boxAmt().value.trim().replace(/[^\d]/g, '');
+    const revText = boxRev().value.trim();
+
+    if (!noText) { showToast('❌ ဂဏန်း (သို့) ဖော်မြူလာ ထည့်ပါ'); setFocusBox('no'); return; }
+    const mainAmt = parseInt(amtText, 10) || 0;
+    if (mainAmt <= 0) { showToast('❌ ပမာဏ ထည့်ပါ'); setFocusBox('amt'); return; }
+
+    let line = noText + '=' + mainAmt;
+    if (revText) {
+        if (/^r$/i.test(revText)) line += 'r' + mainAmt;
+        else {
+            const revAmt = parseInt(revText.replace(/[^\d]/g, ''), 10) || 0;
+            if (revAmt > 0) line += 'r' + revAmt;
+        }
+    }
+
+    const { items, invalidLines } = parseBoardReport(line);
+    // Guard: the parser can echo unknown formula text into "numbers"
+    // (e.g. 12ဖုံ → "12ဖုံ"). Only accept real 2-digit numbers with amount > 0.
+    const validItems = items.filter((it) => /^\d{2}$/.test(String(it.number)) && (Number(it.amount) || 0) > 0);
+    if (!validItems.length) {
+        showToast('❌ ဖော်မြူလာ မသိပါ (ဂဏန်း မှားနေတယ်)' + (invalidLines.length ? ': ' + invalidLines[0] : ''));
+        return;
+    }
+
+    // Pho Oct 29 hot toggle: session blocked (= hot) numbers follow my
+    // hot_open switch — ပိတ် = fully blocked; ဖွင့် + cap = per-line cap;
+    // ဖွင့် + no cap = unlimited. Non-hot numbers unlimited.
+    const blockedSet = new Set(await getAgentBlocked(currentSessionId));
+    const hotE = await getMyHotRule();
+    const isFormulaLine = lineHasFormula(line);
+    const blockedHit = [];
+    const overHit = [];
+    const allowedItems = validItems.filter((it) => {
+        const nn = String(it.number).padStart(2, '0');
+        if (isFormulaLine) return true;
+        if (!blockedSet.has(nn)) return true;
+        if (hotE.open && (hotE.cap === 0 || (Number(it.amount) || 0) <= hotE.cap)) return true;
+        if (hotE.open) overHit.push(nn); else blockedHit.push(nn);
+        return false;
+    });
+    if (!allowedItems.length) { clearInputs(); showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ'); return; }
+    let addedCount = 0;
+    allowedItems.forEach((it) => {
+        if (addPendingUnique(playerName, it.number, it.amount, isFormulaLine)) addedCount++;
+    });
+    // Pho: duplicates allowed — no safety-net dedup
+    clearInputs();
+    await renderEntryTable();
+    const skipped = invalidLines.length + (items.length - validItems.length) + blockedHit.length;
+    const blkParts = [];
+    if (blockedHit.length) blkParts.push([...new Set(blockedHit)].join(',') + ' ပိတ်');
+    if (overHit.length) blkParts.push([...new Set(overHit)].join(',') + ' တကွက် ' + formatMoney(hotE.cap) + ' ကျော်');
+    const blkMsg = blkParts.length ? ' (🚫 ' + blkParts.join(' · ') + ')' : '';
+    showToast('✅ ထည့်ပြီးပြီ' +
+        (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : '') + blkMsg);
+};
+
+/**
+ * 💾 Save (top button) — persist all pending entries as NEW batches
+ * (one batch number per player), then clear the table and reset the total.
+ * Local IndexedDB is the store — no server, no rollback needed beyond
+ * deleting the rows this attempt just wrote.
+ */
+window.savePendingBatch = async function savePendingBatch() {
+    if (saveInFlight) return;
+    // Pho Oct 18: set the guard SYNCHRONOUSLY before any await —
+    // two rapid taps must not both pass.
+    saveInFlight = true;
+    if (!pendingEntries.length) { saveInFlight = false; showToast('စာရင်း မရှိသေးပါ'); return; }
+    if (pendingEntries.some((e) => !(e.player_name || '').trim() || e.player_name === '__new__')) { saveInFlight = false; showToast('❌ အမည် မပါ တဲ့ စာရင်း ရှိ — ဖျက် ပြီး ပြန် ထည့်'); return; }
+    if (!currentSessionId) { saveInFlight = false; showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const sessCheck = await db.get('sessions', currentSessionId).catch(() => null);
+    if (!sessCheck) { saveInFlight = false; showToast('⚠️ Session မတွေ့ပါ — ပြန်ရွေးပါ'); currentSessionId = null; try { localStorage.removeItem(LS_SESSION); } catch (e) {} await refreshSession(); return; }
+    const lkS = await isAgentSessionLocked(currentSessionId).catch(() => ({ locked: false }));
+    if (lkS.locked) { saveInFlight = false; showToast('🔒 ' + lkS.reason + ' — သိမ်း မရပါ'); return; }
+    // Pho Oct 29 limit redesign: no cumulative save gate — hot numbers are
+    // capped per line at stage time by my hot rule.
+    const sessRecs = await getSessionRecords(currentSessionId);
+
+    const createdIds = [];
+    try {
+        // Group pending by player, preserving first-appearance order
+        const order = [];
+        const byPlayer = {};
+        pendingEntries.forEach((e) => {
+            const k = e.player_name || '';
+            if (!byPlayer[k]) { byPlayer[k] = []; order.push(k); }
+            byPlayer[k].push(e);
+        });
+        const batchNos = {};
+        const bns = await Promise.all(order.map((k) => getNextBatchNo(k || null, sessRecs)));
+        order.forEach((k, i) => { batchNos[k] = bns[i]; });
+        const recs = [];
+        for (const k of order) {
+            for (const e of byPlayer[k]) {
+                recs.push({
+                    id: uid(),
+                    session: currentSessionId,
+                    number: e.number,
+                    amount: e.amount,
+                    agent_name: agentName,
+                    player_name: e.player_name,
+                    record_type: 'pos',
+                    batch_no: batchNos[k],
+                    fromFormula: !!e.fromFormula,
+                    formula_text: e.formula_text || '',
+                    created: Date.now()
+                });
+            }
+        }
+        for (const rec of recs) {
+            await db.put('lottery_records', rec);
+            createdIds.push(rec.id);
+        }
+        pendingEntries = [];
+        await renderEntryTable();
+        showToast('✅ သိမ်းပြီးပြီ');
+    } catch (e) {
+        console.error('[agent-offline] savePendingBatch failed', e);
+        // Roll back this attempt's rows best-effort so a retry never duplicates them.
+        await Promise.all(createdIds.map((rid) => db.del('lottery_records', rid).catch(() => {})));
+        showToast('❌ သိမ်းမရပါ: ' + e.message);
+    } finally {
+        saveInFlight = false;
+    }
+};
+
+/* ================= RECORDS VIEW (ဘောက်ချာ — per-person ONLY) ================= */
+// Pho Dec 8: this app is voucher-first. The records screen shows ONE
+// person's voucher at a time (တစ်ဦးချင်းဘောက်ချာ သီးသန့်). The All
+// voucher is hidden — it appears only when the "All ဘောက်ချာ" button
+// is tapped (button only, NO PIN).
+
+let lastVoucher = null; // for Copy/Print/Share
+let batchDetailCtx = null; // {sessId, playerKey, batchNo} for the open detail modal
+let voucherShowAll = false; // All-voucher toggle (button only, no PIN)
+
+/**
+ * Group records by number, preserving FIRST-APPEARANCE (entry) order.
+ * Never numerically re-sorted — matches what was sent.
+ */
+function groupByNumberKeepOrder(recs) {
+    const order = [];
+    const map = {};
+    recs.forEach((r) => {
+        const n = String(r.number || '');
+        if (!map[n]) { map[n] = { number: n, amount: 0, count: 0 }; order.push(n); }
+        map[n].amount += Number(r.amount) || 0;
+        map[n].count += 1;
+    });
+    return order.map((n) => map[n]);
+}
+
+function batchLabel(b) {
+    return 'NO ' + (Number(b) || 0);
+}
+
+/** "02:28 PM" style timestamp for voucher batch headers (v1 format). */
+function fmtTime12(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, '0');
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return String(h).padStart(2, '0') + ':' + m + ' ' + ap;
+}
+
+function playerLabel(key) {
+    return key ? key : '🧍 ကိုယ်တိုင်';
+}
+
+/** All-voucher toggle: button only, NO PIN. */
+window.toggleAllVoucher = async function toggleAllVoucher() {
+    voucherShowAll = !voucherShowAll;
+    await renderRecordsView();
+};
+
+/** Save the winning number for the selected session (manual — no Master
+ *  to sync it from). Entering a win locks the session for further entry,
+ *  same as the online rule. */
+window.saveWinningNumber = async function saveWinningNumber() {
+    const sessId = ($('recordsSession') || {}).value || currentSessionId;
+    if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    let num = (($('winNumberInput') || {}).value || '').replace(/\D/g, '').slice(0, 2);
+    if (num.length !== 2) { showToast('ဂဏန်း ၂ လုံး ထည့်ပါ'); return; }
+    const existing = await _getWins(sessId);
+    if (existing.length) {
+        existing[0].number = num;
+        existing[0].updated = Date.now();
+        await db.put('winning_numbers', existing[0]);
+    } else {
+        await db.put('winning_numbers', { id: uid(), session: sessId, number: num, created: Date.now(), updated: Date.now() });
+    }
+    showToast('🏆 ပေါက်သီး ' + num + ' သိမ်းပြီးပြီ');
+    await renderRecordsView();
+    await refreshSession();
+};
+
+window.renderRecordsView = async function renderRecordsView() {
+    const playerSel = $('recordsPlayer');
+    const sessSel = $('recordsSession');
+    const content = $('recordsViewContent');
+    const allBtn = $('btnAllVoucher');
+    if (allBtn) allBtn.textContent = voucherShowAll ? '👤 တစ်ဦးချင်း' : '📋 All ဘောက်ချာ';
+
+    const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
+
+    const prevPlayer = playerSel.value;
+    const prevSess = sessSel.value;
+
+    // Per-person ONLY: no "__all" option in the player select.
+    let pHtml = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('');
+    playerSel.innerHTML = pHtml;
+    if (prevPlayer && Array.from(playerSel.options).some((o) => o.value === prevPlayer)) {
+        playerSel.value = prevPlayer;
+    } else if (players.length) {
+        playerSel.value = players[0].name;
+    }
+
+    sessSel.innerHTML = sessions.map((s) =>
+        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
+    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+        sessSel.value = prevSess;
+    } else if (currentSessionId) {
+        sessSel.value = currentSessionId;
+    }
+
+    const selPlayer = voucherShowAll ? '__all' : playerSel.value;
+    const sessId = sessSel.value;
+    // Winning-number row for this session (manual entry, offline).
+    const winRow = $('winRow');
+    if (winRow) {
+        const wins = sessId ? await _getWins(sessId) : [];
+        const nw = newestWinNum(wins);
+        winRow.innerHTML = nw
+            ? '🏆 ပေါက်သီး <b>' + escHtml(nw) + '</b>'
+            : '<input id="winNumberInput" type="text" inputmode="numeric" maxlength="2" placeholder="ပေါက်သီး ၂ လုံး" style="width:130px"> ' +
+              '<button class="btn-action" onclick="saveWinningNumber()">🏆 ထည့်မယ်</button>';
+    }
+    if (!sessId) {
+        lastVoucher = null;
+        content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
+        return;
+    }
+
+    let recs = await getSessionRecords(sessId);
+    if (selPlayer !== '__all') {
+        recs = recs.filter((r) => (r.player_name || '') === selPlayer);
+    }
+    if (!recs.length) {
+        lastVoucher = null;
+        content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
+        return;
+    }
+
+    // Pho Nov 23 rule: NEWEST only — highlight just the newest number.
+    const winsRes = await _getWins(sessId).catch(() => []);
+    const _nw = newestWinNum(winsRes);
+    let winNums = _nw ? new Set([_nw]) : new Set();
+
+    // Group: player (entry order of first appearance) → batch_no asc → numbers keep order
+    const playerOrder = [];
+    const byPlayer = {};
+    recs.forEach((r) => {
+        const k = r.player_name || '';
+        if (!byPlayer[k]) { byPlayer[k] = []; playerOrder.push(k); }
+        byPlayer[k].push(r);
+    });
+
+    const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
+    const voucherPlayers = [];
+    let grandAmt = 0, grandCount = 0;
+
+    playerOrder.forEach((k) => {
+        const pRecs = byPlayer[k]; // already entry order
+        const batchOrder = [];
+        const byBatch = {};
+        pRecs.forEach((r) => {
+            const b = Number(r.batch_no) || 0;
+            if (!byBatch[b]) { byBatch[b] = []; batchOrder.push(b); }
+            byBatch[b].push(r);
+        });
+        batchOrder.sort((a, b) => a - b);
+
+        const batches = batchOrder.map((b) => {
+            let items = byBatch[b]; // entry order — NEVER re-sorted, matches what was sent
+            // Pho: NO dedup — duplicates are legitimate and must all show
+            const tAmt = items.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            const t0 = items.length && items[0].created ? items[0].created : 0;
+            return { no: b, label: batchLabel(b), items, totalAmt: tAmt, totalCount: items.length, time: fmtTime12(t0) };
+        });
+        const pAmt = batches.reduce((s, b) => s + b.totalAmt, 0);
+        const pCount = batches.reduce((s, b) => s + b.totalCount, 0);
+        grandAmt += pAmt;
+        grandCount += pCount;
+        voucherPlayers.push({ key: k, label: playerLabel(k), batches, totalAmt: pAmt, totalCount: pCount });
+    });
+
+    lastVoucher = {
+        players: voucherPlayers,
+        playerFilter: selPlayer,
+        sessId,
+        sessionName: sessName,
+        dateLabel: formatDateStr(new Date()),
+        totalAmt: grandAmt,
+        totalCount: grandCount
+    };
+
+    let html = '';
+    voucherPlayers.forEach((p, pIdx) => {
+        if (pIdx > 0) html += '<div style="border-top:1px dashed #3b82f6;margin:12px 0;opacity:0.5"></div>';
+        html += '<div class="v-player-block">' +
+            '<div class="v-player-name">' + escHtml(p.label) + '</div>';
+        p.batches.forEach((b) => {
+            html += '<div class="v-batch">' +
+                '<div class="v-batch-no" onclick="openBatchDetail(\'' + escHtml(p.key) + '\',' + b.no + ')" title="အသေးစိတ် ကြည့်ရန် (ပြင်/ဖျက်)">' + escHtml(b.label) + '</div>' +
+                '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+                (() => {
+                    // Group by formula_text for compact display
+                    const byF = {}; const fOrder = [];
+                    b.items.forEach((r) => {
+                        const ft = (r.formula_text || '').trim();
+                        const key = ft || `__s__${r.id}`;
+                        if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+                        byF[key].push(r);
+                    });
+                    return fOrder.map((key) => {
+                        const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                        if (grp.length > 1) {
+                            const ft = (grp[0].formula_text || '').trim();
+                            const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                            const ids = grp.map((r) => r.id).join(',');
+                            return '<tr data-rids="' + escHtml(ids) + '" style="user-select:none;-webkit-user-select:none;"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
+                        }
+                        const r = grp[0];
+                        const numStr = String(r.number).padStart(2, '0');
+                        const isWin = winNums.has(numStr);
+                        return '<tr data-rid="' + escHtml(r.id) + '" style="user-select:none;-webkit-user-select:none;"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
+                            escHtml(r.number) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
+                    }).join('');
+                })() +
+                '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>' +
+                '</div>';
+        });
+        html += '</div>';
+    });
+    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grandAmt) +
+        '</b></div>';
+    content.innerHTML = html;
+};
+
+/* ================= Voucher actions: Copy / Print / Share ================= */
+
+/** Voucher group order (Pho Nov 3): sort a formula group's records by their
+ *  position in the parser expansion of the group's formula text, so the
+ *  voucher shows numbers in pair order (05, 50, 16, 61, ...) instead of
+ *  created order. Duplicates are kept: the k-th occurrence of a
+ *  (number, amount) maps to the k-th expansion slot. Records with no
+ *  expansion match (legacy/edited data) stay last in original order.
+ *  Never drops or merges records. */
+function sortVoucherGroup(records, formulaText) {
+    const ft = (formulaText || '').trim();
+    if (!ft || !records || records.length < 2) return records ? records.slice() : [];
+    let expansion = [];
+    try { expansion = parseBoard(ft) || []; } catch (e) { expansion = []; }
+    if (!expansion.length) return records.slice();
+    const slots = new Map();
+    expansion.forEach((e, i) => {
+        const key = String(e.number).padStart(2, '0') + '|' + Number(e.amount);
+        if (!slots.has(key)) slots.set(key, []);
+        slots.get(key).push(i);
+    });
+    const seen = new Map();
+    const decorated = records.map((r, origIdx) => {
+        const key = String(r.number).padStart(2, '0') + '|' + Number(r.amount);
+        const q = slots.get(key);
+        let idx;
+        if (!q) {
+            idx = Infinity;
+        } else {
+            const n = seen.get(key) || 0;
+            seen.set(key, n + 1);
+            idx = n < q.length ? q[n] : Infinity;
+        }
+        return { r, idx, origIdx };
+    });
+    decorated.sort((a, b) => {
+        if (a.idx !== b.idx) return a.idx < b.idx ? -1 : 1;
+        return a.origIdx - b.origIdx;
+    });
+    return decorated.map((d) => d.r);
+}
+
+function voucherExpandRow(grp, winNums) {
+    const lines = grp.map((r) => {
+        const ns = String(r.number).padStart(2, '0');
+        return '<span class="vx-chip' + (winNums.has(ns) ? ' win' : '') + '" style="display:block">' + ns + '&nbsp;&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;&nbsp;' + formatMoney(r.amount) + '</span>';
+    }).join('');
+    return '<tr class="vx-row" hidden><td colspan="2" style="padding-bottom:12px"><div class="vx-grid" style="display:block">' + lines + '</div></td></tr>';
+}
+
+function buildVoucherText() {
+    const v = lastVoucher;
+    if (!v || !v.players.length) return '';
+    const lines = [];
+    v.players.forEach((p, pi) => {
+        if (pi > 0) lines.push('');
+        lines.push(p.label);
+        p.batches.forEach((b, bi) => {
+            if (bi > 0) lines.push('');
+            lines.push(b.label);
+            const byF = {}; const fOrder = [];
+            b.items.forEach((r) => {
+                const ft = (r.formula_text || '').trim();
+                const key = ft || `__s__${r.id}`;
+                if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+                byF[key].push(r);
+            });
+            fOrder.forEach((key) => {
+                const grp = byF[key];
+                if (grp.length > 1) {
+                    const ft = (grp[0].formula_text || '').trim();
+                    const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                    lines.push(`${ft} (${grp.length}) ${total}`);
+                } else {
+                    const r = grp[0];
+                    lines.push(r.number + ' ' + (Number(r.amount) || 0));
+                }
+            });
+            lines.push('Total ' + b.totalAmt);
+        });
+    });
+    return lines.join('\n');
+}
+
+async function copyTextToClipboard(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (e) {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return ok;
+        } catch (e2) {
+            return false;
+        }
+    }
+}
+
+window.copyVoucher = async function copyVoucher() {
+    const text = buildVoucherText();
+    if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const ok = await copyTextToClipboard(text);
+    showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+};
+
+window.printVoucher = function printVoucher() {
+    const v = lastVoucher;
+    if (!v || !v.players.length) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const area = $('printArea');
+    let body = '';
+    v.players.forEach((p) => {
+        body += '<div class="pr-player">' + escHtml(p.label) + '</div>';
+        p.batches.forEach((b) => {
+            body += '<div class="pr-batch">' + escHtml(b.label) +
+                (b.time ? ' <span class="pr-time">' + escHtml(b.time) + '</span>' : '') + '</div>' +
+                '<table class="pr-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+                b.items.map((r) =>
+                    '<tr><td>' + escHtml(r.number) + '</td><td>' + formatMoney(r.amount) + '</td></tr>'
+                ).join('') +
+                '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>';
+        });
+    });
+    area.innerHTML =
+        '<div class="print-receipt">' +
+            '<div class="pr-title">🧾 ဘောက်ချာ</div>' +
+            '<div class="pr-sub">' + escHtml(v.dateLabel) + ' | ' + escHtml(v.sessionName) + '</div>' +
+            '<div class="pr-line"></div>' + body +
+            '<div class="pr-line"></div>' +
+            '<div class="pr-total"><span>စုစုပေါင်း</span><span>' + formatMoney(v.totalAmt) +
+            '</span></div>' +
+        '</div>';
+    window.print();
+};
+
+window.shareVoucher = async function shareVoucher() {
+    const text = buildVoucherText();
+    if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    if (navigator.share) {
+        try { await navigator.share({ title: '🧾 ဘောက်ချာ', text }); } catch (e) { /* cancelled */ }
+    } else {
+        const ok = await copyTextToClipboard(text);
+        showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
+    }
+};
+
+/* ================= Batch detail (per-batch edit/delete) ================= */
+
+window.openBatchDetail = async function openBatchDetail(playerKey, batchNo) {
+    const v = lastVoucher;
+    if (!v) return;
+    batchDetailCtx = { sessId: v.sessId, playerKey: String(playerKey), batchNo: Number(batchNo) };
+
+    const recs = (await getSessionRecords(v.sessId))
+        .filter((r) => (r.player_name || '') === batchDetailCtx.playerKey &&
+                       (Number(r.batch_no) || 0) === batchDetailCtx.batchNo);
+
+    $('batchDetailTitle').textContent = '🧾 ' + playerLabel(batchDetailCtx.playerKey) +
+        ' (' + batchLabel(batchDetailCtx.batchNo) + ')';
+    $('batchDetailList').innerHTML = recs.length ?
+        '<table class="v-table v-table-edit"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th><th></th></tr></thead><tbody>' +
+        recs.map((r) =>
+        '<tr>' +
+            '<td>' + escHtml(r.number) + '</td>' +
+            '<td>' + formatMoney(r.amount) + '</td>' +
+            '<td class="v-actions">' +
+                '<button class="rec-edit" onclick="openEditRecord(\'' + r.id + '\')" title="ပြင်မည်">✏️</button>' +
+                '<button class="rec-del" onclick="deleteRecord(\'' + r.id + '\')" title="ဖျက်မည်">×</button>' +
+            '</td>' +
+        '</tr>'
+    ).join('') + '</tbody></table>' : '<div class="empty-state">စာရင်း မရှိပါ</div>';
+    $('batchDetailModal').hidden = false;
+};
+
+window.closeBatchDetail = function closeBatchDetail() {
+    $('batchDetailModal').hidden = true;
+    batchDetailCtx = null;
+};
+
+async function refreshBatchDetail() {
+    if (!$('batchDetailModal') || $('batchDetailModal').hidden || !batchDetailCtx) return;
+    await openBatchDetail(batchDetailCtx.playerKey, batchDetailCtx.batchNo);
+}
+
+/* ================= Records: edit / delete ================= */
+
+window.deleteRecord = async function deleteRecord(id) {
+    let rec = null;
+    try {
+        rec = await db.get('lottery_records', id);
+    } catch (e) { return; }
+    if (!rec) return;
+    if (!confirm(rec.number + ' (' + formatMoney(rec.amount) + ') ဖျက်မှာလား?')) return;
+    try {
+        await db.del('lottery_records', id);
+    } catch (e) {
+        showToast('❌ ဖျက်မရပါ: ' + e.message);
+        return;
+    }
+    if (activeScreen === 'records') await renderRecordsView();
+    await refreshBatchDetail();
+    showToast('🗑️ ဖျက်ပြီးပြီ');
+};
+
+let editingRecordId = null;
+
+window.openEditRecord = async function openEditRecord(id) {
+    let rec = null;
+    try {
+        rec = await db.get('lottery_records', id);
+    } catch (e) { return; }
+    if (!rec) return;
+    editingRecordId = id;
+    $('editNumberInput').value = rec.number || '';
+    $('editAmountInput').value = rec.amount || '';
+    $('editModal').hidden = false;
+    setTimeout(() => $('editAmountInput').focus(), 100);
+};
+
+window.closeEditModal = function closeEditModal() {
+    $('editModal').hidden = true;
+    editingRecordId = null;
+};
+
+window.saveEditRecord = async function saveEditRecord() {
+    if (!editingRecordId) return;
+    const num = $('editNumberInput').value.trim();
+    const amt = Number($('editAmountInput').value);
+    if (!/^\d{1,2}$/.test(num)) { showToast('နံပါတ် မှန်အောင်ထည့်ပါ (0-99)'); return; }
+    if (!amt || amt <= 0) { showToast('ငွေ ထည့်ပါ'); return; }
+    try {
+        const existing = (await db.get('lottery_records', editingRecordId)) || {};
+        await db.put('lottery_records', Object.assign({}, existing, {
+            id: editingRecordId,
+            number: num.padStart(2, '0'),
+            amount: amt
+        }));
+        closeEditModal();
+        if (activeScreen === 'records') await renderRecordsView();
+        await refreshBatchDetail();
+        showToast('✅ ပြင်ပြီးပြီ');
+    } catch (e) {
+        showToast('❌ သိမ်းမရပါ: ' + e.message);
+    }
+};
+
+/* ================= Digital board modal (paste/type alternative) ================= */
+
+/** Formula notice board: tap 📖 to show, tap again (or ✕/outside) to hide. */
+window.toggleFormulaSheet = function toggleFormulaSheet() {
+    const m = document.getElementById('formulaSheet');
+    if (m) m.hidden = !m.hidden;
+};
+
+window.openBoard = function openBoard() {
+    if (!currentSessionId) {
+        showToast('⚠️ Session မရှိသေးပါ');
+        return;
+    }
+    populateBoardPlayer();
+    const bp = $('boardPlayerPanel');
+    if (bp) bp.style.display = 'none';
+    _inlineShow('board', false);
+    const bni = $('boardNewNameInput');
+    if (bni) bni.value = '';
+    $('boardModal').hidden = false;
+    $('boardPreview').hidden = true;
+    const ta = $('boardTextarea');
+    ta.value = '';
+    setTimeout(() => ta.focus(), 100);
+};
+
+async function populateBoardPlayer() {
+    const sel = $('boardPlayer');
+    const players = await getPlayers();
+    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('') +
+        '<option value="__new__">+ လူသစ်…</option>';
+    sel.value = players.length ? players[0].name : '';
+    renderPlayerPanel('board');
+}
+
+
+/* ============ INLINE NEW PERSON (Pho Oct 29, Agent v158) ============
+   "+ လူသစ်…" in the betting dropdowns (typed entry + board) creates the
+   person right there — no trip to the people page. Confirm creates with
+   the people-page defaults (phone '', commission 0, multiplier 80) and
+   selects the new name at once; a trimmed exact-match name selects the
+   existing person instead of a duplicate. '__new__' can never stage or
+   save as a player name (guards in submitEntry / saveBoard /
+   savePendingBatch). */
+let _inlinePrev = { entry: '', board: '' };
+
+function _inlineShow(which, show) {
+    const row = $(which === 'board' ? 'boardNewPlayerInline' : 'newPlayerInline');
+    if (row) row.style.display = show ? 'flex' : 'none';
+}
+
+window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
+    if (sel.value === '__new__') {
+        _inlineShow('entry', true);
+        const inp = $('newPlayerNameInput');
+        if (inp) inp.focus();
+        return;
+    }
+    _inlinePrev.entry = sel.value || '';
+    _inlineShow('entry', false);
+};
+
+window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
+    if (sel.value === '__new__') {
+        _inlineShow('board', true);
+        const inp = $('boardNewNameInput');
+        if (inp) inp.focus();
+        return;
+    }
+    _inlinePrev.board = sel.value || '';
+    _inlineShow('board', false);
+};
+
+window.cancelInlinePlayer = function cancelInlinePlayer(which) {
+    const selId = which === 'board' ? 'boardPlayer' : 'entryPlayerSelect';
+    const inputId = which === 'board' ? 'boardNewNameInput' : 'newPlayerNameInput';
+    _inlineShow(which, false);
+    const inp = $(inputId);
+    if (inp) inp.value = '';
+    const sel = $(selId);
+    if (sel) sel.value = _inlinePrev[which] || '';
+    renderPlayerPanel(which);
+};
+
+window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
+    const isBoard = which === 'board';
+    const selId = isBoard ? 'boardPlayer' : 'entryPlayerSelect';
+    const inputId = isBoard ? 'boardNewNameInput' : 'newPlayerNameInput';
+    const name = ((($(inputId) || {}).value) || '').trim();
+    if (!name) { showToast('နာမည် ထည့်ပါ'); return; }
+    const sel0 = $(selId);
+    const optNames = sel0 ? Array.from(sel0.options).map((o) => o.value).filter((v) => v && v !== '__new__') : [];
+    let existing = optNames.includes(name) ? { name } : null;
+    if (!existing && !optNames.length) {
+        const players = await getPlayers();
+        existing = players.find((p) => (p.name || '').trim() === name) || null;
+    }
+    if (!existing) {
+        try {
+            await db.put('players', {
+                id: uid(), name, phone: '', commission: 0, multiplier: 80, created: Date.now()
+            });
+        } catch (e) { showToast('❌ သိမ်းမရပါ: ' + e.message); return; }
+    }
+    if (!existing) {
+        // Append the new name to both player selects when present (entry
+        // + board share this agent's list), sorted like getPlayers sorts,
+        // keeping '+ လူသစ်…' last. No server round trip.
+        ['entryPlayerSelect', 'boardPlayer'].forEach((id) => {
+            const s = $(id);
+            if (!s) return;
+            if (Array.from(s.options).some((o) => o.value === name)) return;
+            const opt = document.createElement('option');
+            opt.value = name; opt.textContent = name;
+            const opts = Array.from(s.options);
+            const before = opts.find((o) => o.value && o.value !== '__new__' && name.localeCompare(o.value) < 0)
+                || opts.find((o) => o.value === '__new__');
+            if (before) s.insertBefore(opt, before); else s.appendChild(opt);
+        });
+    }
+    const sel = $(selId);
+    if (sel) sel.value = existing ? existing.name : name;
+    renderPlayerPanel(which);
+    if (!isBoard) await renderEntryTable();
+    _inlinePrev[which] = existing ? existing.name : name;
+    _inlineShow(which, false);
+    const inp = $(inputId);
+    if (inp) inp.value = '';
+    showToast(existing ? '✅ ရှိပြီးသား လူကို ရွေးပြီးပြီ' : '✅ လူ ထည့်ပြီးပြီ');
+};
+
+
+/* ============ PC-STYLE DROPDOWN PANELS (Pho Oct 29, TEST8) ============
+   The betting person fields are custom drop-down panels (PC style): tap
+   the field -> the list drops directly UNDER it (in-flow, scrollable)
+   with a "+ လူသစ်…" row on top — not the phone's centered
+   native-select popup. The hidden native <select> stays the single
+   source of truth. */
+function _panelSel(which) { return $(which === 'board' ? 'boardPlayer' : 'entryPlayerSelect'); }
+function _panelField(which) { return $(which === 'board' ? 'boardPlayerField' : 'entryPlayerField'); }
+function _panelEl(which) { return $(which === 'board' ? 'boardPlayerPanel' : 'entryPlayerPanel'); }
+
+function renderPlayerPanel(which) {
+    const sel = _panelSel(which);
+    const field = _panelField(which);
+    const panel = _panelEl(which);
+    if (!sel || !field || !panel) return;
+    const cur = sel.value || '';
+    const curOpt = Array.from(sel.options).find((o) => o.value === cur);
+    field.textContent = ((curOpt && curOpt.value !== '__new__' ? curOpt.textContent : '') || '-- ထိုးသား ရွေးပါ --') + ' \u25be';
+    let html = '<div onclick="pickPanelNew(\'' + which + '\')" style="padding:10px 12px;border-bottom:1px solid #334155;cursor:pointer;font-weight:bold;color:#7dd3fc;">+ \u101c\u1030\u101e\u1005\u103a\u2026</div>';
+    Array.from(sel.options).forEach((o, idx) => {
+        if (!o.value || o.value === '__new__') return;
+        const hl = o.value === cur ? 'background:#1e3a5f;font-weight:bold;' : '';
+        html += '<div onclick="pickPanelPlayer(\'' + which + '\',' + idx + ')" style="padding:10px 12px;border-bottom:1px solid #1e293b;cursor:pointer;' + hl + '">' + escHtml(o.textContent) + '</div>';
+    });
+    panel.innerHTML = html;
+}
+
+function togglePlayerPanel(which) {
+    const panel = _panelEl(which);
+    if (!panel) return;
+    if (panel.style.display === 'block') { panel.style.display = 'none'; return; }
+    renderPlayerPanel(which);
+    panel.style.display = 'block';
+}
+window.toggleEntryPlayerPanel = function toggleEntryPlayerPanel() { togglePlayerPanel('entry'); };
+window.toggleBoardPlayerPanel = function toggleBoardPlayerPanel() { togglePlayerPanel('board'); };
+
+window.pickPanelPlayer = function pickPanelPlayer(which, idx) {
+    const sel = _panelSel(which);
+    if (!sel || !sel.options[idx]) return;
+    sel.value = sel.options[idx].value;
+    if (which === 'board') onBoardPlayerChange(sel); else onEntryPlayerChange(sel);
+    _panelEl(which).style.display = 'none';
+    renderPlayerPanel(which);
+};
+
+window.pickPanelNew = function pickPanelNew(which) {
+    const sel = _panelSel(which);
+    if (!sel) return;
+    sel.value = '__new__';
+    if (which === 'board') onBoardPlayerChange(sel); else onEntryPlayerChange(sel);
+    _panelEl(which).style.display = 'none';
+};
+
+window.closeBoard = function closeBoard() {
+    $('boardModal').hidden = true;
+};
+
+function showBoardPasteHint() {
+    const ta = $('boardTextarea');
+    if (ta) ta.focus();
+    let hint = document.getElementById('boardPasteHint');
+    if (!hint) {
+        hint = document.createElement('div');
+        hint.id = 'boardPasteHint';
+        hint.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;';
+        const wrap = document.querySelector('.board-textarea-wrap');
+        if (wrap) wrap.appendChild(hint);
+        else if (ta && ta.parentNode) ta.parentNode.appendChild(hint);
+    }
+    hint.textContent = 'ဒီနေရာမှာ ဖိထားပြီး Paste နှိပ်ပါ';
+    hint.style.display = '';
+}
+function hideBoardPasteHint() {
+    const hint = document.getElementById('boardPasteHint');
+    if (hint) hint.style.display = 'none';
+}
+
+window.pasteToBoard = async function pasteToBoard() {
+    try {
+        const text = await navigator.clipboard.readText();
+        const ta = $('boardTextarea');
+        ta.value = (ta.value ? ta.value + '\n' : '') + text;
+        updateBoardPreview();
+    } catch (e) {
+        showBoardPasteHint();
+    }
+};
+
+/** Strict per-line check: parse must succeed AND every number must be 2-digit. Never guesses. */
+function boardLineOk(line) {
+    let parsed = [];
+    try { parsed = parseLine(line); } catch (e) { parsed = []; }
+    return parsed.length > 0 && parsed.every((p) => /^\d{2}$/.test(String(p.number)));
+}
+
+const updateBoardPreview = debounce(() => {
+    const text = $('boardTextarea').value;
+    const box = $('boardPreview');
+    if (!text.trim()) { box.hidden = true; return; }
+    let html = '';
+    let totCount = 0, totMoney = 0;
+    for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        const ok = boardLineOk(line);
+        let extra = '';
+        if (ok) {
+            try {
+                const parsed = parseLine(line);
+                const total = parsed.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                totCount += parsed.length; totMoney += total;
+                extra = ` <span class="muted">(${parsed.length}) ${formatMoney(total)}</span>`;
+            } catch (e) {}
+        }
+        html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line)}${extra}</span></div>`;
+    }
+    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
+    box.hidden = false;
+    box.innerHTML = html;
+}, 400);
+
+/** Board save → stages into the pending entry table (then 💾 Save stores it).
+ *  Strict per-line: only fully-valid lines are entered. Bad lines stay
+ *  on the board for fixing — never guess-entered. */
+window.clearBoard = function clearBoard() {
+    const ta = $('boardTextarea');
+    if (ta) ta.value = '';
+    const box = $('boardPreview');
+    if (box) box.hidden = true;
+    updateBoardPreview();
+};
+
+window.saveBoard = async function saveBoard() {
+    if (saveInFlight) return;
+    saveInFlight = true;
+    let lkB = { locked: false };
+    try { lkB = await isAgentSessionLocked(currentSessionId); } catch (e) { /* save gate enforces */ }
+    if (lkB.locked) { saveInFlight = false; showToast('🔒 ' + lkB.reason + ' — တင် မရပါ'); return; }
+    const ta = $('boardTextarea');
+    const text = ta.value;
+    if (!text.trim()) { saveInFlight = false; showToast('စာရွက် လွတ်နေတယ်'); return; }
+    if (!currentSessionId) { saveInFlight = false; showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const sessCheckB = await db.get('sessions', currentSessionId).catch(() => null);
+    if (!sessCheckB) { saveInFlight = false; showToast('⚠️ Session မတွေ့ပါ — ပြန်ရွေးပါ'); currentSessionId = null; try { localStorage.removeItem(LS_SESSION); } catch (e) {} await refreshSession(); return; }
+
+    try {
+        const playerName = $('boardPlayer').value || null;
+        if (playerName === '__new__') { saveInFlight = false; showToast('❌ လူသစ် နာမည် အရင် ထည့်ပါ'); return; }
+        if (!playerName) { saveInFlight = false; showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
+        const okItems = [];
+        const badLines = [];
+        for (const line of text.split('\n')) {
+            if (!line.trim()) continue;
+            if (!boardLineOk(line)) { badLines.push(line); continue; }
+            let parsed = [];
+            try { parsed = parseLine(line); } catch (e) { parsed = []; }
+            const isF = lineHasFormula(line);
+            for (const p of parsed) okItems.push({ ...p, _fromFormula: isF, formula_text: line.trim() });
+        }
+        if (!okItems.length) {
+            showToast('❌ ဝင်မယ့် လိုင်း မရှိပါ');
+            saveInFlight = false;
+            return;
+        }
+        const blockedSetB = new Set(await getAgentBlocked(currentSessionId));
+        const hotB = await getMyHotRule();
+        const blockedHitB = [];
+        const overHitB = [];
+        const allowedBoard = okItems.filter((it) => {
+            const nn = String(it.number).padStart(2, '0');
+            if (it._fromFormula) return true;
+            if (!blockedSetB.has(nn)) return true;
+            if (hotB.open && (hotB.cap === 0 || (Number(it.amount) || 0) <= hotB.cap)) return true;
+            if (hotB.open) overHitB.push(nn); else blockedHitB.push(nn);
+            return false;
+        });
+        if (!allowedBoard.length) { saveInFlight = false; showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ'); return; }
+        let addedBoard = 0;
+        allowedBoard.forEach((it) => {
+            if (addPendingUnique(playerName, it.number, it.amount, it._fromFormula, it.formula_text, it.line_idx)) addedBoard++;
+        });
+        await renderEntryTable();
+        const blkPartsB = [];
+        if (blockedHitB.length) blkPartsB.push([...new Set(blockedHitB)].join(',') + ' ပိတ်');
+        if (overHitB.length) blkPartsB.push([...new Set(overHitB)].join(',') + ' တကွက် ' + formatMoney(hotB.cap) + ' ကျော်');
+        const blkMsgB = blkPartsB.length ? ' (🚫 ' + blkPartsB.join(' · ') + ')' : '';
+        if (badLines.length) {
+            // Keep bad lines on the board for fixing; keep modal open.
+            ta.value = badLines.join('\n');
+            updateBoardPreview();
+            showToast('✅ ထည့်ပြီးပြီ · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsgB);
+        } else {
+            ta.value = '';
+            closeBoard();
+            showToast('✅ ထည့်ပြီးပြီ' + blkMsgB);
+        }
+    } catch (e) {
+        console.error('[agent-offline] saveBoard failed', e);
+        showToast('❌ သိမ်းမရပါ: ' + e.message);
+    } finally {
+        saveInFlight = false;
+    }
+};
+
+/* ================= Settings ================= */
+
+window.openSettings = async function openSettings() {
+    const nm = document.getElementById('settingsAgentName');
+    if (nm) nm.textContent = agentName || '—';
+    const sv = document.getElementById('settingsAppVersion');
+    if (sv) sv.textContent = 'v' + APP_VERSION;
+    $('settingsModal').hidden = false;
+    await refreshAdminPinSection();
+};
+
+window.closeSettings = function closeSettings() {
+    $('settingsModal').hidden = true;
+};
+
+/** Agent name change (Settings). */
+window.saveAgentName = async function saveAgentName() {
+    const name = (document.getElementById('settingsAgentNameInput') || {}).value || '';
+    if (!name.trim()) { showToast('နာမည် ထည့်ပါ'); return; }
+    agentName = name.trim();
+    try { localStorage.setItem(LS_AGENT_NAME, agentName); } catch (e) {}
+    const hn = document.getElementById('headerAgentName');
+    if (hn) hn.textContent = agentName;
+    const nm = document.getElementById('settingsAgentName');
+    if (nm) nm.textContent = agentName;
+    showToast('✅ နာမည် ချိန်းပြီးပြီ');
+};
+
+/* ================= Daily (တနေ့စာ) ================= */
+
+const BURMESE_DAYS = ['တနင်္ဂနွေ', 'တနင်္လာ', 'အင်္ဂါ', 'ဗုဒ္ဓဟူး', 'ကြာသပတေး', 'သောကြာ', 'စနေ'];
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+function dateKey(ts) {
+    let d;
+    if (typeof ts === 'string' && isNaN(Number(ts))) {
+        d = new Date(ts);
+    } else {
+        d = new Date(Number(ts) || 0);
+    }
+    if (isNaN(d.getTime())) d = new Date(0);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
+// Session-date attribution (parity port Nov 3): a record belongs to its
+// SESSION's day, not its created day — evening entries into next
+// morning's session land on the session's day, matching Master/Offline.
+// A record whose session is unknown/missing returns null and is excluded
+// from Daily/Weekly totals, never summed back in.
+function sessDateISO(s) {
+    if (!s || !s.date) return null;
+    const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(s.date).trim());
+    if (!m) return null;
+    return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+}
+function recordDateKey(r, sessById) {
+    const s = r && r.session ? sessById.get(r.session) : null;
+    const iso = s ? sessDateISO(s) : null;
+    return iso;
+}
+
+function toISODate(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
+window.renderDaily = async function renderDaily() {
+    const dateInput = $('dailyDate');
+    const playerSel = $('dailyPlayer');
+    const content = $('dailyContent');
+    if (!dateInput.value) dateInput.value = toISODate(new Date());
+    const key = dateInput.value;
+
+    const [players, allRecs, sessions] = await Promise.all([getPlayers().catch(() => []), getAgentRecords(), getAgentSessions().catch(() => [])]);
+    const sessById = new Map((sessions || []).map((s) => [s.id, s]));
+    const prevVal = playerSel.value;
+    let pHtml = '<option value="__all">-- အားလုံး --</option>';
+    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('');
+    playerSel.innerHTML = pHtml;
+    if (prevVal && Array.from(playerSel.options).some((o) => o.value === prevVal)) {
+        playerSel.value = prevVal;
+    }
+
+    let recs = allRecs.filter((r) => { const k = recordDateKey(r, sessById); return k !== null && k === key; });
+    const selPlayer = playerSel.value;
+    if (selPlayer !== '__all') {
+        recs = recs.filter((r) => (r.player_name || '') === selPlayer);
+    }
+    try {
+        content.innerHTML = await renderDailyTable(recs, key);
+    } catch (e) {
+        showToast('❌ စာရင်း ဖတ်မရပါ');
+    }
+};
+
+/**
+ * Daily summary table: grouped by session (AM/PM), rows = Name | တက်ငွေ | အပေါက်
+ */
+async function renderDailyTable(recs, dateKeyStr) {
+    if (!recs.length) return '<div class="empty-state">ဒီနေ့ စာရင်း မရှိပါ</div>';
+
+    const [players, sessions] = await Promise.all([getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
+    const playerInfo = {};
+    players.forEach((p) => {
+        playerInfo[p.name || ''] = {
+            commission: Number(p.commission) || 0,
+            multiplier: Number(p.multiplier) || 80
+        };
+    });
+    const getInfo = (name) => playerInfo[name || ''] || { commission: 0, multiplier: 80 };
+
+    const sessName = (id) => (sessions.find((s) => s.id === id) || {}).name || '';
+
+    const sessIds = [...new Set(recs.map((r) => r.session).filter(Boolean))];
+    const winLists = await Promise.all(sessIds.map((sid) => _getWins(sid).catch(() => [])));
+    const winBySess = {};
+    sessIds.forEach((sid, i) => {
+        const _nw = newestWinNum(winLists[i]);
+        winBySess[sid] = _nw ? new Set([_nw]) : new Set();
+    });
+
+    const bySess = {};
+    const sessOrder = [];
+    recs.forEach((r) => {
+        const sid = r.session || '__nosess';
+        if (!bySess[sid]) { bySess[sid] = []; sessOrder.push(sid); }
+        bySess[sid].push(r);
+    });
+
+    let html = '';
+    for (const sid of sessOrder) {
+        const sRecs = bySess[sid];
+        const sName = sessName(sid);
+        const winNums = winBySess[sid] || new Set();
+
+        const byPlayer = {};
+        const pOrder = [];
+        sRecs.forEach((r) => {
+            const k = r.player_name || '';
+            if (!byPlayer[k]) { byPlayer[k] = []; pOrder.push(k); }
+            byPlayer[k].push(r);
+        });
+
+        html += '<div class="day-section"><div class="day-head"><span>📅 ' + escHtml(sName || dateKeyStr) + '</span></div>';
+        html += '<table class="v-table"><thead><tr><th>အမည်</th><th>တက်ငွေ</th><th>အပေါက်</th><th>ကျန်</th></tr></thead><tbody>';
+
+        let sessBet = 0, sessWin = 0, sessNet = 0;
+        for (const k of pOrder) {
+            const pRecs = byPlayer[k];
+            const info = getInfo(k);
+            const bet = pRecs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            const win = pRecs
+                .filter((r) => winNums.has(String(r.number).padStart(2, '0')))
+                .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            // ကျန် = bet×(1−commission%) − win×payout (Weekly netAmt logic)
+            const net = pRecs.reduce((s, r) => s + (Number(r.amount) || 0) * (1 - info.commission / 100), 0) - win * info.multiplier;
+            sessBet += bet;
+            sessWin += win;
+            sessNet += net;
+            html += '<tr><td>' + escHtml(playerLabel(k)) + '</td><td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) + '</td><td style="color:' + (net >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(net) + '</td></tr>';
+        }
+        html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sessBet) + '</td><td>' + formatMoney(sessWin) + '</td><td>' + formatMoney(sessNet) + '</td></tr></tfoot></table>';
+        html += '</div>';
+    }
+    return html;
+}
+
+/* ================= Weekly (တပတ်စာ) ================= */
+
+let weekOffset = 0; // 0 = this week, -1 = last week, +1 = next week
+
+window.changeWeek = function changeWeek(d) {
+    weekOffset = (d === 0) ? 0 : weekOffset + d;
+    renderWeekly();
+};
+
+window.renderWeekly = async function renderWeekly() {
+    const label = $('weekLabel');
+    const content = $('weeklyContent');
+
+    const base = new Date();
+    base.setDate(base.getDate() + weekOffset * 7);
+    const monday = getWeekMonday(base);
+    const sunday = new Date(monday);
+    sunday.setDate(sunday.getDate() + 6);
+
+    label.textContent = formatDateStr(monday) + ' – ' + formatDateStr(sunday);
+
+    const [recs, players, sessions] = await Promise.all([getAgentRecords(), getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
+    const sessById = new Map((sessions || []).map((s) => [s.id, s]));
+    const playerInfo = {};
+    players.forEach((p) => {
+        playerInfo[p.name || ''] = {
+            commission: Number(p.commission) || 0,
+            multiplier: Number(p.multiplier) || 80
+        };
+    });
+    const getInfo = (name) => playerInfo[name || ''] || { commission: 0, multiplier: 80 };
+    const sessIds = [...new Set(recs.map((r) => r.session).filter(Boolean))];
+    const winLists = await Promise.all(sessIds.map((sid) => _getWins(sid).catch(() => [])));
+    const winBySess = {};
+    sessIds.forEach((sid, i) => {
+        const _nw = newestWinNum(winLists[i]);
+        winBySess[sid] = _nw ? new Set([_nw]) : new Set();
+    });
+    const byDay = {};
+    recs.forEach((r) => {
+        const k = recordDateKey(r, sessById);
+        if (k === null) return;
+        (byDay[k] = byDay[k] || []).push(r);
+    });
+
+    let weekBet = 0, weekWin = 0, weekTotal = 0;
+    let html = '';
+    let shownDays = 0;
+
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(monday);
+        d.setDate(d.getDate() + i);
+        const key = toISODate(d);
+        const dayRecs = byDay[key] || [];
+        if (!dayRecs.length) continue;
+        shownDays++;
+
+        const dayName = BURMESE_DAYS[d.getDay()];
+        html += '<div class="day-section">' +
+            '<div class="day-head"><span>📅 ' + dayName + ' <span class="muted-sm">' + formatDateStr(d) + '</span></span></div>';
+
+        const perPlayer = {};
+        const pOrder = [];
+        dayRecs.forEach((r) => {
+            const k = r.player_name || '';
+            if (!perPlayer[k]) { perPlayer[k] = { bet: 0, win: 0 }; pOrder.push(k); }
+            perPlayer[k].bet += Number(r.amount) || 0;
+            const winNums = winBySess[r.session] || new Set();
+            if (winNums.has(String(r.number).padStart(2, '0'))) {
+                perPlayer[k].win += Number(r.amount) || 0;
+            }
+        });
+        html += '<table class="v-table"><thead><tr><th>အမည်</th><th>တက်ငွေ</th><th>အပေါက်</th><th>Total</th></tr></thead><tbody>';
+        let dayBet = 0, dayWin = 0, dayTotal = 0;
+        pOrder.forEach((k) => {
+            const info = getInfo(k);
+            const bet = perPlayer[k].bet;
+            const win = perPlayer[k].win;
+            const total = (win * info.multiplier) - (bet * (1 - info.commission / 100));
+            dayBet += bet; dayWin += win; dayTotal += total;
+            html += '<tr><td>' + escHtml(playerLabel(k)) + '</td><td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) +
+                '</td><td style="color:' + (total >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(total) + '</td></tr>';
+        });
+        html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(dayBet) + '</td><td>' + formatMoney(dayWin) +
+            '</td><td>' + formatMoney(dayTotal) + '</td></tr></tfoot></table>';
+        html += '</div>';
+        weekBet += dayBet; weekWin += dayWin; weekTotal += dayTotal;
+    }
+
+    if (!shownDays) {
+        html = '<div class="empty-state">စာရင်း မရှိပါ</div>';
+    } else {
+        html += '<div class="voucher-total"><span>📊 တပတ် စုစုပေါင်း</span><b>' + formatMoney(weekTotal) +
+            '</b></div>';
+    }
+    content.innerHTML = html;
+};
+
+/* ================= BIG-SMALL LEDGER (ကြီးငယ် လည်ဂျာ) ================= */
+// Pho Dec 8: ကြီးငယ် = the big-small ledger. Copy/share exactly like the
+// paper sheet to send to the bookie (ဒိုင်) via message.
+//   • အစောင်ရေခွဲ (sheet split): choose entries-per-sheet 10 / 15 / 20
+//     ကွက်စီ — ROW-count chunking; each sheet copied/sent separately so
+//     messages stay short.
+//   • မျှ (divide): divide amounts EQUALLY among bookies (2 or 3);
+//     55 @ 6,000 → 55 @ 3,000 each for 2 bookies; 3 bookies → 2,000 each.
+// Both exist because a message may not go through when there are many
+// entries ("၂ခုစလုံး မက်ဆေ့ လက်မခံမှာစိုးလို့ အကွက်များရင်").
+// The big-small ledger is computed from this session's records: rows are
+// per-number totals (00–99), sorted biggest first — the usual ကြီးငယ်
+// sheet. One sheet = one group of N rows; each row shows number + amount.
+
+let bsSplit = 20;      // entries per sheet (10 / 15 / 20)
+let bsShareCount = 2;  // bookies to divide among (2 or 3)
+let bsDivide = false;  // မျှ mode on/off
+
+window.setBsSplit = function setBsSplit(n) {
+    bsSplit = Number(n) || 20;
+    renderBigSmall();
+};
+window.setBsShareCount = function setBsShareCount(n) {
+    bsShareCount = Number(n) === 3 ? 3 : 2;
+    renderBigSmall();
+};
+window.toggleBsDivide = function toggleBsDivide() {
+    bsDivide = !bsDivide;
+    renderBigSmall();
+};
+
+/** Equal-split an amount among `n` bookies, whole kyat, exact remainder:
+ *  the first `rem` bookies get 1 extra kyat so the sum stays exact.
+ *  E.g. 6000 / 2 = [3000, 3000]; 6000 / 3 = [2000, 2000, 2000];
+ *  10001 / 3 = [3334, 3334, 3333]. */
+function splitAmountExact(total, n) {
+    const t = Math.floor(Number(total) || 0);
+    const cnt = Math.max(1, Number(n) || 1);
+    const base = Math.floor(t / cnt);
+    const rem = t - base * cnt;
+    const out = [];
+    for (let i = 0; i < cnt; i++) out.push(base + (i < rem ? 1 : 0));
+    return out;
+}
+
+window.renderBigSmall = async function renderBigSmall() {
+    const sessSel = $('bsSession');
+    const content = $('bsContent');
+    const sessions = await getAgentSessions();
+    const prevSess = sessSel.value;
+    sessSel.innerHTML = sessions.map((s) =>
+        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
+    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+        sessSel.value = prevSess;
+    } else if (currentSessionId) {
+        sessSel.value = currentSessionId;
+    }
+    const sessId = sessSel.value;
+    if (!sessId) {
+        content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
+        return;
+    }
+    const recs = await getSessionRecords(sessId);
+    if (!recs.length) {
+        content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
+        return;
+    }
+    // Per-number totals, biggest first (the usual ကြီးငယ် sheet order).
+    const totals = groupByNumberKeepOrder(recs);
+    totals.sort((a, b) => (b.amount - a.amount) || a.number.localeCompare(b.number));
+    const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
+    const dateLabel = formatDateStr(new Date());
+    const grand = totals.reduce((s, t) => s + t.amount, 0);
+
+    // Controls: split 10/15/20 + မျှ (2/3) — shown above the sheets.
+    let html = '<div class="bs-controls">' +
+        '<div class="bs-row"><span class="bs-label">အစောင်ရေခွဲ</span>' +
+        [10, 15, 20].map((n) =>
+            '<button class="btn-chip' + (bsSplit === n ? ' active' : '') + '" onclick="setBsSplit(' + n + ')">' + n + ' ကွက်</button>'
+        ).join('') + '</div>' +
+        '<div class="bs-row"><span class="bs-label">မျှ</span>' +
+        '<button class="btn-chip' + (bsDivide ? ' active' : '') + '" onclick="toggleBsDivide()">မျှ</button>' +
+        [2, 3].map((n) =>
+            '<button class="btn-chip' + (bsShareCount === n ? ' active' : '') + '" onclick="setBsShareCount(' + n + ')">' + n + ' ဒိုင်</button>'
+        ).join('') + '</div>' +
+        '</div>';
+
+    // Sheets: row-count chunking of bsSplit rows each.
+    const sheets = [];
+    for (let i = 0; i < totals.length; i += bsSplit) {
+        sheets.push(totals.slice(i, i + bsSplit));
+    }
+    sheets.forEach((rows, idx) => {
+        const sheetTotal = rows.reduce((s, t) => s + t.amount, 0);
+        html += '<div class="bs-sheet" data-sheet="' + (idx + 1) + '">' +
+            '<div class="bs-sheet-head">📄 အစောင် ' + (idx + 1) + ' / ' + sheets.length +
+            ' · ' + escHtml(sessName) + ' · ' + escHtml(dateLabel) + '</div>' +
+            '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th>' +
+            (bsDivide ? '<th>' + bsShareCount + ' ဒိုင် မျှ</th>' : '') +
+            '</tr></thead><tbody>' +
+            rows.map((t) => {
+                const share = bsDivide ? splitAmountExact(t.amount, bsShareCount) : null;
+                return '<tr><td>' + escHtml(t.number) + '</td><td>' + formatMoney(t.amount) + '</td>' +
+                    (bsDivide ? '<td>' + share.map((v) => formatMoney(v)).join(' / ') + '</td>' : '') +
+                    '</tr>';
+            }).join('') +
+            '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sheetTotal) + '</td>' +
+            (bsDivide ? '<td>' + splitAmountExact(sheetTotal, bsShareCount).map((v) => formatMoney(v)).join(' / ') + '</td>' : '') +
+            '</tr></tfoot></table>' +
+            '<div class="bs-sheet-actions">' +
+            '<button class="btn-action" onclick="copyBsSheet(' + (idx + 1) + ')">📋 ကူးမယ်</button>' +
+            '<button class="btn-action" onclick="shareBsSheet(' + (idx + 1) + ')">↗️ မျှဝေမယ်</button>' +
+            '</div></div>';
+    });
+    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grand) + '</b></div>';
+    content.innerHTML = html;
+};
+
+/** Plain text of one sheet, exactly like the paper sheet — for copy/share
+ *  to the bookie (ဒိုင်) via message. */
+function buildBsSheetText(sheetIdx) {
+    const sheet = document.querySelector('.bs-sheet[data-sheet="' + sheetIdx + '"]');
+    if (!sheet) return '';
+    const rows = Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
+        const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
+        return cells.join(' ');
+    });
+    const head = sheet.querySelector('.bs-sheet-head');
+    const foot = sheet.querySelector('tfoot td:last-child');
+    const lines = [head ? head.textContent.trim() : 'အစောင် ' + sheetIdx];
+    lines.push(...rows);
+    if (foot) lines.push('Total ' + foot.textContent.trim());
+    return lines.join('\n');
+}
+
+window.copyBsSheet = async function copyBsSheet(sheetIdx) {
+    const text = buildBsSheetText(sheetIdx);
+    if (!text) { showToast('အစောင် မရှိပါ'); return; }
+    const ok = await copyTextToClipboard(text);
+    showToast(ok ? '✅ အစောင် ' + sheetIdx + ' ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+};
+
+window.shareBsSheet = async function shareBsSheet(sheetIdx) {
+    const text = buildBsSheetText(sheetIdx);
+    if (!text) { showToast('အစောင် မရှိပါ'); return; }
+    if (navigator.share) {
+        try { await navigator.share({ title: '📄 ကြီးငယ် အစောင် ' + sheetIdx, text }); } catch (e) { /* cancelled */ }
+    } else {
+        const ok = await copyTextToClipboard(text);
+        showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
+    }
+};
+
+/* ================= 2D LEDGER (hidden — Settings Admin PIN only) ================= */
+// Pho Dec 8 (corrected 08:32): the usual 2D ledger (ငါတို့ထည့်နေကျ 2D လည်ဂျာ)
+// is HIDDEN. The PIN is entered in SETTINGS (neutral 'Admin PIN' label —
+// the field never mentions the 2D ledger, or Settings would leak it).
+// Only then does the 2D-ledger tab appear on the home menu. By default
+// there is NO trace of it — no tab, no drawer item, no long-press gesture
+// (a hidden gesture leaks existence). People who don't need it don't even
+// know the file exists ("မလိုတဲ့လူ ဖိုင်ရှိမှန်းတောင်မသိအောင်").
+// Unlock lives only in memory — leaving the ledger re-locks it and the
+// tab hides again. First time: set the PIN (4+ digits). Later: enter it.
+
+let ledgerUnlocked = false;
+
+async function ledgerPinHash(pin) {
+    return offSha256Hex('a2dledgerpin:' + pin);
+}
+
+async function isLedgerPinSet() {
+    try {
+        return !!(await db.get('app_settings', 'ledger_pin_hash'));
+    } catch (e) { return false; }
+}
+
+async function checkLedgerPin(pin) {
+    const stored = (await db.get('app_settings', 'ledger_pin_hash')) || {};
+    const hash = stored.value || '';
+    return !!hash && (await ledgerPinHash(pin)) === hash;
+}
+
+/** Show/hide the 2D-ledger home tab. Hidden by default — it only exists
+ *  while the session is unlocked via the Settings Admin PIN. */
+function updateLedgerCard() {
+    const card = $('ledger2dCard');
+    if (card) card.hidden = !ledgerUnlocked;
+}
+
+/** Refresh the Settings Admin PIN section (set flow vs unlock flow). */
+async function refreshAdminPinSection() {
+    const set = await isLedgerPinSet();
+    const wrap = $('adminPinConfirmWrap');
+    if (wrap) wrap.style.display = set ? 'none' : '';
+    const btn = $('btnAdminPin');
+    if (btn) btn.textContent = set ? '🔑 Admin PIN ဖွင့်မည်' : '🔑 Admin PIN သတ်မှတ်မည်';
+    const hint = $('adminPinHint');
+    if (hint) hint.textContent = set ? '' : 'Admin PIN မသတ်မှတ်ရသေးပါ';
+}
+
+/** Submit the Settings Admin PIN: set (first time) or unlock. Correct PIN
+ *  reveals the 2D-ledger tab for this session; Settings closes so the tab
+ *  is visible on the home menu. Wrong PIN keeps everything hidden. */
+window.submitAdminPin = async function submitAdminPin() {
+    const pin = ($('adminPinInput').value || '').trim();
+    if (!/^\d{4,}$/.test(pin)) { showToast('PIN ၄ လုံး အနည်းဆုံး ထည့်ပါ'); return; }
+    const set = await isLedgerPinSet();
+    if (!set) {
+        const confirmPin = ($('adminPinConfirmInput').value || '').trim();
+        if (pin !== confirmPin) { showToast('PIN နှစ်ခု မတူပါ'); return; }
+        await db.put('app_settings', { id: 'ledger_pin_hash', value: await ledgerPinHash(pin) });
+        ledgerUnlocked = true;
+        $('adminPinInput').value = '';
+        $('adminPinConfirmInput').value = '';
+        updateLedgerCard();
+        window.closeSettings();
+        showToast('✅ Admin PIN သတ်မှတ်ပြီးပြီ');
+        return;
+    }
+    const ok = await checkLedgerPin(pin);
+    if (!ok) { showToast('❌ PIN မှားနေတယ်'); return; }
+    ledgerUnlocked = true;
+    $('adminPinInput').value = '';
+    updateLedgerCard();
+    window.closeSettings();
+    showToast('✅ Admin PIN မှန်ပါတယ်');
+};
+
+/** Lock the 2D ledger again (in-memory unlock only — leaving re-locks). */
+function lockLedger() {
+    ledgerUnlocked = false;
+}
+
+/** 2D ledger grid 00–99 (like the offline Master renderLedger): per-number
+ *  totals for the selected session, biggest first is NOT used here — the
+ *  usual ledger is a 10×10 grid. */
+window.renderLedgerGrid = async function renderLedgerGrid() {
+    const sessSel = $('ledgerSession');
+    const content = $('ledgerContent');
+    const sessions = await getAgentSessions();
+    const prevSess = sessSel.value;
+    sessSel.innerHTML = sessions.map((s) =>
+        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
+    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+        sessSel.value = prevSess;
+    } else if (currentSessionId) {
+        sessSel.value = currentSessionId;
+    }
+    const sessId = sessSel.value;
+    if (!sessId) {
+        content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
+        return;
+    }
+    const recs = await getSessionRecords(sessId);
+    const totals = {};
+    recs.forEach((r) => {
+        const n = String(r.number || '').padStart(2, '0');
+        totals[n] = (totals[n] || 0) + (Number(r.amount) || 0);
+    });
+    const grand = Object.values(totals).reduce((s, v) => s + v, 0);
+    const max = Math.max(0, ...Object.values(totals));
+    let html = '<table class="ledger-grid"><tbody>';
+    for (let row = 0; row < 10; row++) {
+        html += '<tr>';
+        for (let col = 0; col < 10; col++) {
+            const n = String(row * 10 + col).padStart(2, '0');
+            const amt = totals[n] || 0;
+            const cls = amt ? (amt === max ? 'hot' : 'has') : '';
+            html += '<td class="' + cls + '"><div class="lg-num">' + n + '</div>' +
+                '<div class="lg-amt">' + (amt ? formatMoney(amt) : '') + '</div></td>';
+        }
+        html += '</tr>';
+    }
+    html += '</tbody></table>';
+    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grand) + '</b></div>';
+    content.innerHTML = html;
+};
+
+/** Alias used by chunk-2 refreshActiveScreen for the 'ledger2d' pane. */
+window.renderLedger2d = async function renderLedger2d() {
+    return window.renderLedgerGrid();
+};
+
+/* ================= App Reset (Settings) ================= */
+
+/** App Reset: clears ALL local data (records, sessions, people, PINs,
+ *  licence) and returns to the key-entry screen. Two-tap confirm. */
+window.resetApp = async function resetApp() {
+    if (!confirm('⚠️ အချက်အလက်အားလုံး ဖျက်မှာလား? (စာရင်း၊ လူ၊ PIN၊ လိုင်စင် အားလုံး ပျက်မယ်)')) return;
+    if (!confirm('သေချာပြီလား? ပြန်မရတော့ဘူး။')) return;
+    try {
+        const stores = ['sessions', 'lottery_records', 'winning_numbers', 'players', 'agents', 'app_settings', 'tenants', 'sync_queue'];
+        for (const st of stores) {
+            try { await db.clear(st); } catch (e) { /* store may not exist yet */ }
+        }
+    } catch (e) { /* continue with localStorage clearing */ }
+    try {
+        Object.keys(localStorage).forEach((k) => {
+            if (k.indexOf('a2d_') === 0 || k.indexOf('offa2d-') === 0) localStorage.removeItem(k);
+        });
+    } catch (e) {}
+    ledgerUnlocked = false;
+    location.reload();
+};
+
+/* ================= Navigation ================= */
+
+/** Alias for chunk-2 openScreen (screenpane system). 'ledger' maps to the
+ *  hidden 'ledger2d' pane. Leaving the 2D ledger re-locks it (in-memory
+ *  unlock only). */
+function showScreen(name) {
+    if (activeScreen === 'ledger2d' && name !== 'ledger' && name !== 'ledger2d') lockLedger();
+    window.openScreen(name === 'ledger' ? 'ledger2d' : name);
+}
+window.showScreen = showScreen;
+
+/* ================= Init ================= */
+
+function hideSplash() {
+    const sp = $('splash');
+    if (sp) sp.classList.add('hidden');
+}
+
+/** Static UI wiring — called by chunk-1 init() at boot (before the gate).
+ *  Wiring ONLY: no data loading here (enterApp handles sessions/entry;
+ *  each screen renders itself on open via refreshActiveScreen).
+ *  No drawer exists in this app (chunk-2 frame = home-menu cards +
+ *  header ⚙️ + entry-screen 🚫 button, all inline-onclick or wired here).
+ *  Keypad buttons use inline onclick (appendNum/backspaceNum/applyFormula/
+ *  toggleRVal/clearInputs/setFocusBox/toggleEntryKeyboard) — frame parity
+ *  with live Agent v169. */
+function bindUI() {
+    // Entry screen
+    on('btnEntrySubmit', 'click', () => window.submitEntry());
+    on('btnSavePending', 'click', () => window.savePendingBatch());
+    on('btnClearPending', 'click', () => { pendingEntries = []; renderEntryTable(); });
+    // Board modal
+    on('btnOpenBoard', 'click', () => window.openBoard());
+    on('closeBoardBtn', 'click', () => window.closeBoard());
+    on('boardClearBtn', 'click', () => window.clearBoard());
+    on('boardSaveBtn', 'click', () => window.saveBoard());
+    on('boardPasteBtn', 'click', () => window.pasteToBoard());
+    on('boardTextarea', 'input', () => { hideBoardPasteHint(); updateBoardPreview(); });
+    // Records (voucher) screen
+    on('btnAllVoucher', 'click', () => window.toggleAllVoucher());
+    on('recordsPlayer', 'change', () => window.renderRecordsView());
+    on('recordsSession', 'change', () => window.renderRecordsView());
+    // Daily / Weekly
+    on('dailyDate', 'change', () => window.renderDaily());
+    on('dailyPlayer', 'change', () => window.renderDaily());
+    // Big-small ledger
+    on('bsSession', 'change', () => window.renderBigSmall());
+    // Hidden 2D ledger (tab appears only after the Settings Admin PIN unlock)
+    on('ledgerSession', 'change', () => window.renderLedgerGrid());
+    on('ledgerLockBtn', 'click', () => { ledgerUnlocked = false; updateLedgerCard(); window.goHome(); showToast('🔒 2D လည်ဂျာ ပိတ်ပြီးပြီ'); });
+    on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
+    // Home menu cards
+    on('entryCard', 'click', () => window.openScreen('entry'));
+    on('recordsCard', 'click', () => window.openScreen('records'));
+    on('playersCard', 'click', () => window.openScreen('players'));
+    on('bsCard', 'click', () => window.openScreen('bigsmall'));
+    on('dailyCard', 'click', () => window.openScreen('daily'));
+    on('weeklyCard', 'click', () => window.openScreen('weekly'));
+    // Long-press on voucher rows toggles the per-group expansion.
+    document.addEventListener('pointerdown', (e) => {
+        const tr = e.target.closest ? e.target.closest('tr[data-rids]') : null;
+        if (!tr) return;
+        const t = setTimeout(() => {
+            const next = tr.nextElementSibling;
+            if (next && next.classList.contains('vx-row')) next.hidden = !next.hidden;
+        }, 600);
+        const clear = () => { clearTimeout(t); };
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) =>
+            document.addEventListener(ev, clear, { once: true }));
+    });
+}
+
+/* Bare-identifier aliases for window-assigned functions that other chunks
+ * call without the `window.` prefix (refreshActiveScreen, toggleAllVoucher,
+ * saveWinningNumber, deleteRecord, saveEditRecord, saveBoard, showScreen).
+ * These MUST stay after every window.* assignment above — they capture the
+ * final function values. Calls happen only after module evaluation, so
+ * there is no TDZ issue. */
+const renderRecordsView = window.renderRecordsView;
+const openBatchDetail = window.openBatchDetail;
+const closeBoard = window.closeBoard;
+const renderBigSmall = window.renderBigSmall;
+const renderDaily = window.renderDaily;
+const renderWeekly = window.renderWeekly;
+const renderLedgerGrid = window.renderLedgerGrid;
+const renderLedger2d = window.renderLedger2d;
+const openScreen = window.openScreen;
+const goHome = window.goHome;
+const openBlockedEditor = window.openBlockedEditor;
+const openSettings = window.openSettings;
+const resetApp = window.resetApp;
+const savePendingBatch = window.savePendingBatch;
+const submitEntry = window.submitEntry;
+/* Second batch (found by static scan + jsdom run, Dec 8): window-assigned
+ * functions called BARE from real JS code (not just inline-onclick HTML
+ * strings, where window.* is reachable as a global). Without these,
+ * savePlayer throws on closePlayerModal, submitEntry throws on
+ * clearInputs, and the keypad throws on setFocusBox. */
+const clearInputs = window.clearInputs;
+const setFocusBox = window.setFocusBox;
+const closePlayerModal = window.closePlayerModal;
+const closeBlockedEditor = window.closeBlockedEditor;
+const closeEditModal = window.closeEditModal;
+const onEntryPlayerChange = window.onEntryPlayerChange;
+const onBoardPlayerChange = window.onBoardPlayerChange;
+/* Aliased too for uniformity (called from generated-HTML onclick strings,
+ * where they already resolve as globals — harmless to bind as well). */
+const copyBsSheet = window.copyBsSheet;
+const shareBsSheet = window.shareBsSheet;
+const setBsSplit = window.setBsSplit;
+const setBsShareCount = window.setBsShareCount;
+const toggleBsDivide = window.toggleBsDivide;
+const deletePendingEntry = window.deletePendingEntry;
+const deletePendingGroup = window.deletePendingGroup;
+const deletePlayer = window.deletePlayer;
+const deleteRecord = window.deleteRecord;
+const openEditRecord = window.openEditRecord;
+const openPlayerModal = window.openPlayerModal;
+const pickPanelNew = window.pickPanelNew;
+const pickPanelPlayer = window.pickPanelPlayer;
+const saveWinningNumber = window.saveWinningNumber;
+/* NOTE: the single DOMContentLoaded -> init listener lives in chunk 1
+ * (guarded `if (typeof document !== 'undefined')`); do NOT add another
+ * here — init would run twice and double-register every handler. */

@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b0f17">
+<link rel="manifest" href="manifest.json">
+<title>2D Agent Offline</title>
+<link rel="stylesheet" href="style.css?v=1">
+<script>
+// If app.js fails to load, show a retry message instead of a white page.
+window.addEventListener('load', () => {
+    setTimeout(() => {
+        if (!window.appReady) {
+            const card = document.querySelector('.link-card');
+            if (card) card.innerHTML =
+                '<div class="app-logo">🎯</div>' +
+                '<h1 class="app-title">2D Agent Offline</h1>' +
+                '<p class="link-desc">ဖွင့်မရပါ — ထပ်ကြိုးစားပါ</p>' +
+                '<button class="btn-primary" onclick="location.reload()">ထပ်ကြိုးစားမည်</button>';
+        }
+    }, 8000);
+});
+</script>
+</head>
+<body>
+
+<!-- Splash (hidden by init via hideSplash) -->
+<div id="splash">
+    <div class="app-logo">🎯</div>
+    <div class="app-title">2D Agent Offline</div>
+    <div class="muted">ဖွင့်နေတယ်…</div>
+</div>
+
+<!-- ============ GATE SCREEN (license key + PIN + agent name — JS renders .link-card) ============ -->
+<div id="gateScreen" class="screen">
+    <div class="link-card">
+        <div class="app-logo">🎯</div>
+        <h1 class="app-title">2D Agent Offline</h1>
+        <p class="app-subtitle">v1.0.0 • 📴 Offline</p>
+        <p class="link-desc">ဖွင့်နေတယ်…</p>
+    </div>
+</div>
+
+<!-- ============ MAIN APP SCREEN ============ -->
+<div id="appScreen" class="screen" hidden>
+    <header class="app-header">
+        <div class="header-left" id="headerTitle">
+            <div class="agent-name" id="headerAgentName">—</div>
+            <div class="tenant-name" id="headerTenantName">📴 Offline</div>
+        </div>
+        <div class="header-right">
+            <button class="icon-btn" onclick="toggleFormulaSheet()" title="ဖော်မြူလာ">📖</button>
+            <button class="icon-btn" onclick="openSettings()" title="Settings">⚙️</button>
+        </div>
+    </header>
+
+    <main class="app-main">
+        <div id="reminderBar" class="reminder-bar" style="display:none"></div>
+        <!-- ===== HOME SCREEN: big menu buttons ===== -->
+        <section id="screen-home" class="screenpane">
+            <div id="sessionBanner" class="session-banner">
+                <span id="sessionBannerText">Session ရွေးနေတယ်…</span>
+            </div>
+
+            <div class="menu-grid">
+                <button class="menu-card menu-entry" id="entryCard">
+                    <span class="menu-icon">📝</span>
+                    <span class="menu-label">စာရင်းသွင်းရန်</span>
+                    <span class="menu-sub">ဂဏန်းရိုက် ထည့်သွင်း</span>
+                </button>
+                <button class="menu-card" id="recordsCard">
+                    <span class="menu-icon">📋</span>
+                    <span class="menu-label">ဘောက်ချာ</span>
+                    <span class="menu-sub">တစ်ဦးချင်း ဘောက်ချာ</span>
+                </button>
+                <button class="menu-card" id="playersCard">
+                    <span class="menu-icon">👥</span>
+                    <span class="menu-label">လူစာရင်း</span>
+                    <span class="menu-sub" id="menuPlayersSub">—</span>
+                </button>
+                <button class="menu-card" id="bsCard">
+                    <span class="menu-icon">🔢</span>
+                    <span class="menu-label">ကြီးငယ်လည်ဂျာ</span>
+                    <span class="menu-sub">အစောင်ခွဲ · မျှ</span>
+                </button>
+                <button class="menu-card" id="dailyCard">
+                    <span class="menu-icon">📅</span>
+                    <span class="menu-label">တနေ့စာ</span>
+                    <span class="menu-sub">နေ့စဉ် စာရင်း</span>
+                </button>
+                <button class="menu-card" id="weeklyCard">
+                    <span class="menu-icon">📊</span>
+                    <span class="menu-label">တပတ်စာ</span>
+                    <span class="menu-sub">အပတ်စဉ် စာရင်း</span>
+                </button>
+                <button class="menu-card" id="ledger2dCard" hidden>
+                    <span class="menu-icon">📊</span>
+                    <span class="menu-label">2D လည်ဂျာ</span>
+                    <span class="menu-sub">ဂဏန်း ဇယား</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ===== SCREEN: ENTRY (စာရင်းသွင်းရန်) — v1 POS style ===== -->
+        <section id="screen-entry" class="screenpane" hidden>
+            <div class="entry-topbar">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
+            </div>
+
+            <div class="entry-playerbar">
+                <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
+                    <option value="">-- ထိုးသား ရွေးပါ --</option>
+                </select>
+                <div style="flex:1;min-width:0;position:relative;">
+                <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()" style="text-align:left;width:100%;">-- ထိုးသား ရွေးပါ -- ▾</button>
+                <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
+                </div>
+                <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
+                <button class="top-btn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
+                <button class="top-btn" type="button" onclick="openBlockedEditor()" title="ပိတ်ဂဏန်း">🚫</button>
+                <button class="top-btn" id="btnClearPending" type="button" title="မသိမ်းရသေးတဲ့ စာရင်း ရှင်း">🗑️</button>
+                <button class="top-btn btn-save-top" id="btnSavePending" type="button">💾 Save</button>
+            </div>
+
+            <div id="newPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
+                <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;" />
+                <button class="top-btn btn-save-top" onclick="confirmInlinePlayer('entry')">✔ ထည့်</button>
+                <button class="top-btn" onclick="cancelInlinePlayer('entry')">✕</button>
+            </div>
+
+            <div class="table-container">
+                <table class="pos-table">
+                    <thead>
+                        <tr>
+                            <th style="width:30%;">ထိုးသား</th>
+                            <th style="width:30%;">ဂဏန်း</th>
+                            <th style="width:30%;">ပမာဏ</th>
+                            <th style="width:10%;text-align:center;">×</th>
+                        </tr>
+                    </thead>
+                    <tbody id="entryTableBody">
+                        <tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="footer-bar">
+                <span>Total: <b id="entryTotal">0</b></span>
+                <span>ကွက်: <b id="entryCount">0</b></span>
+            </div>
+
+            <!-- Color formula keypad (matches v1 screenshot), toggleable -->
+            <div class="keypad-panel" id="entryKeypad" hidden>
+                <div class="quick-btns-grid">
+                    <button class="q-btn c-blue" type="button" onclick="applyFormula('စုံမ')">စုံမ</button>
+                    <button class="q-btn c-cyan" type="button" onclick="applyFormula('မစုံ')">မစုံ</button>
+                    <button class="q-btn c-blue" type="button" onclick="applyFormula('ထိပ်')">ထိပ်</button>
+                    <button class="q-btn c-lblue" type="button" onclick="applyFormula('နောက်')">နောက်</button>
+                    <button class="q-btn c-green" type="button" onclick="applyFormula('ပတ်')">ပတ်</button>
+                    <button class="q-btn c-orange" type="button" onclick="applyFormula('ပူး')">ပူး</button>
+                    <button class="q-btn c-pink" type="button" onclick="applyFormula('ပါဝါ')">ပါဝါ</button>
+                    <button class="q-btn c-lpink" type="button" onclick="applyFormula('နက္ခတ်')">နက္ခတ်</button>
+                    <button class="q-btn c-rose" type="button" onclick="applyFormula('ဘရိတ်')">ဘရိတ်</button>
+                    <button class="q-btn c-peach" type="button" onclick="applyFormula('ခွေ')">ခွေ</button>
+                    <button class="q-btn c-yellow" type="button" onclick="applyFormula('ခွေပူးပါ')">ခွေပူးပါ</button>
+                    <button class="q-btn c-yellow" type="button" onclick="applyFormula('ညီအစ်ကို')">ညီအစ်ကို</button>
+                    <button class="q-btn c-dorange" type="button" onclick="applyFormula('စုံစုံ')">စုံစုံ</button>
+                    <button class="q-btn c-dgreen" type="button" onclick="applyFormula('မမ')">မမ</button>
+                </div>
+
+                <div class="input-row-3box">
+                    <div class="box-wrap"><input type="text" id="boxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setFocusBox('no')"></div>
+                    <div class="box-wrap"><input type="text" id="boxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setFocusBox('amt')"></div>
+                    <div class="box-wrap"><input type="text" id="boxRev" class="mbox" placeholder="အပြန်" readonly onclick="setFocusBox('rev')"></div>
+                    <button class="btn-r-box" type="button" onclick="toggleRVal()">R</button>
+                </div>
+
+                <div class="numpad-grid-wrapper">
+                    <div class="numpad">
+                        <button class="num-btn" type="button" onclick="appendNum('1')">1</button>
+                        <button class="num-btn" type="button" onclick="appendNum('2')">2</button>
+                        <button class="num-btn" type="button" onclick="appendNum('3')">3</button>
+                        <button class="num-btn" type="button" onclick="appendNum('4')">4</button>
+                        <button class="num-btn" type="button" onclick="appendNum('5')">5</button>
+                        <button class="num-btn" type="button" onclick="appendNum('6')">6</button>
+                        <button class="num-btn" type="button" onclick="appendNum('7')">7</button>
+                        <button class="num-btn" type="button" onclick="appendNum('8')">8</button>
+                        <button class="num-btn" type="button" onclick="appendNum('9')">9</button>
+                        <button class="num-btn" type="button" onclick="appendNum('00')">00</button>
+                        <button class="num-btn" type="button" onclick="appendNum('0')">0</button>
+                        <button class="num-btn" type="button" onclick="backspaceNum()">⌫</button>
+                    </div>
+                    <button class="num-btn submit-btn" id="btnEntrySubmit" type="button">ထည့်မည်</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== SCREEN: RECORDS (ဘောက်ချာ — per-person ONLY; All behind a button) ===== -->
+        <section id="screen-records" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>📋 ဘောက်ချာ</h2>
+                <span></span>
+            </div>
+            <label class="field-label" for="recordsPlayer">လူ ရွေးပါ</label>
+            <select id="recordsPlayer" class="field-input"></select>
+            <label class="field-label" for="recordsSession">Session</label>
+            <select id="recordsSession" class="field-input"></select>
+            <div id="winRow" class="win-row-bar" style="margin:8px 0"></div>
+            <div class="voucher-actions">
+                <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
+                <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
+                <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
+                <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
+            </div>
+            <div id="recordsViewContent" class="voucher-content"></div>
+        </section>
+
+        <!-- ===== SCREEN: PLAYERS ===== -->
+        <section id="screen-players" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>👥 လူစာရင်း</h2>
+                <button class="btn-add" onclick="openPlayerModal()">＋ အသစ်</button>
+            </div>
+            <div id="playersList" class="records-list"></div>
+            <div id="playersEmpty" class="empty-state" hidden>
+                လူ မရှိသေးပါ<br><span>＋ အသစ် နှိပ်၍ ထည့်ပါ</span>
+            </div>
+        </section>
+
+        <!-- ===== SCREEN: BIG-SMALL LEDGER (ကြီးငယ်) ===== -->
+        <section id="screen-bigsmall" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>🔢 ကြီးငယ်လည်ဂျာ</h2>
+                <span></span>
+            </div>
+            <label class="field-label" for="bsSession">Session</label>
+            <select id="bsSession" class="field-input"></select>
+            <div id="bsContent" class="daily-content"></div>
+        </section>
+
+        <!-- ===== SCREEN: 2D LEDGER (hidden behind Admin PIN — no menu card) ===== -->
+        <section id="screen-ledger2d" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>📊 2D လည်ဂျာ</h2>
+                <button class="btn-action" id="ledgerLockBtn" type="button">🔒 ပိတ်</button>
+            </div>
+            <label class="field-label" for="ledgerSession">Session</label>
+            <select id="ledgerSession" class="field-input"></select>
+            <div id="ledgerContent" class="daily-content"></div>
+        </section>
+
+        <!-- ===== SCREEN: DAILY ===== -->
+        <section id="screen-daily" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>📅 တနေ့စာ</h2>
+                <span></span>
+            </div>
+            <input type="date" id="dailyDate" class="field-input">
+            <select id="dailyPlayer" class="field-input" style="margin-top:8px">
+                <option value="__all">-- အားလုံး --</option>
+            </select>
+            <div id="dailyContent" class="daily-content"></div>
+        </section>
+
+        <!-- ===== SCREEN: WEEKLY ===== -->
+        <section id="screen-weekly" class="screenpane" hidden>
+            <div class="screen-head">
+                <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
+                <h2>📊 တပတ်စာ</h2>
+                <span></span>
+            </div>
+            <div class="week-nav">
+                <button class="week-btn" onclick="changeWeek(-1)">‹</button>
+                <span id="weekLabel" class="week-label">—</span>
+                <button class="week-btn" onclick="changeWeek(1)">›</button>
+                <button class="week-btn week-today" onclick="changeWeek(0)">ဒီအပတ်</button>
+            </div>
+            <div id="weeklyContent" class="weekly-content"></div>
+        </section>
+    </main>
+</div>
+
+<!-- ============ FORMULA SHEET (notice board) ============ -->
+<div id="formulaSheet" class="modal" hidden onclick="if(event.target===this)toggleFormulaSheet()">
+    <div class="formula-sheet-card">
+        <div class="board-title">
+            <span>📖 ဖော်မြူလာ အသုံးပြုပုံ လမ်းညွှန်</span>
+            <span class="close-x" onclick="toggleFormulaSheet()">✕</span>
+        </div>
+        <div class="formula-guide-body">
+            <div><b>ဒဲ့ / အသွားအပြန်:</b> <code>12</code> = ဒဲ့, <code>12R</code> / <code>12အာ</code> / <code>12@</code> = 12, 21 (အသွားအပြန်)</div>
+            <div><b>1. ထိပ် (ဥပမာ - 5ထိပ်):</b> 50 မှ 59 ထိ (၁၀ ကွက်). <code>6.4.5ထိပ်</code> = ၃၀ ကွက်</div>
+            <div><b>2. နောက် (ဥပမာ - 5နောက်):</b> 05 မှ 95 ထိ (၁၀ ကွက်)</div>
+            <div><b>3. ပတ် / အပါ / အပတ် / ပါ (ဥပမာ - 5ပတ်):</b> ထိပ်နှင့်နောက် အားလုံး (၁၉ ကွက်) — ၄ မျိုး အတူတူ</div>
+            <div><b>4. အပူး / ပူး:</b> 00, 11, 22, 33, 44, 55, 66, 77, 88, 99 (၁၀ ကွက်)</div>
+            <div><b>5. ပါဝါ:</b> 05, 50, 16, 61, 27, 72, 38, 83, 49, 94 (၁၀ ကွက်)</div>
+            <div><b>6. ဘရိတ် / BK (ဥပမာ - 2ဘရိတ်):</b> ပေါင်းခြင်း ၂ သို့မဟုတ် ၁၂ ဖြစ်သော ဂဏန်းများ. <code>570BK</code> = ၃၀ ကွက်</div>
+            <div><b>7. ခွေ / အခွေ (ဥပမာ - 123ခွေ):</b> ရွေးထားသောဂဏန်းများဖြင့် အပြန်အလှန်, အပူးမပါ (၆ ကွက်)</div>
+            <div><b>8. ခွေပူး / ခွေပူးပါ / အခွေအပူး (ဥပမာ - 123ခွေပူး):</b> အပူးများပါ အပါအဝင် (၉ ကွက်)</div>
+            <div><b>9. နက္ခတ်:</b> 07, 18, 24, 53, 69, 70, 81, 42, 35, 96 (၁၀ ကွက်)</div>
+            <div><b>10. စုံစုံ၊ မမ၊ စုံမ၊ မစုံ:</b> သက်ဆိုင်ရာ စုံ/မ ဂဏန်းစုံများ</div>
+            <div><b>11. ညီအစ်ကို:</b> 01, 12, 23 ကဲ့သို့ ဂဏန်းကပ် ကွက်များ</div>
+            <div><b>12. ဂဏန်းတလုံး (ဥပမာ - 4-5-6):</b> တစ်လုံးချင်း အပါ ဖြစ်မည် (၅၇ ကွက်)</div>
+            <div class="guide-board">
+                <b>📋 Board တွင် ငွေတွဲရိုက်နည်း:</b><br>
+                <code>12=500</code> · <code>12 500</code> · <code>12/500</code> · <code>12,500</code> · <code>12-500</code><br>
+                <code>12=500r200</code> / <code>12=500@200</code> = ဒဲ့ 500, အပြန် 200<br>
+                <code>12,13,14 500r100</code> = သုံးကွက် ဒဲ့ 500, အပြန် 100<br>
+                <code>6ထိပ်7000@3000</code> = ထိပ် 7000, နောက် 3000
+            </div>
+            <div class="guide-notice" style="margin-top:10px;padding:8px;background:#1a2332;border:1px solid #2a3a52;border-radius:6px;color:#e0e0e0;">
+              <b>✅✅ သတိပြုရန်:</b><br>
+              (ပတ်/ပါ/အပါ) — အတူတူ<br>
+              (ပူး/အပူး) — အတူတူ<br>
+              (ခွေ/အခွေ) → ပူး မ ပါ (20 ကွက်)<br>
+              (ခွေပူး/ခွေပူးပါ/အခွေအပူး/အခွေပူးပါ) = ပူး ပါ (25 ကွက်)<br>
+              (R/r/အာ/@) — အတူတူ (အသွားအပြန်)<br>
+              <br>
+              <b>ဂဏန်း ၂ ခု ကြား:</b> <code>-</code> <code>,</code> <code>.</code> <code>/</code> — အတူတူ<br>
+              <b>ဂဏန်း နှင့် ငွေ ကြား:</b> <code>=</code> space — အတူတူ
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ============ DIGITAL BOARD MODAL (paste/type alternative) ============ -->
+<div id="boardModal" class="modal" hidden>
+    <div class="board-card">
+        <div class="board-title">
+            <span>📋 ဒစ်ဂျစ်တယ် ဘုတ်</span>
+            <span class="close-x" id="closeBoardBtn">✕</span>
+        </div>
+
+        <div class="board-player-row" style="position:relative;">
+            <label class="field-label" for="boardPlayer">🧍 ဘယ်သူ့အတွက်</label>
+            <select id="boardPlayer" class="field-input" onchange="onBoardPlayerChange(this)" hidden></select>
+            <button type="button" id="boardPlayerField" class="field-input" onclick="toggleBoardPlayerPanel()" style="text-align:left;">-- ထိုးသား ရွေးပါ -- ▾</button>
+            <div id="boardPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
+        </div>
+
+        <div id="boardNewPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
+            <input id="boardNewNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;" />
+            <button class="btn-save" onclick="confirmInlinePlayer('board')">✔ ထည့်</button>
+            <button class="btn-back" onclick="cancelInlinePlayer('board')">✕</button>
+        </div>
+
+        <div class="board-textarea-wrap">
+            <textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ:&#10;12=500&#10;34r 1000&#10;6ထိပ် 7000&#10;ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea>
+        </div>
+
+        <div id="boardPreview" class="board-preview" hidden></div>
+
+        <div class="board-btns">
+            <button class="btn-back" id="boardClearBtn" type="button">အကုန်ဖျက်</button>
+            <button class="btn-paste" id="boardPasteBtn" type="button">Paste</button>
+            <button class="btn-save" id="boardSaveBtn" type="button">💾 Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============ PLAYER MODAL ============ -->
+<div id="playerModal" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title">
+            <span id="playerModalTitle">👥 လူအသစ်</span>
+            <span class="close-x" onclick="closePlayerModal()">✕</span>
+        </div>
+        <div>
+            <label class="field-label" for="playerNameInput">နာမည်</label>
+            <input type="text" id="playerNameInput" class="field-input" placeholder="လူနာမည်" autocomplete="off">
+        </div>
+        <div>
+            <label class="field-label" for="playerPhoneInput">ဖုန်း (မဖြစ်မနေ မဟုတ်)</label>
+            <input type="tel" id="playerPhoneInput" class="field-input" placeholder="09xxxxxxxxx" autocomplete="off">
+        </div>
+        <div>
+            <label class="field-label" for="playerCommInput">ကော် %</label>
+            <input type="number" id="playerCommInput" class="field-input" placeholder="10" min="0" max="100" step="any" autocomplete="off">
+        </div>
+        <div>
+            <label class="field-label" for="playerMultInput">အပေါက်အဆ</label>
+            <input type="number" id="playerMultInput" class="field-input" placeholder="80" min="0" step="any" autocomplete="off">
+        </div>
+        <button class="btn-primary" onclick="savePlayer()">💾 သိမ်းမည်</button>
+    </div>
+</div>
+
+<!-- ============ EDIT RECORD MODAL ============ -->
+<div id="editModal" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title">
+            <span>✏️ စာရင်း ပြင်မည်</span>
+            <span class="close-x" onclick="closeEditModal()">✕</span>
+        </div>
+        <div>
+            <label class="field-label" for="editNumberInput">နံပါတ်</label>
+            <input type="text" id="editNumberInput" class="field-input" inputmode="numeric" maxlength="2" placeholder="00-99">
+        </div>
+        <div>
+            <label class="field-label" for="editAmountInput">ငွေ</label>
+            <input type="number" id="editAmountInput" class="field-input" inputmode="numeric" placeholder="ငွေပမာဏ">
+        </div>
+        <button class="btn-primary" onclick="saveEditRecord()">💾 သိမ်းမည်</button>
+    </div>
+</div>
+
+<!-- ============ BATCH DETAIL MODAL ============ -->
+<div id="batchDetailModal" class="modal" hidden>
+    <div class="settings-card detail-card">
+        <div class="board-title">
+            <span id="batchDetailTitle">🧾</span>
+            <span class="close-x" onclick="closeBatchDetail()">✕</span>
+        </div>
+        <div id="batchDetailList" class="records-list"></div>
+    </div>
+</div>
+
+<!-- ============ BLOCKED NUMBERS MODAL (ပိတ်ဂဏန်း — per session) ============ -->
+<div id="blockedModal" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title">
+            <span>🚫 ပိတ်ဂဏန်း</span>
+            <span class="close-x" onclick="closeBlockedEditor()">✕</span>
+        </div>
+        <div>
+            <label class="field-label" for="blockedListInput">ပိတ်မယ့် ဂဏန်းများ (ကော်မာ ခြား)</label>
+            <input type="text" id="blockedListInput" class="field-input" placeholder="ဥပမာ: 55, 78" autocomplete="off">
+        </div>
+        <div>
+            <label class="field-label" for="blockedCapInput">တစ်ကွက် ကန့်သတ် ပမာဏ (မထည့်ရင် ပိတ်မယ်)</label>
+            <input type="number" id="blockedCapInput" class="field-input" inputmode="numeric" placeholder="ဥပမာ: 5000">
+        </div>
+        <div>
+            <label class="field-label" for="blockedOpenInput">
+                <input type="checkbox" id="blockedOpenInput" checked style="width:auto"> ပိတ်ဂဏန်း ဖွင့်ထားမယ် (ကန့်သတ် ပမာဏအထိ လက်ခံမယ်)
+            </label>
+        </div>
+        <button class="btn-primary" onclick="saveBlockedEditor()">💾 သိမ်းမည်</button>
+    </div>
+</div>
+
+<!-- ============ SETTINGS MODAL ============ -->
+<div id="settingsModal" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title">
+            <span>⚙️ Settings</span>
+            <span class="close-x" onclick="closeSettings()">✕</span>
+        </div>
+        <div class="settings-row">
+            <span>နာမည်</span>
+            <b id="settingsAgentName">—</b>
+        </div>
+        <div class="settings-row">
+            <span>App Version</span>
+            <b id="settingsAppVersion">v1.0.0</b>
+        </div>
+        <div>
+            <label class="field-label" for="settingsAgentNameInput">နာမည် ပြင်မည်</label>
+            <input type="text" id="settingsAgentNameInput" class="field-input" placeholder="ကိုယ့်နာမည်" autocomplete="off">
+        </div>
+        <button class="btn-primary" onclick="saveAgentName()">💾 နာမည် သိမ်းမည်</button>
+        <div style="margin-top:14px">
+            <label class="field-label" for="pinOld">လက်ရှိ PIN</label>
+            <input type="password" id="pinOld" class="field-input" inputmode="numeric" placeholder="လက်ရှိ PIN" autocomplete="off">
+            <label class="field-label" for="pinNew">PIN အသစ်</label>
+            <input type="password" id="pinNew" class="field-input" inputmode="numeric" placeholder="PIN အသစ် (၄ လုံး အနည်းဆုံး)" autocomplete="off">
+        </div>
+        <button class="btn-primary" onclick="offChangePin()">🔑 PIN ချိန်းမည်</button>
+        <div style="margin-top:14px">
+            <label class="field-label" for="adminPinInput">Admin PIN</label>
+            <input type="password" id="adminPinInput" class="field-input" inputmode="numeric" placeholder="Admin PIN ထည့်ပါ" autocomplete="off">
+            <div id="adminPinConfirmWrap" style="display:none;margin-top:8px">
+                <label class="field-label" for="adminPinConfirmInput">Admin PIN ထပ်ရိုက်</label>
+                <input type="password" id="adminPinConfirmInput" class="field-input" inputmode="numeric" placeholder="Admin PIN ထပ်ရိုက်" autocomplete="off">
+            </div>
+            <div id="adminPinHint" class="muted" style="margin-top:6px"></div>
+        </div>
+        <button class="btn-primary" id="btnAdminPin" onclick="submitAdminPin()">🔑 Admin PIN ဖွင့်မည်</button>
+        <button class="btn-danger-outline" onclick="resetApp()" style="margin-top:8px">🔄 App Reset (အချက်အလက် အားလုံး ဖျက်)</button>
+    </div>
+</div>
+
+<script type="module" src="app.js?v=1"></script>
+
+<!-- Floating scroll-to-top button -->
+<button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
+
+<!-- Print-only receipt area -->
+<div id="printArea" class="print-area" aria-hidden="true"></div>
+
+</body>
+</html>
