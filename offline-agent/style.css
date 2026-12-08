@@ -10,7 +10,7 @@
     --accent2: #0284c7;
     --text: #f1f5f9;
     --muted: #93a4bd;
-    --akan-purple: #a78bfa;
+    --akan-orange: #fb923c;
     --green: #34d399;
     --red: #f43f5e;
     --yellow: #fbbf24;
@@ -990,22 +990,23 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ledger-grid td.win { outline: 2px solid #d4af37; outline-offset: -2px; }
 .ledger-boxes { font-size: 13px; font-weight: 700; color: #94a3b8; }
 /* အကန် (hedge) — Pho Dec 8 10:08; v1.0.7 (Pho Dec 8 13:46): PURPLE name
-   in the people list (was red) — distinct from gold (win), red
-   (over-limit), green (win/check), blue (primary). One value to change:
-   --akan-purple above. Limite editor row on the ledger screen; the
-   separate အကျွံ section under the grid. */
-.akan-tag { color: var(--akan-purple); font-size: 11px; font-weight: 800; flex-shrink: 0; white-space: nowrap; }
-.player-row.akan-row .player-name { color: var(--akan-purple); }
-.akan-name { color: var(--akan-purple); }
+   in the people list (was red); v1.0.12 (Pho Dec 8 19:15): ORANGE
+   #fb923c — distinct from gold (win), red (over-limit), green
+   (win/check), blue (primary). One value to change: --akan-orange
+   above. Limite editor row on the ledger screen; the separate အကျွံ
+   section under the grid. */
+.akan-tag { color: var(--akan-orange); font-size: 11px; font-weight: 800; flex-shrink: 0; white-space: nowrap; }
+.player-row.akan-row .player-name { color: var(--akan-orange); }
+.akan-name { color: var(--akan-orange); }
 /* v1.0.9: the Limite label IS the editor (tap-to-edit, inline). */
 .ledger-limit-tap { cursor: pointer; border-bottom: 1px dashed #94a3b8; padding: 1px 4px; border-radius: 6px; }
 .ledger-limit-tap:active { background: #1e293b; }
-.ledger-limit-edit { width: 84px; background: #0f172a; color: #e2e8f0; border: 1px solid #d4af37; border-radius: 6px; padding: 2px 6px; font-size: 14px; }
+.ledger-limit-edit { width: 76px; background: #0f172a; color: #e2e8f0; border: 1px solid #d4af37; border-radius: 6px; padding: 2px 6px; font-size: 14px; }
 /* v1.0.9: hedge markers in the ledger grid + pending table. */
-.lg-hedge { color: var(--akan-purple); font-size: 13px; }
-.ledger-grid td.hedged-zero { border-color: rgba(167, 139, 250, 0.45); }
+.lg-hedge { color: var(--akan-orange); font-size: 13px; }
+.ledger-grid td.hedged-zero { border-color: rgba(251, 146, 60, 0.45); }
 .ledger-grid td.over .lg-hedge { color: #f87171; }
-.akan-amt { color: var(--akan-purple); }
+.akan-amt { color: var(--akan-orange); }
 .pending-sess { font-size: 10px; color: #94a3b8; }
 .over-section { border-top: 1px solid #1e293b; padding-top: 10px; }
 .over-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: #f87171; }
@@ -1013,3 +1014,69 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .over-head .btn-action { flex: 0 0 auto; }
 .over-row td { background: #4a1620 !important; color: #fca5a5; }
 .over-row td b { color: #f87171; }
+
+/* ====== v1.0.12 (Pho Dec 8 19:08 / 19:15 / 19:29 / 19:34) ====== */
+
+/* ITEM 1 — Settings compact: smaller inputs/buttons, tighter spacing.
+   NOTHING removed — every field/button stays. Scoped to #settingsModal. */
+#settingsModal .settings-card { padding: 14px; gap: 8px; }
+#settingsModal .board-title { font-size: 16px; }
+#settingsModal .settings-row { padding: 8px 10px; font-size: 13px; }
+#settingsModal .field-label { font-size: 12px; margin-top: 2px; }
+#settingsModal .field-input { padding: 9px 10px; font-size: 14px; }
+#settingsModal .btn-primary { padding: 10px; font-size: 15px; margin-top: 6px; }
+#settingsModal .btn-danger-outline { padding: 9px; font-size: 13px; }
+
+/* ITEM 2(b)(c) — summary tables: name one line with ellipsis, amounts
+   never break mid-number (nowrap). Applies to Daily (.v-table) and,
+   via the wtable rules below, to the Weekly table too. */
+.v-table .sum-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-table .sum-amt { white-space: nowrap; }
+
+/* ITEM 5 — the Limite row must stay on ONE line: the session name
+   ellipsizes instead of wrapping, the Limite label never shrinks. */
+.ledger-meta { flex-wrap: nowrap; }
+.ledger-meta > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-meta #ledgerLimitLabel { flex-shrink: 0; }
+
+/* ITEM 3 — voucher line sheet: BIG text buttons, no trash-can icon. */
+.btn-big { width: 100%; padding: 16px; font-size: 18px; font-weight: 800; }
+.btn-danger { margin-top: 10px; padding: 16px; font-size: 18px; font-weight: 800; background: linear-gradient(135deg, #dc2626, #b91c1c); color: #fff; border: none; border-radius: 12px; cursor: pointer; box-shadow: 0 4px 14px rgba(220, 38, 38, .35); }
+.btn-danger:active { transform: scale(.98); }
+.btn-neutral { margin-top: 10px; padding: 14px; font-size: 17px; font-weight: 700; background: #1e293b; color: #e2e8f0; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.btn-neutral:active { transform: scale(.98); }
+
+/* ITEM 6 — Weekly = Master-style day table (ported from the live 2D
+   Offline Master v24 style.css, same --bg/--card/--muted vars).
+   12 columns: name (sticky, ellipsized) + Mon AM..Fri PM + Total.
+   All cells nowrap, so no amount ever breaks mid-number. */
+table.wtable { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+table.wtable th, table.wtable td {
+    border-right: 1px solid rgba(255,255,255,.14);
+    border-bottom: 1px solid rgba(255,255,255,.14);
+    padding: 10px 8px;
+    text-align: center;
+    white-space: nowrap;
+    min-width: 88px;
+    background: var(--bg);
+}
+table.wtable th {
+    font-weight: 700; font-size: 12px;
+    background: rgba(255,255,255,.05);
+    border-top: 1px solid rgba(255,255,255,.14);
+}
+table.wtable th:first-child, table.wtable td:first-child {
+    position: sticky; left: 0; z-index: 2;
+    min-width: 72px; max-width: 88px;
+    overflow: hidden; text-overflow: ellipsis;
+    text-align: left;
+    border-left: 1px solid rgba(255,255,255,.14);
+    background: var(--card);
+    box-shadow: 2px 0 4px rgba(0,0,0,.3);
+}
+table.wtable th:first-child { z-index: 3; }
+table.wtable td.muted { color: var(--muted); }
+table.wtable .wpos { color: #22c55e; font-weight: 700; }
+table.wtable .wneg { color: #ef4444; font-weight: 700; }
+table.wtable .w-akan-name { color: #fb923c; font-weight: 700; }
+.weekly-content { overflow-x: auto; }

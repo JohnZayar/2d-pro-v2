@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.11
+ * app.js — 2D Agent Offline v1.0.12
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=12';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=12';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=12';
+import * as db from './lib/db.js?v=13';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=13';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=13';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.11';
+const APP_VERSION = '1.0.12';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -690,8 +690,11 @@ async function getPlayers() {
  *  agent/player/akan). An akan person stages OUTGOING rows: entries under
  *  them save with record_type 'akan', the ledger nets them out (pos − akan),
  *  and vouchers exclude them (a hedge is money sent OUT, not a sale).
- *  Akan names show PURPLE (v1.0.7, Pho Dec 8 13:46 — distinct from gold /
- *  red / green / blue) with an (အကန်) suffix. */
+ *  Akan names show ORANGE (v1.0.7 purple, Pho Dec 8 13:46; v1.0.12,
+ *  Pho Dec 8 19:15 — purple became orange #fb923c, still
+ *  distinct from gold / red / green / blue) with an (အကန်) suffix in
+ *  lists; summaries show the name ONLY (no suffix) — the color
+ *  already distinguishes them. */
 function isAkanPerson(p) {
     return !!p && (p.person_type || 'player') === 'akan';
 }
@@ -716,7 +719,7 @@ function personOptionLabel(p) {
 function paintPersonSelect(sel) {
     if (!sel) return;
     const opt = sel.options ? sel.options[sel.selectedIndex] : null;
-    sel.style.color = (opt && opt.dataset && opt.dataset.akan === '1') ? '#a78bfa' : '';
+    sel.style.color = (opt && opt.dataset && opt.dataset.akan === '1') ? '#fb923c' : '';
 }
 
 /* ================= Person 4-digit codes (Pho Dec 8 09:18/09:22) ============
@@ -831,7 +834,7 @@ window.deletePlayer = async function deletePlayer(id) {
         return;
     }
     await renderPlayers();
-    showToast('🗑️ ဖျက်ပြီးပြီ');
+    showToast('✅ ဖျက်ပြီးပြီ');
 };
 
 async function renderPlayers() {
@@ -967,7 +970,7 @@ async function refreshEntryScreen() {
     const prevPlayer = pSel.value;
     const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
     pSel.innerHTML = '<option value="">-- ထိုးသား ရွေးပါ --</option>' +
-        players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
+        players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#fb923c"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
         pSel.value = prevPlayer;
@@ -1417,7 +1420,7 @@ window.renderRecordsView = async function renderRecordsView() {
     // suffix — picking one shows their HEDGE voucher (reversed, ⬆️).
     // The All voucher stays bettor-only (a hedge is money sent OUT).
     let pHtml = players.filter((p) => !isAkanPerson(p)).map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('') +
-        players.filter((p) => isAkanPerson(p)).map((p) => '<option value="' + escHtml(p.name) + '" data-akan="1" style="color:#a78bfa">' + escHtml(p.name) + ' (အကန်)' + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('');
+        players.filter((p) => isAkanPerson(p)).map((p) => '<option value="' + escHtml(p.name) + '" data-akan="1" style="color:#fb923c">' + escHtml(p.name) + ' (အကန်)' + (p.code ? ' · ' + escHtml(p.code) : '') + '</option>').join('');
     playerSel.innerHTML = pHtml;
     if (prevPlayer && Array.from(playerSel.options).some((o) => o.value === prevPlayer)) {
         playerSel.value = prevPlayer;
@@ -1548,12 +1551,12 @@ window.renderRecordsView = async function renderRecordsView() {
                             const ft = (grp[0].formula_text || '').trim();
                             const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
                             const ids = grp.map((r) => r.id).join(',');
-                            return '<tr data-rids="' + escHtml(ids) + '" style="user-select:none;-webkit-user-select:none;"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + up + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
+                            return '<tr data-rids="' + escHtml(ids) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="openVoucherLineSheet(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + up + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
                         }
                         const r = grp[0];
                         const numStr = String(r.number).padStart(2, '0');
                         const isWin = winNums.has(numStr);
-                        return '<tr data-rid="' + escHtml(r.id) + '" style="user-select:none;-webkit-user-select:none;"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
+                        return '<tr data-rid="' + escHtml(r.id) + '" data-pk="' + escHtml(p.key) + '" data-bno="' + b.no + '" onclick="openVoucherLineSheet(this)" style="user-select:none;-webkit-user-select:none;cursor:pointer"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
                             escHtml(r.number) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + up + formatMoney(r.amount) + '</td></tr>';
                     }).join('');
                 })() +
@@ -1724,6 +1727,63 @@ window.shareVoucher = async function shareVoucher() {
 
 /* ================= Batch detail (per-batch edit/delete) ================= */
 
+// v1.0.12 (Pho Dec 8 19:18 "ထိဖြည် ထိ ပြင်/ဖျက်", refined 19:32
+// "ထိ ပြင်ဖျက် ထည့်ပေး ခလုတ်အကြီး အမှိုက်ပုံးမယူ"): tapping a voucher
+// row opens a sheet with BIG text buttons — ပြင် / ဖျက်မည် / ပိတ်မည် —
+// NO trash-can icon anywhere in the sheet. ပြင် edits that line (a
+// single record opens the record editor; a formula group opens its
+// batch detail where each record can be edited). ဖျက်မည် deletes the
+// line (the whole group for a formula row) with a confirm. Totals and
+// the voucher refresh after the change; layout and copy/share/print
+// are untouched.
+let voucherLpAt = 0;
+let voucherLineCtx = null;
+window.openVoucherLineSheet = async function openVoucherLineSheet(tr) {
+    if (!tr) return;
+    if (Date.now() - voucherLpAt < 900) return; // long-press just expanded the group
+    const ids = tr.dataset.rids ? String(tr.dataset.rids).split(',').filter(Boolean)
+        : (tr.dataset.rid ? [String(tr.dataset.rid)] : []);
+    if (!ids.length) return;
+    const playerKey = tr.dataset.pk || '';
+    const batchNo = Number(tr.dataset.bno) || 0;
+    const recs = [];
+    for (const id of ids) { try { const r = await db.get('lottery_records', id); if (r) recs.push(r); } catch (e) {} }
+    if (!recs.length) { showToast('⚠️ စာရင်း မတွေ့ပါ'); return; }
+    const isGroup = recs.length > 1;
+    const total = recs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const label = isGroup ? (String(recs[0].formula_text || '').trim() || 'စာရင်း ' + recs.length + ' ကွက်') : String(recs[0].number).padStart(2, '0');
+    voucherLineCtx = { ids: recs.map((r) => r.id), playerKey, batchNo, isGroup, label, total };
+    $('voucherLineTitle').textContent = '🧾 ' + label;
+    $('voucherLineInfo').textContent = isGroup
+        ? label + ' · ' + recs.length + ' ကွက် · စုစုပေါင်း ' + formatMoney(total)
+        : label + ' · ' + formatMoney(total);
+    $('voucherLineSheet').hidden = false;
+};
+window.closeVoucherLineSheet = function closeVoucherLineSheet() {
+    const m = $('voucherLineSheet');
+    if (m) m.hidden = true;
+    voucherLineCtx = null;
+};
+window.voucherLineEdit = async function voucherLineEdit() {
+    const ctx = voucherLineCtx;
+    if (!ctx) return;
+    window.closeVoucherLineSheet();
+    if (ctx.isGroup) { await window.openBatchDetail(ctx.playerKey, ctx.batchNo); }
+    else { await window.openEditRecord(ctx.ids[0]); }
+};
+window.voucherLineDelete = async function voucherLineDelete() {
+    const ctx = voucherLineCtx;
+    if (!ctx) return;
+    const what = ctx.isGroup ? ctx.label + ' (' + ctx.ids.length + ' ကွက်)' : ctx.label + ' (' + formatMoney(ctx.total) + ')';
+    if (!confirm(what + ' ဖျက်မှာလား?')) return;
+    try {
+        for (const id of ctx.ids) { await db.del('lottery_records', id); }
+    } catch (e) { showToast('❌ ဖျက်မရပါ: ' + e.message); return; }
+    window.closeVoucherLineSheet();
+    if (activeScreen === 'records') await renderRecordsView();
+    await refreshBatchDetail();
+    showToast('✅ ဖျက်ပြီးပြီ');
+};
 window.openBatchDetail = async function openBatchDetail(playerKey, batchNo) {
     const v = lastVoucher;
     if (!v) return;
@@ -1777,7 +1837,7 @@ window.deleteRecord = async function deleteRecord(id) {
     }
     if (activeScreen === 'records') await renderRecordsView();
     await refreshBatchDetail();
-    showToast('🗑️ ဖျက်ပြီးပြီ');
+    showToast('✅ ဖျက်ပြီးပြီ');
 };
 
 let editingRecordId = null;
@@ -1858,7 +1918,7 @@ async function populateBoardPlayer() {
     // resets sel.value to the first option).
     const prevBoardPlayer = sel.value;
     const players = await getPlayers();
-    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
+    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#fb923c"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     sel.value = (prevBoardPlayer && players.some((p) => p.name === prevBoardPlayer)) ? prevBoardPlayer : (players.length ? players[0].name : '');
     paintPersonSelect(sel);
@@ -1968,7 +2028,7 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
             let before;
             if (personType === 'akan') {
                 opt.dataset.akan = '1';
-                opt.style.color = '#a78bfa';
+                opt.style.color = '#fb923c';
                 opt.textContent = name + ' (အကန်)';
                 before = opts.find((o) => o.value === '__new__') || null;
             } else {
@@ -2016,7 +2076,7 @@ function renderPlayerPanel(which) {
     field.textContent = ((curOpt && curOpt.value !== '__new__' ? curOpt.textContent : '') || '-- ထိုးသား ရွေးပါ --') + ' \u25be';
     // v1.0.7 (Pho Dec 8 13:46): the picked name shows PURPLE when it is a
     // hedge bookie — the panel field is what the phone actually shows.
-    field.style.color = (curOpt && curOpt.dataset && curOpt.dataset.akan) ? '#a78bfa' : '';
+    field.style.color = (curOpt && curOpt.dataset && curOpt.dataset.akan) ? '#fb923c' : '';
     let html = '<div onclick="pickPanelNew(\'' + which + '\')" style="padding:10px 12px;border-bottom:1px solid #334155;cursor:pointer;font-weight:bold;color:#7dd3fc;">+ \u101c\u1030\u101e\u1005\u103a\u2026</div>';
     Array.from(sel.options).forEach((o, idx) => {
         if (!o.value || o.value === '__new__') return;
@@ -2024,7 +2084,7 @@ function renderPlayerPanel(which) {
         // Akan (hedge) names show PURPLE (v1.0.7, Pho Dec 8 13:46) — they
         // can't be mistaken. Purple is distinct from gold (win), red
         // (over-limit), green (win/check) and blue (primary).
-        const akan = o.dataset && o.dataset.akan ? 'color:#a78bfa;' : '';
+        const akan = o.dataset && o.dataset.akan ? 'color:#fb923c;' : '';
         html += '<div onclick="pickPanelPlayer(\'' + which + '\',' + idx + ')" style="padding:10px 12px;border-bottom:1px solid #1e293b;cursor:pointer;' + hl + akan + '">' + escHtml(o.textContent) + '</div>';
     });
     panel.innerHTML = html;
@@ -2281,7 +2341,7 @@ window.renderDaily = async function renderDaily() {
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
     const prevVal = playerSel.value;
     let pHtml = '<option value="__all">-- အားလုံး --</option>';
-    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('');
+    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#fb923c"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('');
     playerSel.innerHTML = pHtml;
     if (prevVal && Array.from(playerSel.options).some((o) => o.value === prevVal)) {
         playerSel.value = prevVal;
@@ -2353,6 +2413,10 @@ async function renderDailyTable(recs, dateKeyStr) {
             if (!byPlayer[k]) { byPlayer[k] = []; pOrder.push(k); }
             byPlayer[k].push(r);
         });
+        // v1.0.12 (Pho Dec 8 19:20 — "အကန်အောက်ဆုံး"): hedge rows ALWAYS
+        // at the bottom of the summary (stable sort — bettors keep their
+        // first-seen relative order, hedges keep theirs).
+        pOrder.sort((a, b) => (playerIsAkan[a] ? 1 : 0) - (playerIsAkan[b] ? 1 : 0));
 
         html += '<div class="day-section"><div class="day-head"><span>📅 ' + escHtml(sName || dateKeyStr) + '</span></div>';
         html += '<table class="v-table"><thead><tr><th>အမည်</th><th>တက်ငွေ</th><th>အပေါက်</th><th>ကျန်</th></tr></thead><tbody>';
@@ -2373,12 +2437,16 @@ async function renderDailyTable(recs, dateKeyStr) {
             sessBet += bet;
             sessWin += win;
             sessNet += net;
+            // v1.0.12 (Pho Dec 8 19:15): summary rows show the NAME ONLY —
+            // no (အကန်) suffix (the orange color already distinguishes a
+            // hedge row); name is one line with ellipsis; amounts never
+            // break mid-number (sum-amt = nowrap).
             const nameCell = playerIsAkan[k]
-                ? '<td style="color:#a78bfa">' + escHtml(playerLabel(k)) + ' (အကန်)</td>'
-                : '<td>' + escHtml(playerLabel(k)) + '</td>';
-            html += '<tr>' + nameCell + '<td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) + '</td><td style="color:' + (net >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(net) + '</td></tr>';
+                ? '<td><span class="sum-name" style="color:#fb923c">' + escHtml(playerLabel(k)) + '</span></td>'
+                : '<td><span class="sum-name">' + escHtml(playerLabel(k)) + '</span></td>';
+            html += '<tr>' + nameCell + '<td class="sum-amt">' + formatMoney(bet) + '</td><td class="sum-amt">' + formatMoney(win) + '</td><td class="sum-amt" style="color:' + (net >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(net) + '</td></tr>';
         }
-        html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sessBet) + '</td><td>' + formatMoney(sessWin) + '</td><td>' + formatMoney(sessNet) + '</td></tr></tfoot></table>';
+        html += '</tbody><tfoot><tr><td>Total</td><td class="sum-amt">' + formatMoney(sessBet) + '</td><td class="sum-amt">' + formatMoney(sessWin) + '</td><td class="sum-amt">' + formatMoney(sessNet) + '</td></tr></tfoot></table>';
         html += '</div>';
     }
     return html;
@@ -2400,16 +2468,28 @@ window.renderWeekly = async function renderWeekly() {
     const base = new Date();
     base.setDate(base.getDate() + weekOffset * 7);
     const monday = getWeekMonday(base);
-    const sunday = new Date(monday);
-    sunday.setDate(sunday.getDate() + 6);
-
-    label.textContent = formatDateStr(monday) + ' – ' + formatDateStr(sunday);
+    // v1.0.12 (Pho Dec 8 19:34 — "တပတ်စာမှာဒီအချုပ်လုပ်ပေးပါ"): the
+    // weekly view is the MASTER-style day table (live 2D Offline Master
+    // v24 renderWeekly, read from 2dapp.23ledger.com/offline/app.js):
+    // one row per person, one column per session Mon AM -> Fri PM, each
+    // cell "bet / win" for that session exactly as Master computes it,
+    // plus a Total column. The old totals-only per-day table is replaced;
+    // the Daily summary stays as-is. Hedge rows last, name only, orange
+    // names, amounts never wrap (the wtable CSS is nowrap throughout).
+    // NOT mirrored: Master's long-press cell override (woverride_
+    // settings) — the Agent app has no override store and Pho did not
+    // ask for it; cells are read-only here.
+    const dayISOs = [];
+    for (let i = 0; i < 5; i++) {
+        const d = new Date(monday);
+        d.setDate(d.getDate() + i);
+        dayISOs.push(toISODate(d));
+    }
+    const friday = new Date(monday);
+    friday.setDate(friday.getDate() + 4);
+    label.textContent = formatDateStr(monday) + ' – ' + formatDateStr(friday);
 
     const [recsAll, players, sessions] = await Promise.all([getAgentRecords(), getPlayers().catch(() => []), getAgentSessions().catch(() => [])]);
-    // v1.0.10 (Pho Dec 8 16:00 — "ကိုဦး ၁ ယောက်ပဲစာရင်းဝင်တယ်"): hedge
-    // (akan) rows ARE in the sheet — signed (money OUT is negative, like
-    // the people list) and purple. The old bettor-only filter hid them.
-    const recs = recsAll;
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
     const playerInfo = {};
     players.forEach((p) => {
@@ -2419,81 +2499,106 @@ window.renderWeekly = async function renderWeekly() {
         };
     });
     const getInfo = (name) => playerInfo[name || ''] || { commission: 0, multiplier: 80 };
-    // v1.0.10: hedge (akan) persons, for signed rows + purple names.
     const playerIsAkan = {};
     players.forEach((p) => { playerIsAkan[p.name || ''] = isAkanPerson(p); });
-    const sessIds = [...new Set(recs.map((r) => r.session).filter(Boolean))];
+
+    const sessIds = [...new Set(recsAll.map((r) => r.session).filter(Boolean))];
     const winLists = await Promise.all(sessIds.map((sid) => _getWins(sid).catch(() => [])));
     const winBySess = {};
     sessIds.forEach((sid, i) => {
         const _nw = newestWinNum(winLists[i]);
         winBySess[sid] = _nw ? new Set([_nw]) : new Set();
     });
-    const byDay = {};
-    recs.forEach((r) => {
-        const k = recordDateKey(r, sessById);
-        if (k === null) return;
-        (byDay[k] = byDay[k] || []).push(r);
+
+    // Aggregate per person per (day, am/pm) — Master shape:
+    // perDay[5] -> { am: {bet, win, has}, pm: {...} }
+    const agg = {};
+    const rowOrder = [];
+    const blankCell = () => ({ bet: 0, win: 0, has: false });
+    for (const r of recsAll) {
+        const sess = r && r.session ? sessById.get(r.session) : null;
+        if (!sess) continue;
+        const iso = sessDateISO(sess);
+        const dayIdx = iso ? dayISOs.indexOf(iso) : -1;
+        if (dayIdx < 0) continue; // not in this Mon-Fri week
+        const isAM = (sess.timeType || '') === 'မနက်ပိုင်း';
+        const k = r.player_name || '';
+        const isAkan = !!playerIsAkan[k];
+        if (!agg[k]) {
+            agg[k] = { isAkan, label: playerLabel(k), perDay: [0, 1, 2, 3, 4].map(() => ({ am: blankCell(), pm: blankCell() })) };
+            rowOrder.push(k);
+        }
+        const d = isAM ? agg[k].perDay[dayIdx].am : agg[k].perDay[dayIdx].pm;
+        const amt = Number(r.amount) || 0;
+        if (amt !== 0) d.has = true;
+        d.bet += isAkan ? -amt : amt;
+        const winNums = winBySess[r.session] || new Set();
+        if (winNums.has(String(r.number).padStart(2, '0'))) {
+            d.win += amt;
+            d.has = true;
+        }
+    }
+
+    if (!rowOrder.length) {
+        content.innerHTML = '<div class="empty-state">စာရင်း မရှိပါ</div>';
+        return;
+    }
+
+    // Compute nets; dayTotals[5] = {am, pm} nets — Master formula:
+    // commAmt = round(bet x comm%) on the SIGNED bet; net = bet - commAmt
+    // - winDeduct (bettor) / + winDeduct (hedge). Same as the Agent Daily
+    // formula except Master rounds the commission per cell (at most a
+    // 1-kyat difference from the Daily's unrounded figure).
+    const dayTotals = [0, 1, 2, 3, 4].map(() => ({ am: 0, pm: 0 }));
+    let grandTotal = 0;
+    const rows = rowOrder.map((k) => {
+        const e = agg[k];
+        const info = getInfo(k);
+        const cells = [];
+        let rowTotal = 0;
+        for (let i = 0; i < 5; i++) {
+            for (const kk of ['am', 'pm']) {
+                const d = e.perDay[i][kk];
+                if (!d.has) { cells.push(null); continue; }
+                const commAmt = Math.round(d.bet * info.commission / 100);
+                const winDeduct = d.win * info.multiplier;
+                const net = e.isAkan ? d.bet - commAmt + winDeduct : d.bet - commAmt - winDeduct;
+                cells.push({ bet: d.bet, win: d.win, net });
+                rowTotal += net;
+                dayTotals[i][kk] += net;
+            }
+        }
+        grandTotal += rowTotal;
+        return { e, cells, rowTotal };
     });
 
-    let weekBet = 0, weekWin = 0, weekTotal = 0;
-    let html = '';
-    let shownDays = 0;
+    // Hedge rows ALWAYS at the bottom (Pho Dec 8 13:17 + Dec 8 19:20).
+    rows.sort((a, b) => (a.e.isAkan ? 1 : 0) - (b.e.isAkan ? 1 : 0));
 
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(monday);
-        d.setDate(d.getDate() + i);
-        const key = toISODate(d);
-        const dayRecs = byDay[key] || [];
-        if (!dayRecs.length) continue;
-        shownDays++;
-
-        const dayName = BURMESE_DAYS[d.getDay()];
-        html += '<div class="day-section">' +
-            '<div class="day-head"><span>📅 ' + dayName + ' <span class="muted-sm">' + formatDateStr(d) + '</span></span></div>';
-
-        const perPlayer = {};
-        const pOrder = [];
-        dayRecs.forEach((r) => {
-            const k = r.player_name || '';
-            if (!perPlayer[k]) { perPlayer[k] = { bet: 0, win: 0 }; pOrder.push(k); }
-            perPlayer[k].bet += Number(r.amount) || 0;
-            const winNums = winBySess[r.session] || new Set();
-            if (winNums.has(String(r.number).padStart(2, '0'))) {
-                perPlayer[k].win += Number(r.amount) || 0;
-            }
-        });
-        html += '<table class="v-table"><thead><tr><th>အမည်</th><th>တက်ငွေ</th><th>အပေါက်</th><th>Total</th></tr></thead><tbody>';
-        let dayBet = 0, dayWin = 0, dayTotal = 0;
-        pOrder.forEach((k) => {
-            const info = getInfo(k);
-            // v1.0.10 (Pho Dec 8 16:00): SAME formula as Daily — the old
-            // weekly formula was its exact negation (+213,350 daily vs
-            // −213,350 weekly for the same person/session). Hedge rows are
-            // SIGNED (money OUT is negative) and the name is purple.
-            const sgn = playerIsAkan[k] ? -1 : 1;
-            const bet = sgn * perPlayer[k].bet;
-            const win = sgn * perPlayer[k].win;
-            const total = (bet * (1 - info.commission / 100)) - (win * info.multiplier);
-            dayBet += bet; dayWin += win; dayTotal += total;
-            const nameCell = playerIsAkan[k]
-                ? '<td style="color:#a78bfa">' + escHtml(playerLabel(k)) + ' (အကန်)</td>'
-                : '<td>' + escHtml(playerLabel(k)) + '</td>';
-            html += '<tr>' + nameCell + '<td>' + formatMoney(bet) + '</td><td>' + formatMoney(win) +
-                '</td><td style="color:' + (total >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(total) + '</td></tr>';
-        });
-        html += '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(dayBet) + '</td><td>' + formatMoney(dayWin) +
-            '</td><td>' + formatMoney(dayTotal) + '</td></tr></tfoot></table>';
-        html += '</div>';
-        weekBet += dayBet; weekWin += dayWin; weekTotal += dayTotal;
+    const signMoney = (n) => {
+        const v = Math.round(n * 10) / 10;
+        const cls = v < 0 ? 'wneg' : (v > 0 ? 'wpos' : '');
+        return '<span class="' + cls + '">' + (v < 0 ? '−' : '+') + formatMoney(Math.abs(v)) + '</span>';
+    };
+    const MM_DAY = ['တနင်္လာ', 'အင်္ဂါ', 'ဗုဒ္ဓဟူး', 'ကြာသပတေး', 'သောကြာ'];
+    let html = '<table class="wtable"><tr><th>အမည်</th>';
+    for (let i = 0; i < 5; i++) {
+        html += '<th>' + MM_DAY[i] + ' နံနက်<br><span style="font-size:11px">' + signMoney(dayTotals[i].am) + '</span></th>';
+        html += '<th>' + MM_DAY[i] + ' ညနေ<br><span style="font-size:11px">' + signMoney(dayTotals[i].pm) + '</span></th>';
     }
+    html += '<th>Total<br><span style="font-size:11px">' + signMoney(grandTotal) + '</span></th></tr>';
 
-    if (!shownDays) {
-        html = '<div class="empty-state">စာရင်း မရှိပါ</div>';
-    } else {
-        html += '<div class="voucher-total"><span>📊 တပတ် စုစုပေါင်း</span><b>' + formatMoney(weekTotal) +
-            '</b></div>';
-    }
+    rows.forEach((r) => {
+        const nameCell = r.e.isAkan
+            ? '<td><span class="w-akan-name">' + escHtml(r.e.label) + '</span></td>'
+            : '<td><b>' + escHtml(r.e.label) + '</b></td>';
+        html += '<tr>' + nameCell;
+        r.cells.forEach((c) => {
+            html += c ? '<td>' + formatMoney(c.bet) + ' / ' + formatMoney(c.win) + '</td>' : '<td class="muted">-</td>';
+        });
+        html += '<td><b>' + signMoney(r.rowTotal) + '</b></td></tr>';
+    });
+    html += '</table>';
     content.innerHTML = html;
 };
 
@@ -2842,7 +2947,7 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
     try { winNum = newestWinNum(await _getWins(sessId)) || ''; } catch (e) {}
     // v1.0.9 (Pho Dec 8 14:40 — "လီမစ်က ထိ ပြင်, Save တခါထဲ, နေရာမယူ,
     // မရှုပ်"): NO Limite input row anymore — the label itself is the
-    // editor (tap → inline input → ✔ in one go).
+    // editor (tap → inline input → auto-save on Enter/blur, v1.0.12).
     let html = '<div class="ledger-meta"><span>' + escHtml(sess ? (sess.name || 'Session') : 'Session') +
         '</span><span id="ledgerLimitLabel" class="ledger-limit-tap" onclick="editLedgerLimit()" title="ထိပြီး ပြင်">Limite: <b>' + formatMoney(limit) + '</b></span></div>';
     html += '<div class="ledger-scroll"><table class="ledger-grid"><tbody>';
@@ -2954,7 +3059,11 @@ window.copyOverlimit = async function copyOverlimit() {
  *  မရှုပ်"): the Limite label on the ledger screen IS the editor — tap
  *  it, type, ✔. No input row, no extra space. Same rules as before:
  *  0 = unlimited (auto default); a BLANK save never clobbers the saved
- *  Limite; the grid + အကျွံ section re-render. */
+ *  Limite; the grid + အကျွံ section re-render.
+ *  v1.0.12 (Pho Dec 8 19:29 — "Agentမှာဆိုလှုပ်တောင်မလှူပ်ဘူး
+ *  ပြင်လိုက်တာနဲ့အော်တိုsaveသွားတယ် / ၀ာတွေမလိုဘူး"): like the ONLINE
+ *  Agent — editing AUTO-SAVES on Enter/blur, NO ✔/✕ buttons at all, so
+ *  the row NEVER shifts or wraps. Tap label → type → saved. */
 window.editLedgerLimit = async function editLedgerLimit() {
     const label = $('ledgerLimitLabel');
     if (!label || label.dataset.editing === '1') return;
@@ -2963,9 +3072,7 @@ window.editLedgerLimit = async function editLedgerLimit() {
     const cur = await db.get('sessions', sessId).catch(() => null);
     const curLimit = cur ? sessionLimit(cur) : 0;
     label.dataset.editing = '1';
-    label.innerHTML = 'Limite: <input type="number" id="ledgerLimitEditInput" class="ledger-limit-edit" inputmode="numeric" value="' + curLimit + '"> ' +
-        '<button class="btn-action" type="button" onclick="saveLedgerLimitInline()">✔</button> ' +
-        '<button class="btn-action" type="button" onclick="cancelLedgerLimitEdit()">✕</button>';
+    label.innerHTML = 'Limite: <input type="number" id="ledgerLimitEditInput" class="ledger-limit-edit" inputmode="numeric" value="' + curLimit + '">';
     const inp = $('ledgerLimitEditInput');
     if (inp) {
         inp.focus();
@@ -2973,6 +3080,12 @@ window.editLedgerLimit = async function editLedgerLimit() {
         inp.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') window.saveLedgerLimitInline();
             if (e.key === 'Escape') window.cancelLedgerLimitEdit();
+        });
+        // v1.0.12: auto-save on blur (online-Agent behavior). Guard: only
+        // save while THIS input is still the live editor — an Enter-save
+        // re-renders first and removes it, so a trailing blur is a no-op.
+        inp.addEventListener('blur', () => {
+            if ($('ledgerLimitEditInput') === inp) window.saveLedgerLimitInline();
         });
     }
 };
@@ -3089,6 +3202,7 @@ function bindUI() {
         const tr = e.target.closest ? e.target.closest('tr[data-rids]') : null;
         if (!tr) return;
         const t = setTimeout(() => {
+            voucherLpAt = Date.now(); // a tap right after a long-press must NOT open the edit sheet
             const next = tr.nextElementSibling;
             if (next && next.classList.contains('vx-row')) next.hidden = !next.hidden;
         }, 600);
