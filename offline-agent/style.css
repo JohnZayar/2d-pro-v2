@@ -524,8 +524,8 @@ select.field-input { appearance: auto; }
     border: 1px solid var(--border); border-radius: 8px;
     padding: 6px; font-size: 12px; font-weight: 700;
 }
-/* v1.0.4 (Pho Dec 8 11:30): the person picker sits IN the topbar as the
-   third box — [‹ ပင်မ | session | picker] in one row, actions below.
+/* v1.0.4 (Pho Dec 8 11:30): the person picker sits IN the topbar —
+   v1.0.5 (Pho Dec 8 12:29): order SWAPPED to [‹ ပင်မ | picker | session].
    The fieldwrap's own width:100% rule is overridden here (higher
    specificity) so the picker shares the row instead of filling it. */
 .entry-topbar .entry-player-fieldwrap { flex: 1.2 1 0; width: auto; min-width: 0; }
@@ -533,8 +533,8 @@ select.field-input { appearance: auto; }
 
 /* v1.0.4 (Pho Dec 8 11:30): the playerbar now holds ONLY the action
    buttons row — the picker moved up into the topbar (row 1). The top is
-   just 2 rows: [‹ ပင်မ | session | picker] + actions. No squeezed
-   vertical boxes. */
+   just 2 rows: [‹ ပင်မ | picker | session] + actions (v1.0.5 swap).
+   No squeezed vertical boxes. */
 .entry-playerbar {
     display: flex; flex-direction: column; gap: 6px;
 }

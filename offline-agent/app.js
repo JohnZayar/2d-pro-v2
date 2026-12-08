@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.4
+ * app.js — 2D Agent Offline v1.0.5
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -8,21 +8,23 @@
  * Frame: 2D Agent Pro v169 (home menu, POS entry, board, vouchers,
  * players, daily, weekly). Inside rebuilt: local sessions / players /
  * records / winning numbers; voucher-first (per-person only, All
- * voucher behind a button); two ledgers — ကြီးငယ် (big-small) and the
- * usual 2D ledger — BOTH hidden completely until the Settings Admin
- * PIN unlocks them PERMANENTLY (Pho Dec 8 10:02: "ပင်ထည့်လိုက်ရင်
- * ပွင့်ဆိုတာ ခုလိုပိတ်လိုက်ဖွင့်လိုက်မဟုတ်ဘူး" — once opened it stays
- * open for good, never re-hides; no trace of either ledger while
- * locked, nothing that names it).
+ * voucher behind a button); two ledgers — ကြီးငယ် (big-small, ALWAYS
+ * visible) and the usual 2D ledger — hidden completely until the
+ * secret 6-digit code in Settings unlocks it PERMANENTLY (Pho Dec 8
+ * 12:23 split: "ကြီးငယ် ပေါ်နေမယ်, 2D ပဲ ဖျောက်မယ်"; Dec 8 10:02
+ * permanent rule: "ပင်ထည့်လိုက်ရင်ပွင့်ဆိုတာ ခုလိုပိတ်လိုက်ဖွင့်လိုက်
+ * မဟုတ်ဘူး" — once opened it stays open for good, never re-hides;
+ * no trace of the 2D ledger while locked, nothing that names it).
  *
  * Screens (home menu):
  *  - entry    : 📝 စာရင်းသွင်းရန် — v1 POS style (boxes + color keypad + numpad + ထည့်မည်)
  *  - records  : 📋 ဘောက်ချာ — per-person vouchers ONLY (All voucher behind a button)
  *  - players  : 👥 လူစာရင်း
- *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — biggest-first list, copy by sheets (10/15/20), မျှ equal split
+ *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — number-order list (00→99, zero-money
+ *               cells excluded), copy by sheets (10/15/20), မျှ equal split
  *  - daily    : 📅 တနေ့စာ
  *  - weekly   : 📊 တပတ်စာ
- *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN until the permanent Admin-PIN unlock;
+ *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN until the permanent secret-code unlock;
  *               Master-style big ledger: 10×10 grid, vertically scrollable,
  *               Limite shown (Pho Dec 8 10:03)
  *
@@ -30,9 +32,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=5';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=5';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=5';
+import * as db from './lib/db.js?v=6';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=6';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=6';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -44,7 +46,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -600,12 +602,14 @@ window.saveBlockedEditor = async function saveBlockedEditor() {
 
 let activeScreen = 'home';
 
-/** Open a feature screen. BOTH ledgers have no entry point while locked
- *  (Pho Dec 8 10:02: hidden completely — no tab, no icon, no gesture,
- *  nothing naming them). Locked access is refused silently (no modal,
- *  no hint they exist). */
+/** Open a feature screen. v1.0.5 (Pho Dec 8 12:23 split): ONLY the 2D
+ *  ledger has no entry point while locked ("ကြီးငယ် ပေါ်နေမယ်, 2D ပဲ
+ *  ဖျောက်မယ်" — big-small is ALWAYS visible and opens any time). The
+ *  2D ledger stays hidden completely — no tab, no icon, no gesture,
+ *  nothing naming it. Locked access is refused silently (no modal,
+ *  no hint it exists). */
 window.openScreen = function openScreen(name) {
-    if ((name === 'ledger2d' || name === 'bigsmall') && !ledgerUnlocked) { return; }
+    if (name === 'ledger2d' && !ledgerUnlocked) { return; }
     activeScreen = name;
     document.querySelectorAll('.screenpane').forEach((p) => { p.hidden = true; });
     const pane = document.getElementById('screen-' + name);
@@ -2327,8 +2331,11 @@ window.renderWeekly = async function renderWeekly() {
 // Both exist because a message may not go through when there are many
 // entries ("၂ခုစလုံး မက်ဆေ့ လက်မခံမှာစိုးလို့ အကွက်များရင်").
 // The big-small ledger is computed from this session's records: rows are
-// per-number totals (00–99), sorted biggest first — the usual ကြီးငယ်
-// sheet. One sheet = one group of N rows; each row shows number + amount.
+// per-number totals (00–99) in NUMBER ORDER, ascending — v1.0.5 (Pho Dec 8
+// 12:26: "စာရင်းအစဥ်လိုက်အကုန်ပြမယ်။ ပုံမှနအတိုင်း ၀၀ကနေ ၉၉ အထိ
+// ငွေမရှိတဲ့အကွက်တွေမပါ" — show all records in order; cells with no money
+// are NOT shown). This ordered list is the main view, always shown.
+// One sheet = one group of N rows; each row shows number + amount.
 
 let bsSplit = 20;      // entries per sheet (10 / 15 / 20)
 let bsShareCount = 2;  // bookies to divide among (2 or 3)
@@ -2385,9 +2392,11 @@ window.renderBigSmall = async function renderBigSmall() {
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
     }
-    // Per-number totals, biggest first (the usual ကြီးငယ် sheet order).
-    const totals = groupByNumberKeepOrder(recs);
-    totals.sort((a, b) => (b.amount - a.amount) || a.number.localeCompare(b.number));
+    // Per-number totals in NUMBER ORDER, ascending 00→99 — v1.0.5 (Pho Dec 8
+    // 12:26). Cells with NO money (total 0) are excluded, not shown.
+    // Numeric sort (not string) so e.g. '5' still orders before '55'.
+    const totals = groupByNumberKeepOrder(recs).filter((t) => t.amount !== 0);
+    totals.sort((a, b) => Number(a.number) - Number(b.number));
     const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
     const dateLabel = formatDateStr(new Date());
     const grand = totals.reduce((s, t) => s + t.amount, 0);
@@ -2483,10 +2492,12 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
 // PIN field anywhere in Settings anymore. The code is entered in the
 // Settings ပေါက်သီး field (6 digits; see LEDGER_UNLOCK_CODE near
 // saveWinningNumber). A correct code unlocks PERMANENTLY (persisted flag
-// in app_settings): the ledgers stay visible across leave/restart and
-// NEVER re-hide. Only a user who needs the ledger asks Pho for it
+// in app_settings): the 2D ledger stays visible across leave/restart and
+// NEVER re-hides. Only a user who needs the ledger asks Pho for it
 // ("ဆရာရေ လည်ဂျာ ပါမှ ကျွန်တော် အဆင်ပြေတာ") — then Pho opens it
 // for good. No re-lock UI (Pho did not ask for one).
+// v1.0.5 (Pho Dec 8 12:23 split): the code unlocks ONLY the 2D ledger —
+// the big-small card is ALWAYS visible and needs no unlock at all.
 // Pho Dec 8 10:03: the unlocked 2D ledger is the MASTER-style big ledger
 // — 10×10 grid, vertically scrollable, Limite shown (see renderLedgerGrid).
 
@@ -2510,13 +2521,13 @@ async function persistLedgerUnlock() {
     updateLedgerCard();
 }
 
-/** Show/hide BOTH ledger home cards. Hidden by default — they only exist
- *  once the secret code has permanently unlocked them. */
+/** Show/hide the 2D-ledger home card ONLY (v1.0.5 split, Pho Dec 8 12:23:
+ *  the big-small card is ALWAYS visible — updateLedgerCard never touches
+ *  it. The 2D card is hidden by default and only exists once the secret
+ *  code has permanently unlocked it). */
 function updateLedgerCard() {
     const card2d = $('ledger2dCard');
     if (card2d) card2d.hidden = !ledgerUnlocked;
-    const cardBs = $('bsCard');
-    if (cardBs) cardBs.hidden = !ledgerUnlocked;
 }
 
 /** 2D ledger grid 00–99 — MASTER-style big ledger (Pho Dec 8 10:03):
