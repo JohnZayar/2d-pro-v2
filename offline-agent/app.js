@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.0
+ * app.js — 2D Agent Offline v1.0.1
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -24,9 +24,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=1';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=1';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=1';
+import * as db from './lib/db.js?v=2';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=2';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=2';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -38,7 +38,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -299,11 +299,22 @@ if (typeof document !== 'undefined') {
 
 async function init() {
     if (typeof window !== 'undefined') window.appReady = true;
+    // Service worker: cache the app shell on the web so repeat opens are
+    // instant even on a slow link (first load still downloads once).
+    // No-op in the APK WebView (file:// has no serviceWorker) and in jsdom.
+    try {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+        }
+    } catch (e) {}
     bindUI();
     try { await db.openDB(); } catch (e) { console.error('IDB open failed', e); }
     // Offline gate: device-bound license -> set PIN -> PIN entry -> agent name.
     showGateScreen();
     await offGateBoot();
+    // The splash covered the screen until now — hide it on every boot path
+    // (v1.0.0 never called hideSplash, so web + APK both sat on the splash forever).
+    hideSplash();
 }
 
 async function enterApp() {
