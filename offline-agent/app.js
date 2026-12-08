@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.6
+ * app.js — 2D Agent Offline v1.0.7
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -20,8 +20,9 @@
  *  - entry    : 📝 စာရင်းသွင်းရန် — v1 POS style (boxes + color keypad + numpad + ထည့်မည်)
  *  - records  : 📋 ဘောက်ချာ — per-person vouchers ONLY (All voucher behind a button)
  *  - players  : 👥 လူစာရင်း
- *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — number-order list (00→99, zero-money
- *               cells excluded), copy by sheets (10/15/20), မျှ equal split
+ *  - bigsmall : 🔢 ကြီးငယ်လည်ဂျာ — list (zero-money cells excluded),
+ *               copy by sheets (10/20/30) or whole sheet; sort toggle:
+ *               လည်ဂျာ 00→99 (default) / ကြီးငယ် amount-first
  *  - daily    : 📅 တနေ့စာ
  *  - weekly   : 📊 တပတ်စာ
  *  - ledger2d : 📊 2D လည်ဂျာ — HIDDEN until the permanent secret-code unlock;
@@ -32,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=7';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=7';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=7';
+import * as db from './lib/db.js?v=8';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=8';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=8';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -46,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.6';
+const APP_VERSION = '1.0.7';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -346,10 +347,13 @@ function sessionLabel(s) {
     return (s.date || '') + ' ' + (s.timeType || '');
 }
 /** Session Limite (Pho Dec 8 10:03: the 2D ledger shows Limite like the
- *  Master ledger). Same rule as the Master: the session's stored limit,
- *  default 50000 (legacy sessions without a limit field read 50000). */
+ *  Master ledger). v1.0.7 (Pho Dec 8 13:36): default 0 = NO limit
+ *  (unlimited — the seller keeps all bets, no hedge needed), DELIBERATELY
+ *  unlike Master (50000): the auto-50000 is removed; a Limite is entered
+ *  only when needed, per session/day. Legacy sessions without a limit
+ *  field read 0. Stored values (entered earlier) are kept as-is. */
 function sessionLimit(s) {
-    return Number(s && s.limit) || 50000;
+    return Number(s && s.limit) || 0;
 }
 /* Today's AM + PM sessions, created locally if missing. Never duplicated:
    one session per (date, timeType). */
@@ -361,7 +365,7 @@ async function ensureTodaySessions() {
     const mk = (timeType) => ({
         id: uid(), name: dateStr + ' ' + timeType, date: dateStr, timeType,
         is_open: true, closed: false, blocked_numbers: '[]', hot_open: true, blocked_limit: 0,
-        limit: 50000, created: Date.now()
+        limit: 0, created: Date.now()
     });
     for (const tt of ['မနက်ပိုင်း', 'ညနေပိုင်း']) {
         if (!have.has(dateStr + '|' + tt)) {
@@ -393,23 +397,37 @@ async function getAgentSessions() {
     return out.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
 }
 
-/** Pick the current session by DATE + TIME OF DAY (Pho Dec 8 09:17:
- *  "သူ့ဘာသာ Dateနဲ့ပွဲစဥ်ဖွင့်မယ်" — the session opens by itself.
- *  Morning (before 12:00) → မနက်ပိုင်း, afternoon (from 12:00) → ညနေပိုင်း.
- *  The manual Session dropdown stays for viewing other sessions.
+/** Pick the current session — NO automatic switching (Pho Dec 8 13:24:
+ *  "အော်တိုဖြုတ်"). The old rule (before 12:00 → မနက်ပိုင်း, from 12:00 →
+ *  ညနေပိုင်း) is DELETED: at noon it force-switched to PM before the AM
+ *  winning number (အပေါက်) was entered, and everything went wrong.
+ *  New rule:
+ *    • The session stays exactly where it is until the USER changes it
+ *      manually via the session picker (Date / entry session select).
+ *    • On a new day the app opens today's AM session by default (the day
+ *      starts with AM): if the stored session is not from today, pick
+ *      today's မနက်ပိုင်း. Within the same day, reopening keeps the
+ *      manually-selected session (even PM before noon, even AM after noon).
+ *    • After that, no automatic switching ever, at any hour.
+ *  The winning number (ပေါက်သီး) is recorded against the currently-
+ *  selected session (saveWinningNumber), never a time-derived one.
  *  `now` is injectable for tests; callers pass nothing. */
 async function refreshSession(now) {
     now = now || new Date();
     try {
         const sessions = await getAgentSessions();
-        const open = sessions.filter((s) => s.is_open !== false && !s.closed);
         const todayStr = formatDateStr(now);
-        const isAMNow = now.getHours() < 12;
-        const todays = open.filter((s) => (s.date || '') === todayStr);
-        const timePick = todays.find((s) => ((s.timeType || '') === 'မနက်ပိုင်း') === isAMNow) || null;
-        const pick = timePick || open[0] || sessions[0] || null;
-        // Never move the working session while unsaved pending entries exist.
-        if (pick && pick.id !== currentSessionId && !pendingEntries.length) {
+        const todaysAM = sessions.find((s) => (s.date || '') === todayStr && (s.timeType || '') === 'မနက်ပိုင်း') || null;
+        const stored = currentSessionId ? sessions.find((s) => s.id === currentSessionId) : null;
+        let pick = null;
+        if (stored && (stored.date || '') === todayStr) {
+            // Today's session — keep it exactly, whatever the hour.
+            pick = stored;
+        } else {
+            // New day (or no stored session): the day starts with AM.
+            pick = todaysAM || sessions[0] || null;
+        }
+        if (pick && pick.id !== currentSessionId) {
             currentSessionId = pick.id;
             try { localStorage.setItem(LS_SESSION, pick.id); } catch (e) {}
         }
@@ -683,7 +701,14 @@ let editingPlayerId = null;
 async function getPlayers() {
     try {
         const all = await db.getAll('players');
-        return all.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        // v1.0.7 (Pho Dec 8 13:17): hedge bookies (အကန်) ALWAYS at the
+        // bottom of EVERY people list — bettors first (name order), akan
+        // last (their relative order kept). Same rule as the Football
+        // Ledger people list. Every listing flows through here.
+        return all.sort((a, b) => {
+            const ak = (isAkanPerson(a) ? 1 : 0) - (isAkanPerson(b) ? 1 : 0);
+            return ak || String(a.name || '').localeCompare(String(b.name || ''));
+        });
     } catch (e) {
         console.warn('[agent-offline] getPlayers failed', e);
         return [];
@@ -696,7 +721,8 @@ async function getPlayers() {
  *  agent/player/akan). An akan person stages OUTGOING rows: entries under
  *  them save with record_type 'akan', the ledger nets them out (pos − akan),
  *  and vouchers exclude them (a hedge is money sent OUT, not a sale).
- *  Akan names show RED with an (အကန်) suffix, same as the Master board. */
+ *  Akan names show PURPLE (v1.0.7, Pho Dec 8 13:46 — distinct from gold /
+ *  red / green / blue) with an (အကန်) suffix. */
 function isAkanPerson(p) {
     return !!p && (p.person_type || 'player') === 'akan';
 }
@@ -712,6 +738,16 @@ async function personRecordType(name) {
 /** Option label for a person (Master style): akan names carry the suffix. */
 function personOptionLabel(p) {
     return (p.name || '') + (isAkanPerson(p) ? ' (အကန်)' : '');
+}
+
+/** Paint a person <select> purple when an akan (hedge) person is selected
+ *  (v1.0.7, Pho Dec 8 13:46). Native mobile pickers ignore <option>
+ *  colors, so the select element itself carries the color — the closed
+ *  select shows the picked name in purple on the phone. */
+function paintPersonSelect(sel) {
+    if (!sel) return;
+    const opt = sel.options ? sel.options[sel.selectedIndex] : null;
+    sel.style.color = (opt && opt.dataset && opt.dataset.akan === '1') ? '#a78bfa' : '';
 }
 
 /* ================= Person 4-digit codes (Pho Dec 8 09:18/09:22) ============
@@ -857,7 +893,7 @@ async function renderPlayers() {
     // here (still editable in the person modal).
     listEl.innerHTML = players.map((p) => {
         const t = totals[p.name] || { amount: 0, count: 0 };
-        return '<div class="player-row">' +
+        return '<div class="player-row' + (isAkanPerson(p) ? ' akan-row' : '') + '">' +
             '<div class="player-info" onclick="openPlayerModal(\'' + p.id + '\')">' +
                 '<span class="player-name">👤 ' + escHtml(p.name) + (isAkanPerson(p) ? ' <span class="akan-tag">🔄 အကန်ဒိုင်</span>' : '') + '</span>' +
                 (p.code ? '<span class="player-code">ကုတ်: ' + escHtml(p.code) + '</span>' : '') +
@@ -944,11 +980,12 @@ async function refreshEntryScreen() {
     const prevPlayer = pSel.value;
     const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
     pSel.innerHTML = '<option value="">-- ထိုးသား ရွေးပါ --</option>' +
-        players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
+        players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
         pSel.value = prevPlayer;
     }
+    paintPersonSelect(pSel);
 
     // Session select — the dropdown must always show the session saves go
     // to (currentSessionId).
@@ -1000,7 +1037,7 @@ async function renderEntryTable() {
             const gTotal = g.entries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const idxList = g.indices.join(',');
             return '<tr>' +
-                '<td>' + ((e0.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e0.player_name || 'ကိုယ်တိုင်') + '</td>' +
+                '<td' + (((e0.record_type || 'pos') === 'akan') ? ' class="akan-name"' : '') + '>' + ((e0.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e0.player_name || 'ကိုယ်တိုင်') + '</td>' +
                 '<td class="cell-no">' + escHtml(ft) + ' (' + g.entries.length + ')</td>' +
                 '<td class="cell-amt">' + formatMoney(gTotal) + '</td>' +
                 '<td class="cell-del"><button class="rec-del" onclick="deletePendingGroup(\'' + idxList + '\')" title="ဖျက်မည်">×</button></td>' +
@@ -1008,7 +1045,7 @@ async function renderEntryTable() {
         }
         const e = g.entries[0]; const i = g.indices[0];
         return '<tr>' +
-            '<td>' + ((e.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e.player_name || 'ကိုယ်တိုင်') + '</td>' +
+            '<td' + (((e.record_type || 'pos') === 'akan') ? ' class="akan-name"' : '') + '>' + ((e.record_type || 'pos') === 'akan' ? '⬆️ ' : '') + escHtml(e.player_name || 'ကိုယ်တိုင်') + '</td>' +
             '<td class="cell-no">' + escHtml(e.number) + '</td>' +
             '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
             '<td class="cell-del"><button class="rec-del" onclick="deletePendingEntry(' + i + ')" title="ဖျက်မည်">×</button></td>' +
@@ -1750,9 +1787,10 @@ window.openBoard = function openBoard() {
 async function populateBoardPlayer() {
     const sel = $('boardPlayer');
     const players = await getPlayers();
-    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
+    sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
     sel.value = players.length ? players[0].name : '';
+    paintPersonSelect(sel);
     renderPlayerPanel('board');
 }
 
@@ -1773,6 +1811,7 @@ function _inlineShow(which, show) {
 }
 
 window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
+    paintPersonSelect(sel);
     if (sel.value === '__new__') {
         _inlineShow('entry', true);
         const inp = $('newPlayerNameInput');
@@ -1784,6 +1823,7 @@ window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
 };
 
 window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
+    paintPersonSelect(sel);
     if (sel.value === '__new__') {
         _inlineShow('board', true);
         const inp = $('boardNewNameInput');
@@ -1792,6 +1832,9 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
     }
     _inlinePrev.board = sel.value || '';
     _inlineShow('board', false);
+    // v1.0.7 (Pho Dec 8 13:55): switching the person re-marks the preview
+    // (hedge ⬆️ vs normal) without waiting for the next keystroke.
+    updateBoardPreview();
 };
 
 window.cancelInlinePlayer = function cancelInlinePlayer(which) {
@@ -1837,7 +1880,10 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
             const opt = document.createElement('option');
             opt.value = name; opt.textContent = name;
             const opts = Array.from(s.options);
-            const before = opts.find((o) => o.value && o.value !== '__new__' && name.localeCompare(o.value) < 0)
+            // v1.0.7: a new person is always a regular bettor — insert
+            // among the bettors (name order), before any akan option.
+            const before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
+                || opts.find((o) => o.dataset && o.dataset.akan)
                 || opts.find((o) => o.value === '__new__');
             if (before) s.insertBefore(opt, before); else s.appendChild(opt);
         });
@@ -1872,12 +1918,17 @@ function renderPlayerPanel(which) {
     const cur = sel.value || '';
     const curOpt = Array.from(sel.options).find((o) => o.value === cur);
     field.textContent = ((curOpt && curOpt.value !== '__new__' ? curOpt.textContent : '') || '-- ထိုးသား ရွေးပါ --') + ' \u25be';
+    // v1.0.7 (Pho Dec 8 13:46): the picked name shows PURPLE when it is a
+    // hedge bookie — the panel field is what the phone actually shows.
+    field.style.color = (curOpt && curOpt.dataset && curOpt.dataset.akan) ? '#a78bfa' : '';
     let html = '<div onclick="pickPanelNew(\'' + which + '\')" style="padding:10px 12px;border-bottom:1px solid #334155;cursor:pointer;font-weight:bold;color:#7dd3fc;">+ \u101c\u1030\u101e\u1005\u103a\u2026</div>';
     Array.from(sel.options).forEach((o, idx) => {
         if (!o.value || o.value === '__new__') return;
         const hl = o.value === cur ? 'background:#1e3a5f;font-weight:bold;' : '';
-        // Akan (hedge) names show RED, Master style — they can't be mistaken.
-        const akan = o.dataset && o.dataset.akan ? 'color:#f87171;' : '';
+        // Akan (hedge) names show PURPLE (v1.0.7, Pho Dec 8 13:46) — they
+        // can't be mistaken. Purple is distinct from gold (win), red
+        // (over-limit), green (win/check) and blue (primary).
+        const akan = o.dataset && o.dataset.akan ? 'color:#a78bfa;' : '';
         html += '<div onclick="pickPanelPlayer(\'' + which + '\',' + idx + ')" style="padding:10px 12px;border-bottom:1px solid #1e293b;cursor:pointer;' + hl + akan + '">' + escHtml(o.textContent) + '</div>';
     });
     panel.innerHTML = html;
@@ -1956,6 +2007,12 @@ const updateBoardPreview = debounce(() => {
     const text = $('boardTextarea').value;
     const box = $('boardPreview');
     if (!text.trim()) { box.hidden = true; return; }
+    // v1.0.7 (Pho Dec 8 13:55–13:56): HEDGE IS REVERSED OUTPUT — when an
+    // akan person is picked, every preview line + the total are marked
+    // outgoing (⬆️) so hedge amounts never read like normal bets.
+    const bSel = $('boardPlayer');
+    const bOpt = bSel && bSel.options ? bSel.options[bSel.selectedIndex] : null;
+    const isHedge = !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
     let html = '';
     let totCount = 0, totMoney = 0;
     for (const line of text.split('\n')) {
@@ -1967,12 +2024,12 @@ const updateBoardPreview = debounce(() => {
                 const parsed = parseLine(line);
                 const total = parsed.reduce((s, p) => s + (Number(p.amount) || 0), 0);
                 totCount += parsed.length; totMoney += total;
-                extra = ` <span class="muted">(${parsed.length}) ${formatMoney(total)}</span>`;
+                extra = ` <span class="muted">(${parsed.length}) ${isHedge ? '⬆️ ' : ''}${formatMoney(total)}</span>`;
             } catch (e) {}
         }
         html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line)}${extra}</span></div>`;
     }
-    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
+    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${isHedge ? '⬆️ ' : ''}${formatMoney(totMoney)}</span></div>`;
     box.hidden = false;
     box.innerHTML = html;
 }, 400);
@@ -2048,11 +2105,11 @@ window.saveBoard = async function saveBoard() {
             // Keep bad lines on the board for fixing; keep modal open.
             ta.value = badLines.join('\n');
             updateBoardPreview();
-            showToast('✅ ထည့်ပြီးပြီ · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsgB);
+            showToast('✅ ထည့်ပြီးပြီ' + (rTypeB === 'akan' ? ' (⬆️ အထွက်)' : '') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsgB);
         } else {
             ta.value = '';
             closeBoard();
-            showToast('✅ ထည့်ပြီးပြီ' + blkMsgB);
+            showToast('✅ ထည့်ပြီးပြီ' + (rTypeB === 'akan' ? ' (⬆️ အထွက်)' : '') + blkMsgB);
         }
     } catch (e) {
         console.error('[agent-offline] saveBoard failed', e);
@@ -2126,11 +2183,12 @@ window.renderDaily = async function renderDaily() {
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
     const prevVal = playerSel.value;
     let pHtml = '<option value="__all">-- အားလုံး --</option>';
-    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('');
+    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#a78bfa"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('');
     playerSel.innerHTML = pHtml;
     if (prevVal && Array.from(playerSel.options).some((o) => o.value === prevVal)) {
         playerSel.value = prevVal;
     }
+    paintPersonSelect(playerSel);
 
     let recs = allRecs.filter((r) => { const k = recordDateKey(r, sessById); return k !== null && k === key; });
     // Daily is the bettor settlement sheet — hedge (akan) records are money
@@ -2322,69 +2380,122 @@ window.renderWeekly = async function renderWeekly() {
 
 /* ================= BIG-SMALL LEDGER (ကြီးငယ် လည်ဂျာ) ================= */
 // Pho Dec 8: ကြီးငယ် = the big-small ledger. Copy/share exactly like the
-// paper sheet to send to the bookie (ဒိုင်) via message.
-//   • အစောင်ရေခွဲ (sheet split): choose entries-per-sheet 10 / 15 / 20
-//     ကွက်စီ — ROW-count chunking; each sheet copied/sent separately so
-//     messages stay short.
-//   • မျှ (divide): divide amounts EQUALLY among bookies (2 or 3);
-//     55 @ 6,000 → 55 @ 3,000 each for 2 bookies; 3 bookies → 2,000 each.
-// Both exist because a message may not go through when there are many
-// entries ("၂ခုစလုံး မက်ဆေ့ လက်မခံမှာစိုးလို့ အကွက်များရင်").
+// paper sheet to send to the bookie (ဒိုင်) via message — the whole sheet
+// lists EVERYTHING in the app for the selected session (all numbers with
+// money; no-money cells excluded), "App ရှိသမျှ ဟာတွေ ချရေးထားတာ
+// ဒိုင်ပြန်တင်ဖို့".
+// Top row (v1.0.7, Pho Dec 8 13:11 annotated screenshot): [‹ ပင်မ | Date |
+// အစောင်ခွဲ | ကြီးငယ်/လည်ဂျာ] — the h2 title is gone; NO Session dropdown
+// and NO split/divide rows in the body anymore.
+//   • Date: tap → session picker panel (same sessions as the old dropdown).
+//   • အစောင်ခွဲ: tap → choose entries-per-sheet 10 / 20 / 30 (15 is gone,
+//     30 is new — Pho Dec 8 13:14); choosing N chunks the DISPLAYED list
+//     into sheets of N entries, with the sheet nav + per-sheet copy/share.
+//   • ကြီးငယ်/လည်ဂျာ: tap-to-select SORT (Pho Dec 8 13:15–13:16). The
+//     button shows the CURRENT order name; tapping switches to the other
+//     order AND returns to the whole sheet (Pho Dec 8 13:14 "tapping
+//     ကြီးငယ် any time returns to it"). Default = လည်ဂျာ.
+//       – လည်ဂျာ order: numbers ascending 00→99 (v1.0.5 အစဥ်လိုက်).
+//       – ကြီးငယ် order: biggest amount first ("ငွေအများဆုံး အရင်"),
+//         ties broken by number ascending 00→99.
+//   • Divide REMOVED ENTIRELY in v1.0.7 (Pho Dec 8 13:14: the divide
+//     implementation was wrong, don't include it). No divide state,
+//     toggle, pills, or column.
 // The big-small ledger is computed from this session's records: rows are
-// per-number totals (00–99) in NUMBER ORDER, ascending — v1.0.5 (Pho Dec 8
-// 12:26: "စာရင်းအစဥ်လိုက်အကုန်ပြမယ်။ ပုံမှနအတိုင်း ၀၀ကနေ ၉၉ အထိ
-// ငွေမရှိတဲ့အကွက်တွေမပါ" — show all records in order; cells with no money
-// are NOT shown). This ordered list is the main view, always shown.
-// One sheet = one group of N rows; each row shows number + amount.
+// per-number totals (00–99); cells with NO money (total 0) are excluded,
+// not shown (v1.0.5, Pho Dec 8 12:26). This list is the main view, always
+// shown. One sheet = one group of N rows; each row shows number + amount.
 
-let bsSplit = 20;      // entries per sheet (10 / 15 / 20)
-let bsShareCount = 2;  // bookies to divide among (2 or 3)
-let bsDivide = false;  // မျှ mode on/off
+let bsSplit = 20;          // entries per sheet in split view (10 / 20 / 30)
+let bsWhole = true;        // whole-sheet view (default) — one sheet, no chunking
+let bsOrder = 'ledger';    // 'ledger' = number asc 00→99 (default);
+                           // 'bigsmall' = amount desc, ties number asc
+let bsSessionId = null;    // session shown on the big-small screen
 
-window.setBsSplit = function setBsSplit(n) {
-    bsSplit = Number(n) || 20;
-    renderBigSmall();
-};
-window.setBsShareCount = function setBsShareCount(n) {
-    bsShareCount = Number(n) === 3 ? 3 : 2;
-    renderBigSmall();
-};
-window.toggleBsDivide = function toggleBsDivide() {
-    bsDivide = !bsDivide;
-    renderBigSmall();
-};
-
-/** Equal-split an amount among `n` bookies, whole kyat, exact remainder:
- *  the first `rem` bookies get 1 extra kyat so the sum stays exact.
- *  E.g. 6000 / 2 = [3000, 3000]; 6000 / 3 = [2000, 2000, 2000];
- *  10001 / 3 = [3334, 3334, 3333]. */
-function splitAmountExact(total, n) {
-    const t = Math.floor(Number(total) || 0);
-    const cnt = Math.max(1, Number(n) || 1);
-    const base = Math.floor(t / cnt);
-    const rem = t - base * cnt;
-    const out = [];
-    for (let i = 0; i < cnt; i++) out.push(base + (i < rem ? 1 : 0));
-    return out;
+/** Hide the Date / split picker panels (called on any big-small action). */
+function hideBsPanels() {
+    const d = $('bsDatePanel'), s = $('bsSplitPanel');
+    if (d) d.hidden = true;
+    if (s) s.hidden = true;
 }
 
+window.setBsSplit = function setBsSplit(n) {
+    const v = [10, 20, 30].includes(Number(n)) ? Number(n) : 20;
+    bsSplit = v;
+    bsWhole = false;   // choosing a size switches to the split view
+    hideBsPanels();
+    renderBigSmall();
+};
+
+/** Tap the ကြီးငယ်/လည်ဂျာ button: switch sort order AND return to the
+ *  whole sheet. The button label shows the CURRENT order name. */
+window.toggleBsSort = function toggleBsSort() {
+    bsOrder = (bsOrder === 'ledger') ? 'bigsmall' : 'ledger';
+    bsWhole = true;
+    hideBsPanels();
+    renderBigSmall();
+};
+
+window.toggleBsDatePanel = function toggleBsDatePanel() {
+    const d = $('bsDatePanel'), s = $('bsSplitPanel');
+    if (!d) return;
+    const show = d.hidden;
+    if (s) s.hidden = true;
+    d.hidden = !show;
+};
+
+window.toggleBsSplitPanel = function toggleBsSplitPanel() {
+    const d = $('bsDatePanel'), s = $('bsSplitPanel');
+    if (!s) return;
+    const show = s.hidden;
+    if (d) d.hidden = true;
+    s.hidden = !show;
+};
+
+window.pickBsSession = function pickBsSession(id) {
+    bsSessionId = id;
+    hideBsPanels();
+    renderBigSmall();
+};
+
+/** Current big-small session (harness/debug helper). */
+window.getBsSessionId = function getBsSessionId() { return bsSessionId; };
+
 window.renderBigSmall = async function renderBigSmall() {
-    const sessSel = $('bsSession');
     const content = $('bsContent');
     const sessions = await getAgentSessions();
-    const prevSess = sessSel.value;
-    sessSel.innerHTML = sessions.map((s) =>
-        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
-        sessSel.value = prevSess;
-    } else if (currentSessionId) {
-        sessSel.value = currentSessionId;
+    // Session: keep the picked one; fall back to the current session,
+    // else the first session (same choice as the old dropdown).
+    if (!bsSessionId || !sessions.some((s) => s.id === bsSessionId)) {
+        bsSessionId = (currentSessionId && sessions.some((s) => s.id === currentSessionId))
+            ? currentSessionId : (sessions[0] ? sessions[0].id : null);
     }
-    const sessId = sessSel.value;
-    if (!sessId) {
+    // Top-row buttons: the sort button shows the CURRENT order name;
+    // the split button is highlighted while the split view is on.
+    const sortBtn = $('bsSortBtn');
+    if (sortBtn) sortBtn.textContent = bsOrder === 'ledger' ? 'လည်ဂျာ' : 'ကြီးငယ်';
+    const splitBtn = $('bsSplitBtn');
+    if (splitBtn) splitBtn.classList.toggle('active', !bsWhole);
+    // Date panel: the session picker (same options as the old dropdown).
+    const datePanel = $('bsDatePanel');
+    if (datePanel) {
+        datePanel.innerHTML = sessions.length
+            ? sessions.map((s) => '<button class="btn-chip' + (s.id === bsSessionId ? ' active' : '') + '" onclick="pickBsSession(\'' + s.id + '\')">' + escHtml(s.name || 'Session') + '</button>').join('')
+            : '<div class="empty-state">Session မရှိသေးပါ</div>';
+    }
+    // Split panel: choose 10 / 20 / 30 entries per sheet.
+    const splitPanel = $('bsSplitPanel');
+    if (splitPanel) {
+        splitPanel.innerHTML = [10, 20, 30].map((n) =>
+            '<button class="btn-chip' + (!bsWhole && bsSplit === n ? ' active' : '') + '" onclick="setBsSplit(' + n + ')">' + n + ' ကွက်</button>'
+        ).join('');
+    }
+    hideBsPanels();
+    if (!bsSessionId) {
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
     }
+    const sessId = bsSessionId;
     // ကြီးငယ် is the INCOMING sheet (what to send to the bookie) — hedge
     // (akan) records are money OUT and never belong on it.
     const recs = (await getSessionRecords(sessId)).filter((r) => (r.record_type || 'pos') !== 'akan');
@@ -2392,50 +2503,51 @@ window.renderBigSmall = async function renderBigSmall() {
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
     }
-    // Per-number totals in NUMBER ORDER, ascending 00→99 — v1.0.5 (Pho Dec 8
-    // 12:26). Cells with NO money (total 0) are excluded, not shown.
-    // Numeric sort (not string) so e.g. '5' still orders before '55'.
-    const totals = groupByNumberKeepOrder(recs).filter((t) => t.amount !== 0);
-    totals.sort((a, b) => Number(a.number) - Number(b.number));
+    // Per-number totals (v1.0.5, Pho Dec 8 12:26): cells with NO money
+    // are excluded, not shown. v1.0.7 (Pho Dec 8 13:38): Limite DEDUCTION
+    // — each number's SHOWN amount is total − Limite (floor 0); the sheet
+    // is copied to the bookie, so it shows post-Limite amounts. Limite 0
+    // (default) → full amounts. Cells that deduct to 0 are excluded, like
+    // any other no-money cell. Sort (v1.0.7, Pho Dec 8 13:15–13:16):
+    // လည်ဂျာ = number ascending 00→99 (default); ကြီးငယ် = biggest
+    // DISPLAYED amount first, ties by number ascending. Numeric sort (not
+    // string) so e.g. '5' still orders before '55'. The chunking below
+    // follows the DISPLAYED order.
+    const bsLimit = sessionLimit(sessions.find((s) => s.id === sessId) || null);
+    const totals = groupByNumberKeepOrder(recs)
+        .map((t) => ({ number: t.number, amount: Math.max(0, (Number(t.amount) || 0) - bsLimit) }))
+        .filter((t) => t.amount !== 0);
+    if (bsOrder === 'bigsmall') {
+        totals.sort((a, b) => (b.amount - a.amount) || (Number(a.number) - Number(b.number)));
+    } else {
+        totals.sort((a, b) => Number(a.number) - Number(b.number));
+    }
     const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
     const dateLabel = formatDateStr(new Date());
     const grand = totals.reduce((s, t) => s + t.amount, 0);
 
-    // Controls: split 10/15/20 + မျှ (2/3) — shown above the sheets.
-    let html = '<div class="bs-controls">' +
-        '<div class="bs-row"><span class="bs-label">အစောင်ရေခွဲ</span>' +
-        [10, 15, 20].map((n) =>
-            '<button class="btn-chip' + (bsSplit === n ? ' active' : '') + '" onclick="setBsSplit(' + n + ')">' + n + ' ကွက်</button>'
-        ).join('') + '</div>' +
-        '<div class="bs-row"><span class="bs-label">မျှ</span>' +
-        '<button class="btn-chip' + (bsDivide ? ' active' : '') + '" onclick="toggleBsDivide()">မျှ</button>' +
-        [2, 3].map((n) =>
-            '<button class="btn-chip' + (bsShareCount === n ? ' active' : '') + '" onclick="setBsShareCount(' + n + ')">' + n + ' ဒိုင်</button>'
-        ).join('') + '</div>' +
-        '</div>';
+    // No control rows in the body anymore (v1.0.7): the top-row buttons
+    // hold Date / အစောင်ခွဲ / ကြီးငယ်·လည်ဂျာ; divide is removed entirely.
+    let html = '';
 
-    // Sheets: row-count chunking of bsSplit rows each.
-    const sheets = [];
-    for (let i = 0; i < totals.length; i += bsSplit) {
-        sheets.push(totals.slice(i, i + bsSplit));
+    // Sheets: whole view = ONE sheet with everything; split view chunks
+    // the displayed list by bsSplit rows each.
+    const sheets = bsWhole ? [totals] : [];
+    if (!bsWhole) {
+        for (let i = 0; i < totals.length; i += bsSplit) {
+            sheets.push(totals.slice(i, i + bsSplit));
+        }
     }
     sheets.forEach((rows, idx) => {
         const sheetTotal = rows.reduce((s, t) => s + t.amount, 0);
         html += '<div class="bs-sheet" data-sheet="' + (idx + 1) + '">' +
             '<div class="bs-sheet-head">📄 အစောင် ' + (idx + 1) + ' / ' + sheets.length +
             ' · ' + escHtml(sessName) + ' · ' + escHtml(dateLabel) + '</div>' +
-            '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th>' +
-            (bsDivide ? '<th>' + bsShareCount + ' ဒိုင် မျှ</th>' : '') +
-            '</tr></thead><tbody>' +
-            rows.map((t) => {
-                const share = bsDivide ? splitAmountExact(t.amount, bsShareCount) : null;
-                return '<tr><td>' + escHtml(t.number) + '</td><td>' + formatMoney(t.amount) + '</td>' +
-                    (bsDivide ? '<td>' + share.map((v) => formatMoney(v)).join(' / ') + '</td>' : '') +
-                    '</tr>';
-            }).join('') +
-            '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sheetTotal) + '</td>' +
-            (bsDivide ? '<td>' + splitAmountExact(sheetTotal, bsShareCount).map((v) => formatMoney(v)).join(' / ') + '</td>' : '') +
-            '</tr></tfoot></table>' +
+            '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+            rows.map((t) =>
+                '<tr><td>' + escHtml(t.number) + '</td><td>' + formatMoney(t.amount) + '</td></tr>'
+            ).join('') +
+            '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sheetTotal) + '</td></tr></tfoot></table>' +
             '<div class="bs-sheet-actions">' +
             '<button class="btn-action" onclick="copyBsSheet(' + (idx + 1) + ')">📋 ကူးမယ်</button>' +
             '<button class="btn-action" onclick="shareBsSheet(' + (idx + 1) + ')">↗️ မျှဝေမယ်</button>' +
@@ -2452,13 +2564,17 @@ function buildBsSheetText(sheetIdx) {
     if (!sheet) return '';
     const rows = Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
         const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
-        return cells.join(' ');
+        // v1.0.7 (Pho Dec 8 13:45): copy format is "NN = AMOUNT" — no
+        // commas, '=' is the amount marker, one entry per line, so pasting
+        // the copy back parses cleanly. Amounts are the post-Limite
+        // displayed amounts (the table cells already hold them).
+        return cells[0] + ' = ' + (cells[1] || '').replace(/,/g, '');
     });
     const head = sheet.querySelector('.bs-sheet-head');
     const foot = sheet.querySelector('tfoot td:last-child');
     const lines = [head ? head.textContent.trim() : 'အစောင် ' + sheetIdx];
     lines.push(...rows);
-    if (foot) lines.push('Total ' + foot.textContent.trim());
+    if (foot) lines.push('Total = ' + foot.textContent.trim().replace(/,/g, ''));
     return lines.join('\n');
 }
 
@@ -2534,7 +2650,7 @@ function updateLedgerCard() {
  *  "မာစတာလိုလည်ဂျာ အကြီးအပေါ်အောက်ရွေ့ကြည့်ရတဲ့လည်ဂျာ Limiteပါတဲ့ဟာ".
  *  Per-number totals for the selected session in a 10×10 grid inside a
  *  vertically scrollable container, with the session Limite shown above
- *  the grid (like the Master: limit 50000 by default), over-limit cells
+ *  the grid (v1.0.7: limit 0 = unlimited by default, NOT Master's 50000), over-limit cells
  *  marked, the winning number marked, and Total + boxes (total ÷ Limite)
  *  below. Uses this app's own local session data. */
 window.renderLedgerGrid = async function renderLedgerGrid() {
@@ -2565,8 +2681,16 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
         // Master ledger nets OUTGOING hedge records: pos − akan.
         totals[n] = (totals[n] || 0) + (Number(r.amount) || 0) * (((r.record_type || 'pos') === 'akan') ? -1 : 1);
     });
-    const grand = Object.values(totals).reduce((s, v) => s + v, 0);
-    const max = Math.max(0, ...Object.values(totals));
+    // v1.0.7 (Pho Dec 8 13:38): Limite DEDUCTION — each cell shows the
+    // NET total minus Limite (floor 0), same rule as the big-small sheet.
+    // The ledger Total below is the sum of SHOWN amounts. 'has'/'hot'
+    // follow the shown amounts; over-limit still tests the NET total.
+    const shown = {};
+    for (const n of Object.keys(totals)) {
+        shown[n] = Math.max(0, (totals[n] || 0) - limit);
+    }
+    const grand = Object.values(shown).reduce((s, v) => s + v, 0);
+    const max = Math.max(0, ...Object.values(shown));
     let winNum = '';
     try { winNum = newestWinNum(await _getWins(sessId)) || ''; } catch (e) {}
     let html = '<div class="ledger-meta"><span>' + escHtml(sess ? (sess.name || 'Session') : 'Session') +
@@ -2576,10 +2700,12 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
         html += '<tr>';
         for (let col = 0; col < 10; col++) {
             const n = String(row * 10 + col).padStart(2, '0');
-            const amt = totals[n] || 0;
+            const net = totals[n] || 0;
+            const amt = shown[n] || 0;
             const cls = [];
             if (amt) cls.push(amt === max ? 'hot' : 'has');
-            if (amt > limit) cls.push('over');
+            // v1.0.7: over = NET total > Limite (kept); limit 0 = UNLIMITED.
+            if (limit > 0 && net > limit) cls.push('over');
             if (winNum && n === winNum) cls.push('win');
             html += '<td class="' + cls.join(' ') + '"><div class="lg-num">' + n + '</div>' +
                 '<div class="lg-amt">' + (amt ? formatMoney(amt) : '') + '</div></td>';
@@ -2609,7 +2735,8 @@ async function calcOverlimit(sessId) {
     for (let i = 0; i < 100; i++) {
         const n = String(i).padStart(2, '0');
         const total = agg[n] || 0;
-        if (total > limit) over.push({ number: n, total, excess: total - limit });
+        // v1.0.7: limit 0 = UNLIMITED — nothing is over-limit.
+        if (limit > 0 && total > limit) over.push({ number: n, total, excess: total - limit });
     }
     return { limit, over };
 }
@@ -2657,18 +2784,22 @@ window.copyOverlimit = async function copyOverlimit() {
 };
 
 /** Save the session Limite from the ledger screen (Master-style limit
- *  edit, stored on the session row). The grid + အကျွံ section re-render. */
+ *  edit, stored on the session row). The grid + အကျွံ section re-render.
+ *  v1.0.7 (Pho Dec 8 13:36): 0 is a REAL value = unlimited (no limit);
+ *  a BLANK input saves nothing (never clobbers the saved Limite). */
 window.saveLedgerLimit = async function saveLedgerLimit() {
     const sessId = ($('ledgerSession') || {}).value || currentSessionId;
     if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
-    const v = Number(($('ledgerLimitInput') || {}).value) || 0;
-    if (v <= 0) { showToast('Limite ပမာဏ ထည့်ပါ'); return; }
+    const raw = (($('ledgerLimitInput') || {}).value || '').trim();
+    if (raw === '') { showToast('Limite ပမာဏ ထည့်ပါ'); return; }
+    const v = Number(raw);
+    if (!isFinite(v) || v < 0) { showToast('Limite ပမာဏ ထည့်ပါ'); return; }
     try {
         const s = await db.get('sessions', sessId);
         if (!s) { showToast('⚠️ Session မတွေ့ပါ'); return; }
         await db.put('sessions', Object.assign({}, s, { limit: v }));
         await window.renderLedger2d();
-        showToast('✅ Limite ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
+        showToast(v === 0 ? '✅ Limite ဖြုတ်ပြီးပြီ (အကန့်အသတ်မရှိ)' : '✅ Limite ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
     } catch (e) {
         showToast('❌ သိမ်းမရပါ: ' + e.message);
     }
@@ -2746,8 +2877,10 @@ function bindUI() {
     // Daily / Weekly
     on('dailyDate', 'change', () => window.renderDaily());
     on('dailyPlayer', 'change', () => window.renderDaily());
-    // Big-small ledger
-    on('bsSession', 'change', () => window.renderBigSmall());
+    // Big-small ledger (v1.0.7 top row: Date / အစောင်ခွဲ / ကြီးငယ်·လည်ဂျာ)
+    on('bsDateBtn', 'click', () => window.toggleBsDatePanel());
+    on('bsSplitBtn', 'click', () => window.toggleBsSplitPanel());
+    on('bsSortBtn', 'click', () => window.toggleBsSort());
     // Hidden 2D ledger (tab appears only after the secret-code unlock)
     on('ledgerSession', 'change', () => window.renderLedger2d());
     on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
@@ -2810,8 +2943,6 @@ const onBoardPlayerChange = window.onBoardPlayerChange;
 const copyBsSheet = window.copyBsSheet;
 const shareBsSheet = window.shareBsSheet;
 const setBsSplit = window.setBsSplit;
-const setBsShareCount = window.setBsShareCount;
-const toggleBsDivide = window.toggleBsDivide;
 const deletePendingEntry = window.deletePendingEntry;
 const deletePendingGroup = window.deletePendingGroup;
 const deletePlayer = window.deletePlayer;

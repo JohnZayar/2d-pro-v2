@@ -10,6 +10,7 @@
     --accent2: #0284c7;
     --text: #f1f5f9;
     --muted: #93a4bd;
+    --akan-purple: #a78bfa;
     --green: #34d399;
     --red: #f43f5e;
     --yellow: #fbbf24;
@@ -930,9 +931,23 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .v-table-edit td { vertical-align: middle; }
 
 /* ---------- Big-small ledger (ကြီးငယ်) sheets ---------- */
-.bs-controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-.bs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.bs-label { font-size: 13px; font-weight: 700; color: #cbd5e1; min-width: 74px; }
+/* v1.0.7 (Pho Dec 8 13:11–13:16): top row is 4 buttons — back + Date +
+   အစောင်ခွဲ + ကြီးငယ်/လည်ဂျာ (sort) — no title, no Session dropdown,
+   no split/divide rows in the body. Panels drop down under the top row. */
+.bs-head .bs-top-btn {
+    flex: 1; padding: 10px 8px; border-radius: 12px;
+    border: 1px solid var(--border);
+    background: linear-gradient(160deg, #1a2436 0%, #141d31 100%);
+    color: var(--text); font-size: 14px; font-weight: 800; cursor: pointer;
+    white-space: nowrap; box-shadow: var(--shadow);
+}
+.bs-head .bs-top-btn:active { transform: scale(.95); border-color: var(--accent); }
+.bs-head .bs-top-btn.active { background: #1e3a5f; border-color: #3b82f6; color: #fff; }
+.bs-panel {
+    display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0;
+    padding: 8px; border: 1px solid #334155; border-radius: 10px; background: #0f172a;
+}
+.bs-panel[hidden] { display: none; }
 .btn-chip {
     padding: 7px 12px; border-radius: 999px; border: 1px solid #334155;
     background: #1e293b; color: #e2e8f0; font-size: 13px; font-weight: 700;
@@ -949,13 +964,13 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 /* ---------- 2D ledger grid (00-99) ---------- */
 .ledger-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .ledger-grid td {
-    border: 1px solid #1e293b; text-align: center; padding: 6px 2px;
+    border: 1px solid #1e293b; text-align: center; padding: 10px 2px;
     background: #0f172a;
 }
 .ledger-grid td.has { background: #12233d; }
 .ledger-grid td.hot { background: #3b2f0b; border-color: #d4af37; }
-.lg-num { font-size: 14px; font-weight: 800; color: #e2e8f0; }
-.lg-amt { font-size: 11px; color: #fbbf24; min-height: 14px; }
+.lg-num { font-size: 20px; font-weight: 800; color: #e2e8f0; line-height: 1.2; }
+.lg-amt { font-size: 14px; font-weight: 700; color: #fbbf24; min-height: 19px; line-height: 1.35; white-space: nowrap; }
 /* Master-style big ledger (Pho Dec 8 10:03): Limite row above the grid,
    grid in a vertically scrollable container, over-limit cells red,
    winning-number cell gold-outlined, boxes (total ÷ Limite) in the total row. */
@@ -965,10 +980,14 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ledger-grid td.over { background: #4a1620; border-color: #ef4444; }
 .ledger-grid td.win { outline: 2px solid #d4af37; outline-offset: -2px; }
 .ledger-boxes { font-size: 13px; font-weight: 700; color: #94a3b8; }
-/* အကန် (hedge) — Pho Dec 8 10:08, Master style: red badge in the people
-   list; Limite editor row on the ledger screen; the separate အကျွံ
-   section under the grid. */
-.akan-tag { color: #f87171; font-size: 11px; font-weight: 800; }
+/* အကန် (hedge) — Pho Dec 8 10:08; v1.0.7 (Pho Dec 8 13:46): PURPLE name
+   in the people list (was red) — distinct from gold (win), red
+   (over-limit), green (win/check), blue (primary). One value to change:
+   --akan-purple above. Limite editor row on the ledger screen; the
+   separate အကျွံ section under the grid. */
+.akan-tag { color: var(--akan-purple); font-size: 11px; font-weight: 800; }
+.player-row.akan-row .player-name { color: var(--akan-purple); }
+.akan-name { color: var(--akan-purple); }
 .ledger-limit-row { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #cbd5e1; }
 .ledger-limit-row .field-input { flex: 1; min-width: 0; }
 .ledger-limit-row .btn-action { flex: 0 0 auto; }
