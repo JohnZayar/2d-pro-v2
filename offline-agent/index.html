@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.4 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.5 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -79,10 +79,11 @@ window.addEventListener('load', () => {
                     <span class="menu-label">လူစာရင်း</span>
                     <span class="menu-sub" id="menuPlayersSub">—</span>
                 </button>
-                <!-- v1.0.3 (Pho Dec 8 10:02): BOTH ledger cards hidden by
-                     default — no trace of either ledger until the permanent
-                     Admin-PIN unlock. -->
-                <button class="menu-card" id="bsCard" hidden>
+                <!-- v1.0.5 (Pho Dec 8 12:23 split: "ကြီးငယ် ပေါ်နေမယ်, 2D ပဲ
+                     ဖျောက်မယ်"): the big-small card is ALWAYS visible —
+                     only the 2D-ledger card below is hidden until the
+                     secret-code unlock. -->
+                <button class="menu-card" id="bsCard">
                     <span class="menu-icon">🔢</span>
                     <span class="menu-label">ကြီးငယ်လည်ဂျာ</span>
                     <span class="menu-sub">အစောင်ခွဲ · မျှ</span>
@@ -108,15 +109,18 @@ window.addEventListener('load', () => {
         <!-- ===== SCREEN: ENTRY (စာရင်းသွင်းရန်) — v1 POS style ===== -->
         <section id="screen-entry" class="screenpane" hidden>
             <!-- v1.0.4 (Pho Dec 8 11:30): the top is just 2 rows — row 1 holds
-                 THREE boxes [‹ ပင်မ | session | person picker], row 2 is the
-                 action buttons. No wasted empty space in the session box. -->
+                 THREE boxes [‹ ပင်မ | person picker | session], row 2 is the
+                 action buttons. v1.0.5 (Pho Dec 8 12:29: "ထိုးသား နဲ့
+                 ရက်စွဲချိန်းပေးပါ"): picker and session SWAPPED — the
+                 person picker (ထိုးသား) is now the 2nd box, the session/date
+                 dropdown (ရက်စွဲ) the 3rd. Picker stays the wider box. -->
             <div class="entry-topbar">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
-                <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
                 <div class="entry-player-fieldwrap">
                 <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
                 <div id="entryPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
                 </div>
+                <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
             </div>
 
             <div class="entry-playerbar">
@@ -496,7 +500,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.4</b>
+            <b id="settingsAppVersion">v1.0.5</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -525,7 +529,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
