@@ -962,15 +962,19 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .bs-sheet-actions { display: flex; gap: 8px; margin-top: 8px; }
 
 /* ---------- 2D ledger grid (00-99) ---------- */
-.ledger-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* v1.0.8 (Pho Dec 8 14:08): replicate the 2D Master Offline grid — 5 columns,
+   big rounded cells with gaps, number large white bold on top, amount below in
+   Master format (commas). v1.0.7's 10-column 20px/14px grid was still NOT the
+   Master look ("မင်းထည့်တာလဲကြည့်ဦး"). */
+.ledger-grid { width: 100%; border-collapse: separate; border-spacing: 8px; table-layout: fixed; }
 .ledger-grid td {
-    border: 1px solid #1e293b; text-align: center; padding: 10px 2px;
-    background: #0f172a;
+    border: 1px solid #2a3a52; text-align: center; padding: 10px 2px 11px;
+    background: #1a2436; border-radius: 12px;
 }
-.ledger-grid td.has { background: #12233d; }
+.ledger-grid td.has { background: #1e2a3f; }
 .ledger-grid td.hot { background: #3b2f0b; border-color: #d4af37; }
-.lg-num { font-size: 20px; font-weight: 800; color: #e2e8f0; line-height: 1.2; }
-.lg-amt { font-size: 14px; font-weight: 700; color: #fbbf24; min-height: 19px; line-height: 1.35; white-space: nowrap; }
+.lg-num { font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.15; }
+.lg-amt { font-size: 15px; font-weight: 700; color: #94a3b8; min-height: 20px; line-height: 1.35; white-space: nowrap; }
 /* Master-style big ledger (Pho Dec 8 10:03): Limite row above the grid,
    grid in a vertically scrollable container, over-limit cells red,
    winning-number cell gold-outlined, boxes (total ÷ Limite) in the total row. */
@@ -978,6 +982,7 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ledger-meta b { color: #fbbf24; }
 .ledger-scroll { overflow-y: auto; max-height: calc(100vh - 260px); min-height: 200px; }
 .ledger-grid td.over { background: #4a1620; border-color: #ef4444; }
+.ledger-grid td.over .lg-amt { color: #f87171; }
 .ledger-grid td.win { outline: 2px solid #d4af37; outline-offset: -2px; }
 .ledger-boxes { font-size: 13px; font-weight: 700; color: #94a3b8; }
 /* အကန် (hedge) — Pho Dec 8 10:08; v1.0.7 (Pho Dec 8 13:46): PURPLE name

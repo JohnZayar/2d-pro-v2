@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.7
+ * app.js — 2D Agent Offline v1.0.8
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=8';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=8';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=8';
+import * as db from './lib/db.js?v=9';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=9';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=9';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.7';
+const APP_VERSION = '1.0.8';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -1840,7 +1840,10 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
 window.cancelInlinePlayer = function cancelInlinePlayer(which) {
     const selId = which === 'board' ? 'boardPlayer' : 'entryPlayerSelect';
     const inputId = which === 'board' ? 'boardNewNameInput' : 'newPlayerNameInput';
+    const typeId = which === 'board' ? 'boardNewTypeInput' : 'newPlayerTypeInput';
     _inlineShow(which, false);
+    const tsel = $(typeId);
+    if (tsel) tsel.value = 'player';
     const inp = $(inputId);
     if (inp) inp.value = '';
     const sel = $(selId);
@@ -1852,6 +1855,12 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     const isBoard = which === 'board';
     const selId = isBoard ? 'boardPlayer' : 'entryPlayerSelect';
     const inputId = isBoard ? 'boardNewNameInput' : 'newPlayerNameInput';
+    const typeId = isBoard ? 'boardNewTypeInput' : 'newPlayerTypeInput';
+    // v1.0.8 (Pho Dec 8 14:13:20): the inline new-person takes the CHOSEN
+    // type — before this every inline person was created a bettor, so no
+    // hedge bookie could ever be made from the board (v1.0.7 bug).
+    const typeSel = $(typeId);
+    const personType = (typeSel && typeSel.value === 'akan') ? 'akan' : 'player';
     const name = ((($(inputId) || {}).value) || '').trim();
     if (!name) { showToast('နာမည် ထည့်ပါ'); return; }
     const sel0 = $(selId);
@@ -1865,6 +1874,7 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
         try {
             await db.put('players', {
                 id: uid(), name, phone: '', commission: 0, multiplier: 80,
+                person_type: personType,
                 code: (await nextPersonCode()) || '', created: Date.now()
             });
         } catch (e) { showToast('❌ သိမ်းမရပါ: ' + e.message); return; }
@@ -1878,13 +1888,24 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
             if (!s) return;
             if (Array.from(s.options).some((o) => o.value === name)) return;
             const opt = document.createElement('option');
-            opt.value = name; opt.textContent = name;
+            opt.value = name;
             const opts = Array.from(s.options);
-            // v1.0.7: a new person is always a regular bettor — insert
-            // among the bettors (name order), before any akan option.
-            const before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
-                || opts.find((o) => o.dataset && o.dataset.akan)
-                || opts.find((o) => o.value === '__new__');
+            // v1.0.8: the new person takes the chosen type. A bettor inserts
+            // among the bettors (name order), before any akan option; an
+            // akan person appends at the BOTTOM (akan-last), purple, with
+            // the (အကန်) suffix — same as populateBoardPlayer builds them.
+            let before;
+            if (personType === 'akan') {
+                opt.dataset.akan = '1';
+                opt.style.color = '#a78bfa';
+                opt.textContent = name + ' (အကန်)';
+                before = opts.find((o) => o.value === '__new__') || null;
+            } else {
+                opt.textContent = name;
+                before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
+                    || opts.find((o) => o.dataset && o.dataset.akan)
+                    || opts.find((o) => o.value === '__new__');
+            }
             if (before) s.insertBefore(opt, before); else s.appendChild(opt);
         });
     }
@@ -1892,8 +1913,12 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     if (sel) sel.value = existing ? existing.name : name;
     renderPlayerPanel(which);
     if (!isBoard) await renderEntryTable();
+    // v1.0.8: an akan person picked on the board re-marks the preview
+    // (⬆️) at once, same as switching persons does.
+    if (isBoard) updateBoardPreview();
     _inlinePrev[which] = existing ? existing.name : name;
     _inlineShow(which, false);
+    if (typeSel) typeSel.value = 'player';
     const inp = $(inputId);
     if (inp) inp.value = '';
     showToast(existing ? '✅ ရှိပြီးသား လူကို ရွေးပြီးပြီ' : '✅ လူ ထည့်ပြီးပြီ');
@@ -2648,7 +2673,8 @@ function updateLedgerCard() {
 
 /** 2D ledger grid 00–99 — MASTER-style big ledger (Pho Dec 8 10:03):
  *  "မာစတာလိုလည်ဂျာ အကြီးအပေါ်အောက်ရွေ့ကြည့်ရတဲ့လည်ဂျာ Limiteပါတဲ့ဟာ".
- *  Per-number totals for the selected session in a 10×10 grid inside a
+ *  Per-number totals for the selected session in a 5×20 grid (Master layout:
+ *  5 columns, 20 rows) inside a
  *  vertically scrollable container, with the session Limite shown above
  *  the grid (v1.0.7: limit 0 = unlimited by default, NOT Master's 50000), over-limit cells
  *  marked, the winning number marked, and Total + boxes (total ÷ Limite)
@@ -2696,10 +2722,11 @@ window.renderLedgerGrid = async function renderLedgerGrid() {
     let html = '<div class="ledger-meta"><span>' + escHtml(sess ? (sess.name || 'Session') : 'Session') +
         '</span><span>Limite: <b>' + formatMoney(limit) + '</b></span></div>';
     html += '<div class="ledger-scroll"><table class="ledger-grid"><tbody>';
-    for (let row = 0; row < 10; row++) {
+    // v1.0.8 (Pho Dec 8 14:08): Master grid — 5 columns x 20 rows.
+    for (let row = 0; row < 20; row++) {
         html += '<tr>';
-        for (let col = 0; col < 10; col++) {
-            const n = String(row * 10 + col).padStart(2, '0');
+        for (let col = 0; col < 5; col++) {
+            const n = String(row * 5 + col).padStart(2, '0');
             const net = totals[n] || 0;
             const amt = shown[n] || 0;
             const cls = [];
