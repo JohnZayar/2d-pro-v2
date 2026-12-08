@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.7 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.8 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -138,6 +138,13 @@ window.addEventListener('load', () => {
 
             <div id="newPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
                 <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;" />
+                <!-- v1.0.8 (Pho Dec 8 14:13:20): inline new-person can be အကန်
+                     too — without this the board could never make a hedge
+                     bookie (the v1.0.7 bug). -->
+                <select id="newPlayerTypeInput" class="field-input" style="flex:0 0 auto;max-width:132px;">
+                    <option value="player">ထိုးသား</option>
+                    <option value="akan">🔄 အကန်ဒိုင်</option>
+                </select>
                 <button class="top-btn btn-save-top" onclick="confirmInlinePlayer('entry')">✔ ထည့်</button>
                 <button class="top-btn" onclick="cancelInlinePlayer('entry')">✕</button>
             </div>
@@ -384,6 +391,13 @@ window.addEventListener('load', () => {
 
         <div id="boardNewPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
             <input id="boardNewNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;" />
+            <!-- v1.0.8 (Pho Dec 8 14:13:20): inline new-person can be အကန်
+                 too — without this the board could never make a hedge
+                 bookie (the v1.0.7 bug). -->
+            <select id="boardNewTypeInput" class="field-input" style="flex:0 0 auto;max-width:132px;">
+                <option value="player">ထိုးသား</option>
+                <option value="akan">🔄 အကန်ဒိုင်</option>
+            </select>
             <button class="btn-save" onclick="confirmInlinePlayer('board')">✔ ထည့်</button>
             <button class="btn-back" onclick="cancelInlinePlayer('board')">✕</button>
         </div>
@@ -505,7 +519,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.7</b>
+            <b id="settingsAppVersion">v1.0.8</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -534,7 +548,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
