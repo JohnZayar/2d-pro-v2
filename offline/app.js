@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v26
+ * app.js — 2D Master Offline v27
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -36,6 +36,7 @@ const state = {
     weeklyOffset: 0,
     overSessionId: null,
     lastVoucherText: '',
+    voucherBatchTexts: [], // v27 — one plain-text voucher per batch (render order)
     lastOverText: '',
     syncTimer: null,
 };
@@ -273,10 +274,12 @@ function bindUI() {
     // vouchers / overlimit / akandain
     $('voucherSession').addEventListener('change', () => { state.voucherSessionId = $('voucherSession').value; renderVouchers(); });
     $('voucherPerson').addEventListener('change', renderVoucherContent);
-    $('voucherCopyBtn').addEventListener('click', copyVoucher);
-    $('voucherPrintBtn').addEventListener('click', printVoucher);
     $('homeDailyDate').addEventListener('change', (e) => { _homeDailyDate = e.target.value; renderHomeDaily(); });
-    $('voucherShareBtn').addEventListener('click', shareVoucher);
+    // v27 — per-voucher Total-row buttons (Pho Dec 9 13:31/13:33:
+    // under EACH voucher sheet, in the Total row). The buttons are
+    // re-rendered with every renderVoucherContent(), so one delegated
+    // listener on #voucherContent routes each tap to its own batch.
+    on('voucherContent', 'click', onVoucherContentClick);
     $('wkPrev').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) - 1; renderWeekly(); });
     $('wkNext').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) + 1; renderWeekly(); });
     $('overSession').addEventListener('change', () => { state.overSessionId = $('overSession').value; renderOverlimit(); });
@@ -2969,6 +2972,7 @@ async function renderVoucherContent() {
     const sid = $('voucherSession').value;
     const sel = $('voucherPerson').value;
     const box = $('voucherContent');
+    state.voucherBatchTexts = [];
     if (!sid) { box.innerHTML = ''; state.lastVoucherText = ''; return; }
 
     let recs = await sessionRecordsOrdered(sid);
@@ -3013,12 +3017,15 @@ async function renderVoucherContent() {
     });
 
     // On-screen HTML: neat table per batch with per-batch total
+    let vBatchIdx = 0; // v27 — per-batch index for the Total-row action buttons
     let html = '';
     players.forEach((p) => {
         html += '<div class="v-player-block"><div class="v-player-name">' +
             (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) +
             (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</div>';
         p.batches.forEach((b) => {
+            const bidx = vBatchIdx++;
+            state.voucherBatchTexts.push(voucherBatchText(p, b));
             const bTotal = b.items.reduce((s, r) => s + (Number(r.amount) || 0), 0);
             // Group by formula_text for compact display (e.g. "အပူး 500" (10) 5000);
             // records without a formula show as single rows.
@@ -3051,7 +3058,11 @@ async function renderVoucherContent() {
             html += '<div class="v-batch"><div class="v-batch-no">' + escHtml(b.label) + '</div>' +
                 '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
                 rowsHtml +
-                '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
+                '</tbody><tfoot><tr><td>Total</td><td><span class="v-tfoot-actions">' +
+                '<button type="button" class="v-tfoot-btn" data-vact="copy" data-bidx="' + bidx + '" aria-label="ကူးရန်" title="ကူးရန်">📋</button>' +
+                '<button type="button" class="v-tfoot-btn" data-vact="print" data-bidx="' + bidx + '" aria-label="Print" title="Print">🖨️</button>' +
+                '<button type="button" class="v-tfoot-btn" data-vact="share" data-bidx="' + bidx + '" aria-label="Share" title="Share">📤</button>' +
+                '</span>' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
         });
         html += '</div>';
     });
@@ -3113,6 +3124,80 @@ async function copyTextHelper(text) {
     }
 }
 
+
+/* v27 — per-voucher actions (Pho Dec 9 13:31/13:33: under EACH voucher
+ * sheet, in the Total row). Each button acts on ITS OWN batch only.
+ * Batch texts are built in renderVoucherContent() into
+ * state.voucherBatchTexts (render order). */
+function voucherBatchText(p, b) {
+    // Standalone text for ONE batch: player label -> NO n -> lines -> Total.
+    // Same line format as the whole-view text (renderVoucherContent), so
+    // the receipt model parses it identically.
+    const lines = [];
+    lines.push((p.isAkan ? '⬆️ ' : '') + p.label);
+    lines.push(b.label);
+    let bTotal = 0;
+    const byF = {};
+    const fOrder = [];
+    b.items.forEach((r) => {
+        const ft = (r.formula_text || '').trim();
+        const key = ft || `__s__${r.id}`;
+        if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+        byF[key].push(r);
+    });
+    fOrder.forEach((key) => {
+        const grp = byF[key];
+        if (grp.length > 1) {
+            const ft = (grp[0].formula_text || '').trim();
+            const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            bTotal += total;
+            lines.push(`${ft} (${grp.length}) ${total}`);
+        } else {
+            const r = grp[0];
+            const amt = Number(r.amount) || 0;
+            bTotal += amt;
+            lines.push(String(r.number).padStart(2, '0') + ' ' + amt);
+        }
+    });
+    lines.push('Total ' + bTotal);
+    return lines.join('\n');
+}
+
+async function copyVoucherBatch(idx) {
+    const t = (state.voucherBatchTexts || [])[idx];
+    if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const ok = await copyTextHelper(t);
+    showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+}
+
+function printVoucherBatch(idx) {
+    const t = (state.voucherBatchTexts || [])[idx];
+    if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    printVoucherText(t);
+}
+
+async function shareVoucherBatch(idx) {
+    const t = (state.voucherBatchTexts || [])[idx];
+    if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    // v25: image first, text as fallback (never a dead button).
+    const model = buildVoucherReceiptModel(t);
+    const dataUrl = model ? drawReceiptImage(model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', t, '🧾 ဘောက်ချာ'); return; }
+    await shareTextBest(t, '🧾 ဘောက်ချာ');
+}
+
+function onVoucherContentClick(e) {
+    const t = e && e.target;
+    const btn = (t && typeof t.closest === 'function') ? t.closest('[data-vact]') : null;
+    if (!btn) return;
+    const idx = Number(btn.getAttribute('data-bidx'));
+    if (!Number.isFinite(idx)) return;
+    const act = btn.getAttribute('data-vact');
+    if (act === 'copy') copyVoucherBatch(idx);
+    else if (act === 'print') printVoucherBatch(idx);
+    else if (act === 'share') shareVoucherBatch(idx);
+}
+
 async function copyVoucher() {
     const t = state.lastVoucherText;
     if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
@@ -3120,8 +3205,8 @@ async function copyVoucher() {
     showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 }
 
-function printVoucher() {
-    const t = state.lastVoucherText;
+/* v27 — print any voucher text (whole view or one batch). */
+function printVoucherText(t) {
     if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
     const esc = escHtml(t);
     const s = state.sessions.find((x) => x.id === state.voucherSessionId);
@@ -3135,6 +3220,8 @@ function printVoucher() {
         '</div>';
     window.print();
 }
+
+function printVoucher() { printVoucherText(state.lastVoucherText); }
 
 /* v25 — Share order (Pho Dec 9 12:26, exactly like Agent Offline v1.0.15–
  * v1.0.17): (a) receipt IMAGE first — the plain-text share to
@@ -3235,8 +3322,10 @@ function drawReceiptImage(model) {
  * presentation changes. Format (renderVoucherContent): player label →
  * "NO n" → "55 500" lines or "formula (n) total" lines → "Total n" per
  * batch; players/batches separated by blank lines. */
-function buildVoucherReceiptModel() {
-    const t = state.lastVoucherText;
+function buildVoucherReceiptModel(text) {
+    // v27 — text param: per-batch text for Total-row Share; defaults to
+    // the whole-view text (state.lastVoucherText) when omitted.
+    const t = (text === undefined || text === null) ? state.lastVoucherText : text;
     if (!t || !t.trim()) return null;
     const s = state.sessions.find((x) => x.id === state.voucherSessionId);
     const sections = [];
@@ -3326,6 +3415,12 @@ window.buildVoucherReceiptModel = buildVoucherReceiptModel; // harness + console
 window.drawReceiptImage = drawReceiptImage; // harness + console
 window.shareImageBest = shareImageBest; // harness + console
 window.shareTextBest = shareTextBest; // harness + console
+window.copyVoucherBatch = copyVoucherBatch; // harness + console
+window.printVoucherBatch = printVoucherBatch; // harness + console
+window.shareVoucherBatch = shareVoucherBatch; // harness + console
+window.printVoucherText = printVoucherText; // harness + console
+window.onVoucherContentClick = onVoucherContentClick; // harness + console
+window.voucherBatchText = voucherBatchText; // harness + console
 
 /* ================= 🔴 အကျွံဂဏန်းများ (OVER-LIMIT) ================= */
 
