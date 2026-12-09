@@ -358,9 +358,18 @@ table.data tr.total td { font-weight: 700; color: var(--accent); border-top: 2px
 .v-batch { margin-bottom: 10px; }
 .v-batch:last-child { margin-bottom: 0; }
 .v-batch-no {
+    display: flex; justify-content: space-between; align-items: center;
     font-size: 13px; font-weight: 700; color: var(--yellow);
     margin-bottom: 4px;
 }
+/* v29 — header "Copy" TEXT button (Pho Dec 9 13:57, 3D screenshot model):
+   gold pill, top right of each voucher batch; Copy lives ONLY here. */
+.v-batch-copy {
+    background: rgba(212,175,55,.14); border: 1px solid var(--yellow);
+    color: var(--yellow); border-radius: 999px; padding: 3px 12px;
+    font-size: 13px; font-weight: 700; cursor: pointer; flex: none;
+}
+.v-batch-copy:active { background: var(--yellow); color: #17181c; }
 .voucher-row {
     display: flex; justify-content: space-between; align-items: center;
     padding: 6px 2px; border-bottom: 1px dashed rgba(43,58,85,.6); font-size: 14px;
@@ -395,6 +404,11 @@ table.data tr.total td { font-weight: 700; color: var(--accent); border-top: 2px
     background: rgba(56,189,248,.08); font-size: 14px;
 }
 .v-table tfoot td:last-child { color: var(--yellow); }
+/* v29 — Total-row label cell holds only 2 icons now, so the first column
+   goes back to 50%: the RIGHT cell needs the room for "Total {amount}"
+   (see width budget in test-offline-v29-header-copy.mjs). */
+.v-table tfoot td:first-child { white-space: nowrap; }
+.v-table thead th:first-child { width: 50%; }
 .v-table .v-actions { white-space: nowrap; }
 .v-table .v-actions button { margin: 0 2px; }
 
@@ -765,8 +779,8 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .v-table tbody td { border-bottom: 1px solid rgba(255,255,255,.05); }
 .v-table tbody tr:last-child td { border-bottom: none; }
 
-/* v27 — per-voucher Total-row action icons (Pho Dec 9 13:33): inside each
- * batch's Total row, left of the amount — small icons, no text. The v26
- * shared bottom row is deleted; no row below the table. */
-.v-tfoot-actions { display: inline-flex; gap: 10px; margin-right: 12px; vertical-align: middle; }
-.v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 4px 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; }
+/* v29 — Total-row LEFT cell holds Share + Print icons ONLY (Pho Dec 9 13:57,
+ * 3D screenshot model: "Share print Total 50000", no text, no Copy icon —
+ * Copy lives in the header). The v28 design (3 icons after "Total") is gone. */
+.v-tfoot-actions { display: inline-flex; gap: 6px; vertical-align: middle; flex: none; }
+.v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 4px 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; flex: none; }
