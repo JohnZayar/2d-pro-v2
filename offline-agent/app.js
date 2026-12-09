@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.13
+ * app.js — 2D Agent Offline v1.0.14
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=14';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=14';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=14';
+import * as db from './lib/db.js?v=15';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=15';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=15';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.13';
+const APP_VERSION = '1.0.14';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -1723,15 +1723,29 @@ window.printVoucher = function printVoucher() {
     window.print();
 };
 
+/* v1.0.14 — Share order (Pho Dec 9 07:03: APK Share only copied, never
+   opened Viber/Telegram — "စလုပ်တုန်းကရတယ် ပြင်ရင်းနဲ့
+   အကုန်ကော်ပီဖြစ်ကုန်တာ"): (a) APK bridge DeviceBridge.shareText (native
+   Android share sheet) FIRST — navigator.share does NOT exist in a bare
+   file:// WebView, so the APK always took the copy fallback before;
+   (b) Web Share (Chrome/https) — unchanged; (c) copy fallback with the
+   existing toast. Copy and Print are untouched. */
+async function shareTextBest(text, title) {
+    if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.shareText === 'function') {
+        try { window.DeviceBridge.shareText(text); return 'bridge'; } catch (e) { /* fall through to Web Share */ }
+    }
+    if (navigator.share) {
+        try { await navigator.share({ title, text }); return 'web'; } catch (e) { return 'cancelled'; }
+    }
+    const ok = await copyTextToClipboard(text);
+    showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
+    return 'copy';
+}
+
 window.shareVoucher = async function shareVoucher() {
     const text = buildVoucherText();
     if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
-    if (navigator.share) {
-        try { await navigator.share({ title: '🧾 ဘောက်ချာ', text }); } catch (e) { /* cancelled */ }
-    } else {
-        const ok = await copyTextToClipboard(text);
-        showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
-    }
+    await shareTextBest(text, '🧾 ဘောက်ချာ');
 };
 
 /* ================= Batch detail (per-batch edit/delete) ================= */
@@ -2806,12 +2820,7 @@ window.copyBsSheet = async function copyBsSheet(sheetIdx) {
 window.shareBsSheet = async function shareBsSheet(sheetIdx) {
     const text = buildBsSheetText(sheetIdx);
     if (!text) { showToast('အစောင် မရှိပါ'); return; }
-    if (navigator.share) {
-        try { await navigator.share({ title: '📄 ကြီးငယ် အစောင် ' + sheetIdx, text }); } catch (e) { /* cancelled */ }
-    } else {
-        const ok = await copyTextToClipboard(text);
-        showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
-    }
+    await shareTextBest(text, '📄 ကြီးငယ် အစောင် ' + sheetIdx);
 };
 
 /* ================= LEDGERS (hidden — permanent SECRET-CODE unlock) ================= */
