@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.18 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.19 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -59,8 +59,13 @@ window.addEventListener('load', () => {
         <div id="reminderBar" class="reminder-bar" style="display:none"></div>
         <!-- ===== HOME SCREEN: big menu buttons ===== -->
         <section id="screen-home" class="screenpane">
-            <div id="sessionBanner" class="session-banner">
+            <!-- v1.0.19 (Pho Dec 9 18:40): the banner IS the whole app's
+                 AM/PM picker — tap it to switch the working session;
+                 entry, voucher, ledger, big-small, daily and weekly all
+                 follow the picked session. -->
+            <div id="sessionBanner" class="session-banner session-banner-tap" onclick="openSessionPicker()" role="button">
                 <span id="sessionBannerText">Session ရွေးနေတယ်…</span>
+                <span class="session-banner-hint">▼ နှိပ်၍ မနက် / ည ရွေးပါ</span>
             </div>
 
             <div class="menu-grid">
@@ -136,15 +141,14 @@ window.addEventListener('load', () => {
                 </div>
             </div>
 
-            <div id="newPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
-                <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;" />
-                <!-- v1.0.8 (Pho Dec 8 14:13:20): inline new-person can be အကန်
-                     too — without this the board could never make a hedge
-                     bookie (the v1.0.7 bug). -->
-                <select id="newPlayerTypeInput" class="field-input" style="flex:0 0 auto;max-width:132px;">
-                    <option value="player">ထိုးသား</option>
-                    <option value="akan">🔄 အကန်ဒိုင်</option>
-                </select>
+            <div id="newPlayerInline" style="display:none;gap:6px;margin:6px 0 0;flex-wrap:wrap;">
+                <!-- v1.0.19 (Pho Dec 9 18:35): inline new-person is bettor-only
+                     (ထိုးသား) — bettors can't be pre-created, they show up at
+                     bet time; hedge bookies are known in advance and made in
+                     the People list. Fields named လူသစ် / အဆ / ကော်. -->
+                <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;min-width:110px;" />
+                <input id="newPlayerMultInput" class="field-input" type="number" inputmode="numeric" placeholder="အဆ" style="flex:0 0 auto;width:64px;" />
+                <input id="newPlayerCommInput" class="field-input" type="number" inputmode="decimal" placeholder="ကော်%" style="flex:0 0 auto;width:64px;" />
                 <button class="top-btn btn-save-top" onclick="confirmInlinePlayer('entry')">✔ ထည့်</button>
                 <button class="top-btn" onclick="cancelInlinePlayer('entry')">✕</button>
             </div>
@@ -383,15 +387,12 @@ window.addEventListener('load', () => {
             <div id="boardPlayerPanel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;border:1px solid #334155;border-radius:8px;max-height:240px;overflow-y:auto;background:#0f172a;box-shadow:0 8px 24px rgba(0,0,0,.45);"></div>
         </div>
 
-        <div id="boardNewPlayerInline" style="display:none;gap:6px;margin:6px 0 0;">
-            <input id="boardNewNameInput" class="field-input" placeholder="လူသစ် နာမည်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;" />
-            <!-- v1.0.8 (Pho Dec 8 14:13:20): inline new-person can be အကန်
-                 too — without this the board could never make a hedge
-                 bookie (the v1.0.7 bug). -->
-            <select id="boardNewTypeInput" class="field-input" style="flex:0 0 auto;max-width:132px;">
-                <option value="player">ထိုးသား</option>
-                <option value="akan">🔄 အကန်ဒိုင်</option>
-            </select>
+        <div id="boardNewPlayerInline" style="display:none;gap:6px;margin:6px 0 0;flex-wrap:wrap;">
+            <input id="boardNewNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;min-width:110px;" />
+            <!-- v1.0.19 (Pho Dec 9 18:35): inline new-person is bettor-only
+                 (ထိုးသား) — see entry row note. Fields named လူသစ် / အဆ / ကော်. -->
+            <input id="boardNewMultInput" class="field-input" type="number" inputmode="numeric" placeholder="အဆ" style="flex:0 0 auto;width:64px;" />
+            <input id="boardNewCommInput" class="field-input" type="number" inputmode="decimal" placeholder="ကော်%" style="flex:0 0 auto;width:64px;" />
             <button class="btn-save" onclick="confirmInlinePlayer('board')">✔ ထည့်</button>
             <button class="btn-back" onclick="cancelInlinePlayer('board')">✕</button>
         </div>
@@ -443,6 +444,17 @@ window.addEventListener('load', () => {
             <input type="number" id="playerMultInput" class="field-input" placeholder="80" min="0" step="any" autocomplete="off">
         </div>
         <button class="btn-primary" onclick="savePlayer()">💾 သိမ်းမည်</button>
+    </div>
+</div>
+
+<!-- ============ SESSION PICKER MODAL (v1.0.19, Pho Dec 9 18:40) ============ -->
+<div id="sessionPickerModal" class="modal" hidden>
+    <div class="settings-card">
+        <div class="board-title">
+            <span>📌 မနက် / ည ရွေးပါ</span>
+            <span class="close-x" onclick="closeSessionPicker()">✕</span>
+        </div>
+        <div id="sessionPickerList" class="session-picker-list"></div>
     </div>
 </div>
 
@@ -513,7 +525,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.18</b>
+            <b id="settingsAppVersion">v1.0.19</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -542,7 +554,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=20"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
