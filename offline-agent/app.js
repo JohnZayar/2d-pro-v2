@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.14
+ * app.js — 2D Agent Offline v1.0.16
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=15';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=15';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=15';
+import * as db from './lib/db.js?v=17';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=17';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=17';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.14';
+const APP_VERSION = '1.0.16';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -1745,8 +1745,186 @@ async function shareTextBest(text, title) {
 window.shareVoucher = async function shareVoucher() {
     const text = buildVoucherText();
     if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    // v1.0.15: image first, text as fallback (never a dead button).
+    const model = buildVoucherReceiptModel();
+    const dataUrl = model ? drawReceiptImage(model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', text, '🧾 ဘောက်ချာ'); return; }
     await shareTextBest(text, '🧾 ဘောက်ချာ');
 };
+
+/* v1.0.15 — Share as a receipt IMAGE (Pho Dec 9 07:49: the plain-text
+   share to Viber/Telegram looks messy — "ဒါမျိုးကြီးတော့ဘယ်ကြိုက်မလဲ" —
+   it must look neat like a printed voucher, "print ထုတ်သလိုသေသေသတ်သတ်").
+   The image mirrors the PRINT receipt (printVoucher): white background,
+   black text, bordered receipt, header + player + code + session, one
+   line per number with its amount, Total. Formula groups are expanded
+   into per-number rows in pair order (sortVoucherGroup), exactly like the
+   Master-style voucher expansion (v1.0.13) — same numbers, amounts and
+   Total as the shared text, only the presentation changes. Fallback
+   chain: image share -> existing text share (shareTextBest) -> copy
+   fallback. If the canvas or the image share fails anywhere, Share still
+   sends the old text. Copy and Print are untouched. */
+function buildVoucherReceiptModel() {
+    const v = lastVoucher;
+    if (!v || !v.players.length) return null;
+    const isHedge = v.players.length > 0 && v.players.every((p) => p.type === 'akan');
+    const sections = v.players.map((p) => {
+        const up = p.type === 'akan' ? '⬆️ ' : '';
+        return {
+            head: p.label + (p.code ? ' [ကုတ် ' + p.code + ']' : ''),
+            groups: p.batches.map((b) => {
+                const byF = {}; const fOrder = [];
+                b.items.forEach((r) => {
+                    const ft = (r.formula_text || '').trim();
+                    const key = ft || `__s__${r.id}`;
+                    if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+                    byF[key].push(r);
+                });
+                const rows = [];
+                fOrder.forEach((key) => {
+                    const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                    grp.forEach((r) => rows.push({ num: String(r.number), amt: up + formatMoney(r.amount) }));
+                });
+                return { label: b.label, rows, total: up + formatMoney(b.totalAmt) };
+            }),
+        };
+    });
+    return {
+        title: isHedge ? '⬆️ အထွက်' : '🧾 ဘောက်ချာ',
+        sub: v.dateLabel + ' · ' + v.sessionName,
+        sections,
+        total: (isHedge ? '⬆️ ' : '') + formatMoney(v.totalAmt),
+    };
+}
+
+/** Big-small sheet as a receipt model — same source as buildBsSheetText
+ *  (the rendered sheet DOM), so the image carries the same numbers,
+ *  amounts and Total as the shared sheet text. */
+function buildBsReceiptModel(sheetIdx) {
+    const sheet = document.querySelector('.bs-sheet[data-sheet="' + sheetIdx + '"]');
+    if (!sheet) return null;
+    const rows = Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
+        const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
+        return { num: cells[0] || '', amt: cells[1] || '' };
+    });
+    if (!rows.length) return null;
+    const head = sheet.querySelector('.bs-sheet-head');
+    const foot = sheet.querySelector('tfoot td:last-child');
+    return {
+        title: '📄 ကြီးငယ်',
+        sub: head ? head.textContent.trim() : 'အစောင် ' + sheetIdx,
+        sections: [{ head: '', groups: [{ label: '', rows, total: foot ? foot.textContent.trim() : '' }] }],
+        total: '',
+    };
+}
+
+/** Draw a receipt model on a canvas and return a PNG data URL, or null
+ *  when the canvas is unavailable (old WebView / jsdom) or rendering
+ *  fails — the caller then falls back to the text share. Narrow
+ *  receipt-strip proportions: 600px wide, height grows with the lines. */
+function drawReceiptImage(model) {
+    try {
+        if (!model || typeof document === 'undefined') return null;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const W = 600, PAD = 30, LW = W - PAD * 2;
+        const fontTitle = 'bold 36px sans-serif';
+        const fontSub = '26px sans-serif';
+        const fontHead = 'bold 31px sans-serif';
+        const fontLabel = '27px sans-serif';
+        const fontRow = '30px monospace';
+        const fontTotal = 'bold 33px sans-serif';
+        const left = (text, y, font) => { ctx.font = font; ctx.textAlign = 'left'; ctx.fillText(text, PAD, y); };
+        const right = (text, y, font) => { ctx.font = font; ctx.textAlign = 'right'; ctx.fillText(text, PAD + LW, y); };
+        const center = (text, y, font) => { ctx.font = font; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, y); };
+        const sep = (y) => {
+            ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+            if (ctx.setLineDash) ctx.setLineDash([8, 6]);
+            ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(PAD + LW, y); ctx.stroke();
+            if (ctx.setLineDash) ctx.setLineDash([]);
+        };
+        const lines = [];
+        const add = (h, fn) => lines.push({ h, fn });
+        // Player names are user-typed and unbounded — shrink the head font
+        // to fit the strip instead of clipping a long name off the edge.
+        const fitFont = (font, text, maxW) => {
+            if (!ctx.measureText) return font;
+            let f = font;
+            const m = f.match(/(\d+)px/);
+            let size = m ? parseInt(m[1], 10) : 30;
+            ctx.font = f;
+            while (size > 18 && ctx.measureText(text).width > maxW) {
+                size -= 2;
+                f = font.replace(/(\d+)px/, size + 'px');
+                ctx.font = f;
+            }
+            return f;
+        };
+        add(48, (y) => center(model.title, y + 37, fontTitle));
+        if (model.sub) add(36, (y) => center(model.sub, y + 28, fontSub));
+        add(16, (y) => sep(y + 8));
+        model.sections.forEach((sec, si) => {
+            if (si > 0) add(16, (y) => sep(y + 8));
+            if (sec.head) add(42, (y) => left(sec.head, y + 32, fitFont(fontHead, sec.head, LW)));
+            sec.groups.forEach((g) => {
+                if (g.label) add(36, (y) => left(g.label, y + 28, fontLabel));
+                g.rows.forEach((r) => add(38, (y) => { left(r.num, y + 30, fontRow); right(r.amt, y + 30, fontRow); }));
+                if (g.total) add(46, (y) => { sep(y + 6); left('Total', y + 36, fontTotal); right(g.total, y + 36, fontTotal); });
+            });
+        });
+        if (model.total) {
+            add(18, (y) => sep(y + 9));
+            add(48, (y) => { left('စုစုပေါင်း', y + 37, fontTotal); right(model.total, y + 37, fontTotal); });
+        }
+        const H = PAD * 2 + lines.reduce((s, l) => s + l.h, 0);
+        canvas.width = W; canvas.height = H;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, W - 12, H - 12);
+        ctx.fillStyle = '#000';
+        let y = PAD;
+        lines.forEach((l) => { l.fn(y); y += l.h; });
+        const url = canvas.toDataURL('image/png');
+        return (typeof url === 'string' && url.indexOf('data:image/png') === 0 && url.length > 100) ? url : null;
+    } catch (e) { return null; }
+}
+
+function dataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+}
+
+/** Share a receipt PNG: (a) APK bridge DeviceBridge.shareImage (native
+ *  share sheet, returns false when the native share fails) -> (b) Web
+ *  Share with files (Chrome/Android) -> (c) the v1.0.14 text share
+ *  (shareTextBest). A cancelled Web Share sheet returns 'cancelled'
+ *  without falling through to text — the user chose not to share. */
+async function shareImageBest(dataUrl, fileName, text, title) {
+    if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.shareImage === 'function') {
+        try { if (window.DeviceBridge.shareImage(dataUrl, fileName)) return 'bridge-image'; } catch (e) { /* fall through */ }
+    }
+    try {
+        if (navigator.share && navigator.canShare) {
+            const FileCtor = (typeof File !== 'undefined') ? File : (typeof window !== 'undefined' ? window.File : undefined);
+            if (FileCtor) {
+                const file = new FileCtor([dataUrlToBlob(dataUrl)], fileName, { type: 'image/png' });
+                if (navigator.canShare({ files: [file] })) {
+                    try { await navigator.share({ files: [file], title }); return 'web-image'; }
+                    catch (e) { return 'cancelled'; }
+                }
+            }
+        }
+    } catch (e) { /* File construction failed — fall through to text share */ }
+    return await shareTextBest(text, title);
+}
+window.buildVoucherReceiptModel = buildVoucherReceiptModel; // harness + console
+window.buildBsReceiptModel = buildBsReceiptModel; // harness + console
+window.drawReceiptImage = drawReceiptImage; // harness + console
+window.shareImageBest = shareImageBest; // harness + console
 
 /* ================= Batch detail (per-batch edit/delete) ================= */
 
@@ -2134,9 +2312,28 @@ function hideBoardPasteHint() {
     if (hint) hint.style.display = 'none';
 }
 
+/* v1.0.16 (TRIAL, Pho Dec 9 08:03 "စမ်းကြည့်လို့ရလား?"): the Paste
+ * button reads the clipboard through the native bridge FIRST — the
+ * APK's WebView never grants navigator.clipboard.readText(), so Paste
+ * always failed there (it only works in Chrome/web). Order: (a) APK
+ * bridge DeviceBridge.getClipboardText (native ClipboardManager, no
+ * permission), (b) navigator.clipboard.readText() (web), (c) the
+ * existing long-press hint. CRITICAL: the bridge is read ONLY when the
+ * user taps Paste — opening the board, opening the app, or typing must
+ * NEVER pull clipboard text on its own (Pho rejected auto-insert:
+ * "တန်းထည့်တော့ ဘာဖြစ်ဖြစ် Paste မချလဲ ဝင်နေတာပဲ"). A bridge string
+ * (even "") is authoritative — an empty clipboard pastes nothing and
+ * does NOT fall through to readText; only a missing/throwing bridge
+ * falls through. */
 window.pasteToBoard = async function pasteToBoard() {
     try {
-        const text = await navigator.clipboard.readText();
+        let text = null;
+        if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.getClipboardText === 'function') {
+            try { text = window.DeviceBridge.getClipboardText(); } catch (e) { text = null; }
+        }
+        if (typeof text !== 'string') {
+            text = await navigator.clipboard.readText();
+        }
         const ta = $('boardTextarea');
         ta.value = (ta.value ? ta.value + '\n' : '') + text;
         updateBoardPreview();
@@ -2820,6 +3017,10 @@ window.copyBsSheet = async function copyBsSheet(sheetIdx) {
 window.shareBsSheet = async function shareBsSheet(sheetIdx) {
     const text = buildBsSheetText(sheetIdx);
     if (!text) { showToast('အစောင် မရှိပါ'); return; }
+    // v1.0.15: image first, text as fallback (never a dead button).
+    const model = buildBsReceiptModel(sheetIdx);
+    const dataUrl = model ? drawReceiptImage(model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'bigsmall-sheet-' + sheetIdx + '.png', text, '📄 ကြီးငယ် အစောင် ' + sheetIdx); return; }
     await shareTextBest(text, '📄 ကြီးငယ် အစောင် ' + sheetIdx);
 };
 
