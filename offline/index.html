@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=20">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -228,12 +228,26 @@ if ('serviceWorker' in navigator) {
           <div class="row"><b>🔴 အကျွံဂဏန်းများ</b><span class="small muted" id="overLimitLabel"></span></div>
           <div class="small muted mt">Limit ကျော်တဲ့ ဂဏန်းတွေ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ဖို့</div>
           <div class="field mt">
+            <label>အကန်ဒိုင်</label>
+            <select id="overBookieSelect" class="field-input player-select">
+              <option value="">-- အကန်ဒိုင်ရွေးရန် --</option>
+            </select>
+          </div>
+          <div class="field mt">
             <label>ပွဲ</label>
             <select id="overSession"></select>
           </div>
           <div class="btn-grid">
             <button class="btn small gray" id="overCopyBtn">📋 အကျွံစာရင်း ကူးရန်</button>
             <button class="btn small" id="overToAkanBtn">🔄 အကန်ဒိုင်သို့ ပို့ရန်</button>
+          </div>
+          <div id="overConfirmBar" class="over-confirm" style="display:none">
+            <b>ပို့ပြီးပြီလား — လည်ဂျာက နှုတ်မလား?</b>
+            <div class="small" id="overConfirmSub"></div>
+            <div class="btn-grid">
+              <button class="btn small" id="overConfirmYes" type="button">✅ နှုတ်မယ်</button>
+              <button class="btn small gray" id="overConfirmNo" type="button">✕ မနှုတ်ဘူး</button>
+            </div>
           </div>
         </div>
         <div id="overContent"></div>
@@ -327,7 +341,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v29</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v33</b></div>
       </section>
     </main>
   </div>
@@ -535,6 +549,6 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off10"></script>
+<script type="module" src="app.js?v=off14"></script>
 </body>
 </html>
