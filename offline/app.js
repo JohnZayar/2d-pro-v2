@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v27
+ * app.js — 2D Master Offline v29
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -279,6 +279,12 @@ function bindUI() {
     // under EACH voucher sheet, in the Total row). The buttons are
     // re-rendered with every renderVoucherContent(), so one delegated
     // listener on #voucherContent routes each tap to its own batch.
+    // v28 — Pho Dec 9 13:52 phone check: v27 put the icons in the AMOUNT
+    // (right) cell and they WRAPPED below the amount. Icons now live in
+    // the LEFT (label) cell, immediately after "Total", same line.
+    // v29 — Pho Dec 9 13:57, 3D screenshot model ("အခုလိုပဲအကုန်လုပ်လိုက်တော့"):
+    // header "NO n" + "Copy" TEXT button (gold pill); Total row left = Share
+    // + Print icons ONLY (no text, no Copy); right = "Total {amount}".
     on('voucherContent', 'click', onVoucherContentClick);
     $('wkPrev').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) - 1; renderWeekly(); });
     $('wkNext').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) + 1; renderWeekly(); });
@@ -3055,14 +3061,17 @@ async function renderVoucherContent() {
                         '<td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
                 }
             }).join('');
-            html += '<div class="v-batch"><div class="v-batch-no">' + escHtml(b.label) + '</div>' +
+            // v29 (Pho Dec 9 13:57, 3D screenshot model): header "NO n" + "Copy"
+            // TEXT button (gold pill, right); Total row left = Share + Print
+            // icons ONLY (no text, no Copy); right = "Total {amount}".
+            html += '<div class="v-batch"><div class="v-batch-no"><span>' + escHtml(b.label) + '</span>' +
+                '<button type="button" class="v-batch-copy" data-vact="copy" data-bidx="' + bidx + '" aria-label="ကူးရန်" title="ကူးရန်">Copy</button></div>' +
                 '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
                 rowsHtml +
-                '</tbody><tfoot><tr><td>Total</td><td><span class="v-tfoot-actions">' +
-                '<button type="button" class="v-tfoot-btn" data-vact="copy" data-bidx="' + bidx + '" aria-label="ကူးရန်" title="ကူးရန်">📋</button>' +
-                '<button type="button" class="v-tfoot-btn" data-vact="print" data-bidx="' + bidx + '" aria-label="Print" title="Print">🖨️</button>' +
+                '</tbody><tfoot><tr><td><span class="v-tfoot-actions">' +
                 '<button type="button" class="v-tfoot-btn" data-vact="share" data-bidx="' + bidx + '" aria-label="Share" title="Share">📤</button>' +
-                '</span>' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
+                '<button type="button" class="v-tfoot-btn" data-vact="print" data-bidx="' + bidx + '" aria-label="Print" title="Print">🖨️</button>' +
+                '</span></td><td>Total ' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
         });
         html += '</div>';
     });
