@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v25
+ * app.js — 2D Master Offline v26
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.

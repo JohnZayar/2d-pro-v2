@@ -764,3 +764,7 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .pos-table thead th { font-size: 12px; letter-spacing: .5px; }
 .v-table tbody td { border-bottom: 1px solid rgba(255,255,255,.05); }
 .v-table tbody tr:last-child td { border-bottom: none; }
+
+/* v26 — voucher action buttons under the voucher: icon-only, big (Pho Dec 9 12:57) */
+.voucher-actions { margin-top: 10px; }
+.voucher-actions .btn { font-size: 36px; line-height: 1; padding: 14px 0; min-height: 72px; }
