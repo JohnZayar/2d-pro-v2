@@ -53,6 +53,11 @@ button { font-family: inherit; }
     border: 2px solid var(--border); border-radius: 10px; outline: none;
 }
 .field-input:focus { border-color: var(--accent); }
+/* v1.0.20 (Pho Dec 9 19:20–19:21): inline new-person အဆ/ကော် defaults show
+   as placeholder text — only SLIGHTLY dim (#cbd5e1 vs input text #f1f5f9),
+   NOT the dark #475569 placeholder grey used elsewhere. Typed values stay
+   bright normal white. Inputs stay value-empty; blank အဆ = 80, blank ကော် = 0. */
+.field-input.np-def::placeholder { color: #cbd5e1; }
 .btn-primary {
     margin-top: 10px; padding: 14px; font-size: 17px; font-weight: 800;
     background: linear-gradient(135deg, var(--accent2), #0369a1); color: #fff;

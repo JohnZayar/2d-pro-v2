@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.19
+ * app.js — 2D Agent Offline v1.0.20
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=20';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=20';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=20';
+import * as db from './lib/db.js?v=21';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=21';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=21';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.19';
+const APP_VERSION = '1.0.20';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -2290,6 +2290,13 @@ window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
     }
     _inlinePrev.entry = sel.value || '';
     _inlineShow('entry', false);
+    // v1.0.20 (Pho Dec 9 19:22): the ✕ cancel button is gone, so picking
+    // another person is now the dismiss path — reset the inline inputs
+    // here like ✕ did, so a stale name/အဆ/ကော် can never leak into the
+    // next new person.
+    const _ni = $('newPlayerNameInput'); if (_ni) _ni.value = '';
+    const _mi = $('newPlayerMultInput'); if (_mi) _mi.value = '';
+    const _ci = $('newPlayerCommInput'); if (_ci) _ci.value = '';
 };
 
 window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
@@ -2302,6 +2309,11 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
     }
     _inlinePrev.board = sel.value || '';
     _inlineShow('board', false);
+    // v1.0.20 (Pho Dec 9 19:22): same dismiss-reset as the entry row —
+    // the ✕ is gone, so picking another person must clear the inputs.
+    const _bni = $('boardNewNameInput'); if (_bni) _bni.value = '';
+    const _bmi = $('boardNewMultInput'); if (_bmi) _bmi.value = '';
+    const _bci = $('boardNewCommInput'); if (_bci) _bci.value = '';
     // v1.0.7 (Pho Dec 8 13:55): switching the person re-marks the preview
     // (hedge ⬆️ vs normal) without waiting for the next keystroke.
     updateBoardPreview();
