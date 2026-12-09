@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.18
+ * app.js — 2D Agent Offline v1.0.19
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=19';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=19';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=19';
+import * as db from './lib/db.js?v=20';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=20';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=20';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.18';
+const APP_VERSION = '1.0.19';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -991,29 +991,88 @@ async function refreshEntryScreen() {
     renderPlayerPanel('entry');
 }
 
-window.onEntrySessionChange = function onEntrySessionChange(sel) {
-    if (!sel.value) return;
-    currentSessionId = sel.value;
+/** Switch the WHOLE app's working session (v1.0.19, Pho Dec 9 18:40 —
+ *  the home banner tap and the entry session select both come here).
+ *  Every screen follows the picked session: ledger + big-small + records
+ *  drop their own manual pick, the Daily date moves to the picked
+ *  session's day, and the Weekly view moves to that session's week. */
+async function switchWorkingSession(id) {
+    if (!id) return false;
+    currentSessionId = id;
     // v1.0.10 (Pho Dec 8 15:50 — ledger/big-small showed the OLD session):
-    // switching the working session in entry re-points every screen at it.
-    // A screen keeps its own picked session ONLY while the user tapped that
-    // screen's own session picker (ledger dropdown / big-small Date chip);
-    // the next entry switch follows the new working session again.
+    // switching the working session re-points every screen at it. A screen
+    // keeps its own picked session ONLY while the user tapped that screen's
+    // own session picker (ledger dropdown / big-small Date chip / records
+    // dropdown); the next working-session switch follows the new one again.
     ledgerSessManual = false;
     bsSessManual = false;
-    try { localStorage.setItem(LS_SESSION, currentSessionId); } catch (e) {}
-    refreshEntryScreen();
-    // v1.0.9: the header banner follows the picked session too (it used to
-    // stay on the old session until the next refreshSession).
-    db.get('sessions', currentSessionId).then((s) => {
-        const banner = document.getElementById('sessionBannerText');
-        if (!s || !banner || currentSessionId !== s.id) return;
-        banner.innerHTML = '📌 <b>' + escHtml(s.name || 'Session') + '</b>';
-        return _getWins(s.id).then((wins) => {
-            const _nw = newestWinNum(wins);
-            if (_nw && currentSessionId === s.id) banner.innerHTML = '📌 <b>' + escHtml(s.name || 'Session') + '</b> &nbsp;🏆 <b>' + escHtml(_nw) + '</b>';
-        });
+    recordsSessManual = false;
+    try { localStorage.setItem(LS_SESSION, id); } catch (e) {}
+    const s = await db.get('sessions', id).catch(() => null);
+    if (s) {
+        const iso = sessDateISO(s);
+        if (iso) {
+            const d = $('dailyDate');
+            if (d) d.value = iso;
+            const monday = getWeekMonday(new Date(iso + 'T00:00:00'));
+            const thisMonday = getWeekMonday(new Date());
+            weekOffset = Math.round((monday - thisMonday) / (7 * 24 * 60 * 60 * 1000));
+        }
+        updateSessionBanner(s);
+    }
+    return true;
+}
+
+/** Header banner text for a session (+ winning number when entered). */
+function updateSessionBanner(s) {
+    const banner = document.getElementById('sessionBannerText');
+    if (!s || !banner) return;
+    banner.innerHTML = '📌 <b>' + escHtml(s.name || 'Session') + '</b>';
+    _getWins(s.id).then((wins) => {
+        const _nw = newestWinNum(wins);
+        if (_nw && currentSessionId === s.id) banner.innerHTML = '📌 <b>' + escHtml(s.name || 'Session') + '</b> &nbsp;🏆 <b>' + escHtml(_nw) + '</b>';
     }).catch(() => {});
+}
+
+window.onEntrySessionChange = function onEntrySessionChange(sel) {
+    if (!sel.value) return;
+    switchWorkingSession(sel.value);
+    refreshEntryScreen();
+};
+
+/** Home banner tap (v1.0.19): the whole app's AM/PM picker. Lists every
+ *  session, newest first, the current one marked ✓. */
+window.openSessionPicker = async function openSessionPicker() {
+    const list = $('sessionPickerList');
+    const modal = $('sessionPickerModal');
+    if (!list || !modal) return;
+    const sessions = await getAgentSessions().catch(() => []);
+    if (!sessions.length) {
+        list.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
+    } else {
+        list.innerHTML = sessions.map((s) => {
+            const cur = s.id === currentSessionId;
+            return '<button class="session-picker-row' + (cur ? ' current' : '') + '" onclick="pickHomeSession(\'' + s.id + '\')"><span>📌 ' + escHtml(s.name || 'Session') + '</span><span class="sp-check">' + (cur ? '✓' : '') + '</span></button>';
+        }).join('');
+    }
+    modal.hidden = false;
+};
+
+window.closeSessionPicker = function closeSessionPicker() {
+    const modal = $('sessionPickerModal');
+    if (modal) modal.hidden = true;
+};
+
+/** Pick a session from the home banner picker — the whole app follows. */
+window.pickHomeSession = async function pickHomeSession(id) {
+    if (!id) return;
+    if (id === currentSessionId) { window.closeSessionPicker(); return; }
+    const ok = await switchWorkingSession(id);
+    window.closeSessionPicker();
+    if (ok) {
+        refreshActiveScreen();
+        showToast('✅ Session ပြောင်းပြီးပြီ');
+    }
 };
 
 /** Entry table: PENDING entries (typed, not saved yet).
@@ -1401,6 +1460,8 @@ async function refreshWinSection() {
         : 'မထည့်ရသေးပါ';
 }
 
+let recordsSessManual = false; // user changed the records screen's own session dropdown (v1.0.19, same rule as ledger v1.0.10)
+
 window.renderRecordsView = async function renderRecordsView() {
     const playerSel = $('recordsPlayer');
     const sessSel = $('recordsSession');
@@ -1431,7 +1492,10 @@ window.renderRecordsView = async function renderRecordsView() {
 
     sessSel.innerHTML = sessions.map((s) =>
         '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+    // v1.0.19 (Pho Dec 9 18:40 — home banner picks the whole app's
+    // session): follow the WORKING session unless the user changed THIS
+    // screen's own dropdown (same as the ledger v1.0.10 rule).
+    if (recordsSessManual && prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
         sessSel.value = prevSess;
     } else if (currentSessionId) {
         sessSel.value = currentSessionId;
@@ -2170,6 +2234,12 @@ window.openBoard = function openBoard() {
     _inlineShow('board', false);
     const bni = $('boardNewNameInput');
     if (bni) bni.value = '';
+    // v1.0.19: the inline အဆ/ကော် inputs reset with the name on reopen,
+    // so a stale value can never leak into the next new person.
+    const bmi = $('boardNewMultInput');
+    if (bmi) bmi.value = '';
+    const bci = $('boardNewCommInput');
+    if (bci) bci.value = '';
     $('boardModal').hidden = false;
     $('boardPreview').hidden = true;
     const ta = $('boardTextarea');
@@ -2240,12 +2310,15 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
 window.cancelInlinePlayer = function cancelInlinePlayer(which) {
     const selId = which === 'board' ? 'boardPlayer' : 'entryPlayerSelect';
     const inputId = which === 'board' ? 'boardNewNameInput' : 'newPlayerNameInput';
-    const typeId = which === 'board' ? 'boardNewTypeInput' : 'newPlayerTypeInput';
+    const multId = which === 'board' ? 'boardNewMultInput' : 'newPlayerMultInput';
+    const commId = which === 'board' ? 'boardNewCommInput' : 'newPlayerCommInput';
     _inlineShow(which, false);
-    const tsel = $(typeId);
-    if (tsel) tsel.value = 'player';
     const inp = $(inputId);
     if (inp) inp.value = '';
+    const mi = $(multId);
+    if (mi) mi.value = '';
+    const ci = $(commId);
+    if (ci) ci.value = '';
     const sel = $(selId);
     if (sel) sel.value = _inlinePrev[which] || '';
     renderPlayerPanel(which);
@@ -2255,12 +2328,19 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     const isBoard = which === 'board';
     const selId = isBoard ? 'boardPlayer' : 'entryPlayerSelect';
     const inputId = isBoard ? 'boardNewNameInput' : 'newPlayerNameInput';
-    const typeId = isBoard ? 'boardNewTypeInput' : 'newPlayerTypeInput';
-    // v1.0.8 (Pho Dec 8 14:13:20): the inline new-person takes the CHOSEN
-    // type — before this every inline person was created a bettor, so no
-    // hedge bookie could ever be made from the board (v1.0.7 bug).
-    const typeSel = $(typeId);
-    const personType = (typeSel && typeSel.value === 'akan') ? 'akan' : 'player';
+    // v1.0.19 (Pho Dec 9 18:33–18:35): inline new-person takes အဆ/ကော် at
+    // creation — blank အဆ = 80, blank ကော် = 0 (no commission), the same
+    // rule as the People-page save. Bettor-only: bettors can't be
+    // pre-created, they show up at bet time; hedge bookies are known in
+    // advance and made in the People list, so the inline type choice is
+    // gone (the v1.0.8 type select is removed in both inline rows).
+    const multId = isBoard ? 'boardNewMultInput' : 'newPlayerMultInput';
+    const commId = isBoard ? 'boardNewCommInput' : 'newPlayerCommInput';
+    const multRaw = (($(multId) || {}).value || '').trim();
+    const commRaw = (($(commId) || {}).value || '').trim();
+    const multiplier = multRaw === '' ? 80 : parseFloat(multRaw) || 80;
+    const commission = commRaw === '' ? 0 : parseFloat(commRaw) || 0;
+    const personType = 'player';
     const name = ((($(inputId) || {}).value) || '').trim();
     if (!name) { showToast('နာမည် ထည့်ပါ'); return; }
     const sel0 = $(selId);
@@ -2273,7 +2353,7 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     if (!existing) {
         try {
             await db.put('players', {
-                id: uid(), name, phone: '', commission: 0, multiplier: 80,
+                id: uid(), name, phone: '', commission, multiplier,
                 person_type: personType,
                 code: (await nextPersonCode()) || '', created: Date.now()
             });
@@ -2290,22 +2370,12 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
             const opt = document.createElement('option');
             opt.value = name;
             const opts = Array.from(s.options);
-            // v1.0.8: the new person takes the chosen type. A bettor inserts
-            // among the bettors (name order), before any akan option; an
-            // akan person appends at the BOTTOM (akan-last), purple, with
-            // the (အကန်) suffix — same as populateBoardPlayer builds them.
-            let before;
-            if (personType === 'akan') {
-                opt.dataset.akan = '1';
-                opt.style.color = '#fb923c';
-                opt.textContent = name + ' (အကန်)';
-                before = opts.find((o) => o.value === '__new__') || null;
-            } else {
-                opt.textContent = name;
-                before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
-                    || opts.find((o) => o.dataset && o.dataset.akan)
-                    || opts.find((o) => o.value === '__new__');
-            }
+            // v1.0.19: inline is bettor-only, so a new name always inserts
+            // among the bettors (name order), before any akan option.
+            opt.textContent = name;
+            const before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
+                || opts.find((o) => o.dataset && o.dataset.akan)
+                || opts.find((o) => o.value === '__new__');
             if (before) s.insertBefore(opt, before); else s.appendChild(opt);
         });
     }
@@ -2318,9 +2388,12 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     if (isBoard) updateBoardPreview();
     _inlinePrev[which] = existing ? existing.name : name;
     _inlineShow(which, false);
-    if (typeSel) typeSel.value = 'player';
     const inp = $(inputId);
     if (inp) inp.value = '';
+    const mi = $(multId);
+    if (mi) mi.value = '';
+    const ci = $(commId);
+    if (ci) ci.value = '';
     showToast(existing ? '✅ ရှိပြီးသား လူကို ရွေးပြီးပြီ' : '✅ လူ ထည့်ပြီးပြီ');
 };
 
@@ -3466,7 +3539,7 @@ function bindUI() {
     // Records (voucher) screen
     on('btnAllVoucher', 'click', () => window.toggleAllVoucher());
     on('recordsPlayer', 'change', () => window.renderRecordsView());
-    on('recordsSession', 'change', () => window.renderRecordsView());
+    on('recordsSession', 'change', () => { recordsSessManual = true; window.renderRecordsView(); });
     // Daily / Weekly
     on('dailyDate', 'change', () => window.renderDaily());
     on('dailyPlayer', 'change', () => window.renderDaily());

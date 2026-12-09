@@ -93,6 +93,17 @@ button { font-family: inherit; }
     box-shadow: var(--shadow);
 }
 .session-banner b { color: var(--yellow); }
+/* v1.0.19 (Pho Dec 9 18:40): the home banner is tappable — it opens the
+   whole-app AM/PM picker. The hint tells the user it can be tapped. */
+.session-banner-tap { cursor: pointer; }
+.session-banner-hint { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* v1.0.19: session picker list (home banner tap). Rows are buttons;
+   the current session is gold-bordered with a ✓. */
+.session-picker-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.session-picker-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #1a2436; color: #fff; font-size: 15px; text-align: left; cursor: pointer; width: 100%; }
+.session-picker-row.current { border-color: var(--yellow); background: #2a2410; }
+.session-picker-row .sp-check { color: var(--yellow); font-weight: 800; }
 
 /* ---------- Big board button ---------- */
 .btn-board {
