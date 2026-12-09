@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.20
+ * app.js — 2D Agent Offline v1.0.21
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -33,9 +33,9 @@
  * Batches keep entry order — never re-sorted — so they match what was sent.
  */
 
-import * as db from './lib/db.js?v=21';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=21';
-import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=21';
+import * as db from './lib/db.js?v=22';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=22';
+import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=22';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.20';
+const APP_VERSION = '1.0.21';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -2362,43 +2362,48 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
         const players = await getPlayers();
         existing = players.find((p) => (p.name || '').trim() === name) || null;
     }
-    if (!existing) {
-        try {
-            await db.put('players', {
-                id: uid(), name, phone: '', commission, multiplier,
-                person_type: personType,
-                code: (await nextPersonCode()) || '', created: Date.now()
-            });
-        } catch (e) { showToast('❌ သိမ်းမရပါ: ' + e.message); return; }
+    // v1.0.21 (Pho Dec 9 19:43, option A): a duplicate name is NOT silently
+    // selected anymore — warn only, the user retypes the name themselves.
+    // The row stays open with the typed values kept, focused on the name.
+    if (existing) {
+        showToast('❌ ဒီနာမည် ရှိပြီးသား — နာမည် ပြောင်းပေးပါ');
+        const dupInp = $(inputId);
+        if (dupInp) dupInp.focus();
+        return;
     }
-    if (!existing) {
-        // Append the new name to both player selects when present (entry
-        // + board share this agent's list), sorted like getPlayers sorts,
-        // keeping '+ လူသစ်…' last. No server round trip.
-        ['entryPlayerSelect', 'boardPlayer'].forEach((id) => {
-            const s = $(id);
-            if (!s) return;
-            if (Array.from(s.options).some((o) => o.value === name)) return;
-            const opt = document.createElement('option');
-            opt.value = name;
-            const opts = Array.from(s.options);
-            // v1.0.19: inline is bettor-only, so a new name always inserts
-            // among the bettors (name order), before any akan option.
-            opt.textContent = name;
-            const before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
-                || opts.find((o) => o.dataset && o.dataset.akan)
-                || opts.find((o) => o.value === '__new__');
-            if (before) s.insertBefore(opt, before); else s.appendChild(opt);
+    try {
+        await db.put('players', {
+            id: uid(), name, phone: '', commission, multiplier,
+            person_type: personType,
+            code: (await nextPersonCode()) || '', created: Date.now()
         });
-    }
+    } catch (e) { showToast('❌ သိမ်းမရပါ: ' + e.message); return; }
+    // Append the new name to both player selects when present (entry
+    // + board share this agent's list), sorted like getPlayers sorts,
+    // keeping '+ လူသစ်…' last. No server round trip.
+    ['entryPlayerSelect', 'boardPlayer'].forEach((id) => {
+        const s = $(id);
+        if (!s) return;
+        if (Array.from(s.options).some((o) => o.value === name)) return;
+        const opt = document.createElement('option');
+        opt.value = name;
+        const opts = Array.from(s.options);
+        // v1.0.19: inline is bettor-only, so a new name always inserts
+        // among the bettors (name order), before any akan option.
+        opt.textContent = name;
+        const before = opts.find((o) => o.value && o.value !== '__new__' && !(o.dataset && o.dataset.akan) && name.localeCompare(o.value) < 0)
+            || opts.find((o) => o.dataset && o.dataset.akan)
+            || opts.find((o) => o.value === '__new__');
+        if (before) s.insertBefore(opt, before); else s.appendChild(opt);
+    });
     const sel = $(selId);
-    if (sel) sel.value = existing ? existing.name : name;
+    if (sel) sel.value = name;
     renderPlayerPanel(which);
     if (!isBoard) await renderEntryTable();
     // v1.0.8: an akan person picked on the board re-marks the preview
     // (⬆️) at once, same as switching persons does.
     if (isBoard) updateBoardPreview();
-    _inlinePrev[which] = existing ? existing.name : name;
+    _inlinePrev[which] = name;
     _inlineShow(which, false);
     const inp = $(inputId);
     if (inp) inp.value = '';
@@ -2406,7 +2411,7 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     if (mi) mi.value = '';
     const ci = $(commId);
     if (ci) ci.value = '';
-    showToast(existing ? '✅ ရှိပြီးသား လူကို ရွေးပြီးပြီ' : '✅ လူ ထည့်ပြီးပြီ');
+    showToast('✅ လူ ထည့်ပြီးပြီ');
 };
 
 
