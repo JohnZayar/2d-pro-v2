@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Offline</title>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <script>
 // If app.js fails to load, show a retry message instead of a white page.
 window.addEventListener('load', () => {
@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.17 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.18 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -220,8 +220,10 @@ window.addEventListener('load', () => {
         <!-- v1.0.3 (Pho Dec 8 09:49–09:52): top row keeps ONLY 4 items —
              ‹ ပင်မ / All / Date / လူစာရင်း — one wrapping row (overflow drops
              UNDER the person picker, never overlapping, never hidden);
-             ပေါက်သီး lives in Settings now; Copy/Print/Share sit directly
-             beneath the paper. The paper fills the page below. -->
+             ပေါက်သီး lives in Settings now. v1.0.18 (Pho Dec 9, 3D Master
+             model): NO shared Copy/Print/Share row — each NO batch has its
+             own Copy pill in its header and Share + Print icons in its
+             Total row, acting on THAT NO only. The paper fills the page. -->
         <section id="screen-records" class="screenpane" hidden>
             <div class="voucher-top" id="voucherTop">
                 <div class="voucher-top-row voucher-top-main">
@@ -232,11 +234,6 @@ window.addEventListener('load', () => {
                 </div>
             </div>
             <div id="recordsViewContent" class="voucher-content"></div>
-            <div class="voucher-actions-below" id="voucherActionsBelow">
-                <button class="btn-action" onclick="copyVoucher()">📋 Copy</button>
-                <button class="btn-action" onclick="printVoucher()">🖨️ Print</button>
-                <button class="btn-action" onclick="shareVoucher()">📤 Share</button>
-            </div>
         </section>
 
         <!-- ===== SCREEN: PLAYERS ===== -->
@@ -516,7 +513,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.17</b>
+            <b id="settingsAppVersion">v1.0.18</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -545,7 +542,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
