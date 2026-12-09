@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v1
+ * app.js — 2D Master Offline v25
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -251,6 +251,7 @@ function bindUI() {
     if (window.visualViewport) window.visualViewport.addEventListener('resize', fitOpenSheets);
     $('boardBack').addEventListener('click', () => closeModal('modal-board'));
     $('boardSave').addEventListener('click', saveBoard);
+    on('boardPaste', 'click', boardPaste); // v25 — null-safe: stale cached HTML may lack the button
     on('boardClearAll', 'click', clearBoard);
     document.querySelectorAll('[data-close]').forEach((b) => {
         b.addEventListener('click', () => b.closest('.modal').classList.remove('open'));
@@ -1131,6 +1132,40 @@ function readBoardDraft() {
 }
 function clearBoardDraft() { try { localStorage.removeItem('v2_board_draft'); } catch (e) {} }
 
+/* v25 (Pho Dec 9 12:26 — Paste + Share + Print, exactly like Agent Offline
+ * v1.0.17 / Football Ledger v2.64): the board Paste button reads the
+ * clipboard through the native bridge FIRST — the APK's WebView never
+ * grants navigator.clipboard.readText(), so Paste always failed there (it
+ * only works in Chrome/web). Order: (a) APK bridge
+ * DeviceBridge.getClipboardText (native ClipboardManager, no permission),
+ * (b) navigator.clipboard.readText() (web), (c) the long-press hint toast.
+ * CRITICAL: the bridge is read ONLY when the user taps Paste — the old
+ * auto-paste on board open is REMOVED below (Pho Dec 9 no-auto-read rule:
+ * "တန်းထည့်တော့ ဘာဖြစ်ဖြစ် Paste မချလဲ ဝင်နေတာပဲ"). A bridge string
+ * (even "") is authoritative — an empty clipboard pastes nothing and
+ * does NOT fall through to readText; only a missing/throwing bridge
+ * falls through. */
+async function boardPaste() {
+    let text = null;
+    try {
+        if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.getClipboardText === 'function') {
+            try { text = window.DeviceBridge.getClipboardText(); } catch (e) { text = null; }
+        }
+        if (typeof text !== 'string') {
+            text = await navigator.clipboard.readText();
+        }
+    } catch (e) {
+        showToast('📋 Paste မရပါ — စာသားကို ဖိထားပြီး Paste နှိပ်ပါ');
+        return;
+    }
+    if (!text || !text.trim()) { showToast('📋 ကူးထားတာ မရှိပါ'); return; }
+    const ta = $('boardText');
+    if (!ta) return;
+    ta.value = (ta.value ? ta.value + '\n' : '') + text.trim();
+    renderBoardLineCheck();
+    saveBoardDraft();
+}
+
 async function openBoard(sessionId) {
     state.boardSessionId = sessionId;
     const s = state.sessions.find((x) => x.id === sessionId);
@@ -1148,16 +1183,8 @@ async function openBoard(sessionId) {
     if ($('boardAkanWrap')) $('boardAkanWrap').style.display = 'none';
     renderBoardLineCheck();
     openModal('modal-board');
-    // Auto-paste: Viber က ကူးထားတဲ့ စာရင်း ရှိ ရင် တန်း ထည့် (Paste နှိပ် စရာ မ လို)
-    try {
-        const clip = await navigator.clipboard.readText();
-        if (clip && clip.trim()) {
-            $('boardText').value = clip.trim();
-            renderBoardLineCheck();
-            saveBoardDraft();
-            showToast('📋 ကူးထားတဲ့ စာရင်း ထည့်ပြီးပြီ');
-        }
-    } catch (e) { /* clipboard blocked — Paste ခလုတ် သုံး */ }
+    // v25: NO auto-paste on board open (Pho Dec 9 no-auto-read rule — the
+    // clipboard is read ONLY when the user taps the Paste button).
     // Draft restore: app killed while copying → unsaved board text is back.
     if (!$('boardText').value.trim()) {
         const d = readBoardDraft();
@@ -3109,15 +3136,196 @@ function printVoucher() {
     window.print();
 }
 
+/* v25 — Share order (Pho Dec 9 12:26, exactly like Agent Offline v1.0.15–
+ * v1.0.17): (a) receipt IMAGE first — the plain-text share to
+ * Viber/Telegram looks messy, it must look neat like a printed voucher;
+ * (b) text share (bridge / Web Share); (c) copy fallback. Never a dead
+ * button. A cancelled share sheet returns without falling through. */
+async function shareTextBest(text, title) {
+    if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.shareText === 'function') {
+        try { window.DeviceBridge.shareText(text); return 'bridge'; } catch (e) { /* fall through to Web Share */ }
+    }
+    if (navigator.share) {
+        try { await navigator.share({ title, text }); return 'web'; } catch (e) { return 'cancelled'; }
+    }
+    const ok = await copyTextHelper(text);
+    showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
+    return 'copy';
+}
+
+function dataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+}
+
+function drawReceiptImage(model) {
+    try {
+        if (!model || typeof document === 'undefined') return null;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const W = 600, PAD = 30, LW = W - PAD * 2;
+        const fontTitle = 'bold 36px sans-serif';
+        const fontSub = '26px sans-serif';
+        const fontHead = 'bold 31px sans-serif';
+        const fontLabel = '27px sans-serif';
+        const fontRow = '30px monospace';
+        const fontTotal = 'bold 33px sans-serif';
+        const left = (text, y, font) => { ctx.font = font; ctx.textAlign = 'left'; ctx.fillText(text, PAD, y); };
+        const right = (text, y, font) => { ctx.font = font; ctx.textAlign = 'right'; ctx.fillText(text, PAD + LW, y); };
+        const center = (text, y, font) => { ctx.font = font; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, y); };
+        const sep = (y) => {
+            ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+            if (ctx.setLineDash) ctx.setLineDash([8, 6]);
+            ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(PAD + LW, y); ctx.stroke();
+            if (ctx.setLineDash) ctx.setLineDash([]);
+        };
+        const lines = [];
+        const add = (h, fn) => lines.push({ h, fn });
+        // Player names are user-typed and unbounded — shrink the head font
+        // to fit the strip instead of clipping a long name off the edge.
+        const fitFont = (font, text, maxW) => {
+            if (!ctx.measureText) return font;
+            let f = font;
+            const m = f.match(/(\d+)px/);
+            let size = m ? parseInt(m[1], 10) : 30;
+            ctx.font = f;
+            while (size > 18 && ctx.measureText(text).width > maxW) {
+                size -= 2;
+                f = font.replace(/(\d+)px/, size + 'px');
+                ctx.font = f;
+            }
+            return f;
+        };
+        add(48, (y) => center(model.title, y + 37, fontTitle));
+        if (model.sub) add(36, (y) => center(model.sub, y + 28, fontSub));
+        add(16, (y) => sep(y + 8));
+        model.sections.forEach((sec, si) => {
+            if (si > 0) add(16, (y) => sep(y + 8));
+            if (sec.head) add(42, (y) => left(sec.head, y + 32, fitFont(fontHead, sec.head, LW)));
+            sec.groups.forEach((g) => {
+                if (g.label) add(36, (y) => left(g.label, y + 28, fontLabel));
+                g.rows.forEach((r) => add(38, (y) => { left(r.num, y + 30, fontRow); right(r.amt, y + 30, fontRow); }));
+                if (g.total) add(46, (y) => { sep(y + 6); left('Total', y + 36, fontTotal); right(g.total, y + 36, fontTotal); });
+            });
+        });
+        if (model.total) {
+            add(18, (y) => sep(y + 9));
+            add(48, (y) => { left('စုစုပေါင်း', y + 37, fontTotal); right(model.total, y + 37, fontTotal); });
+        }
+        const H = PAD * 2 + lines.reduce((s, l) => s + l.h, 0);
+        canvas.width = W; canvas.height = H;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, W - 12, H - 12);
+        ctx.fillStyle = '#000';
+        let y = PAD;
+        lines.forEach((l) => { l.fn(y); y += l.h; });
+        const url = canvas.toDataURL('image/png');
+        return (typeof url === 'string' && url.indexOf('data:image/png') === 0 && url.length > 100) ? url : null;
+    } catch (e) { return null; }
+}
+
+/* v25 — Receipt model for the Share PNG: built by parsing the voucher
+ * TEXT (state.lastVoucherText), so the image carries exactly the same
+ * numbers, amounts and per-batch Totals as the shared text — only the
+ * presentation changes. Format (renderVoucherContent): player label →
+ * "NO n" → "55 500" lines or "formula (n) total" lines → "Total n" per
+ * batch; players/batches separated by blank lines. */
+function buildVoucherReceiptModel() {
+    const t = state.lastVoucherText;
+    if (!t || !t.trim()) return null;
+    const s = state.sessions.find((x) => x.id === state.voucherSessionId);
+    const sections = [];
+    let sec = null, grp = null, prevBlank = false;
+    const newGroup = () => {
+        grp = { label: '', rows: [], total: '' };
+        if (!sec) { sec = { head: '', groups: [] }; sections.push(sec); }
+        sec.groups.push(grp);
+    };
+    for (const raw of t.split('\n')) {
+        const line = raw.trim();
+        if (!line) { prevBlank = true; continue; }
+        const totalM = line.match(/^Total\s+([\d,]+)$/);
+        if (totalM) {
+            if (!grp) newGroup();
+            grp.total = totalM[1];
+            prevBlank = false;
+            continue;
+        }
+        if (/^NO\s+\d+$/.test(line)) {
+            newGroup();
+            grp.label = line;
+            prevBlank = false;
+            continue;
+        }
+        // A non-batch line after a blank line that follows a closed batch
+        // (Total already set) starts a new player section.
+        if (prevBlank && grp && grp.total) {
+            sec = { head: line, groups: [] };
+            sections.push(sec);
+            grp = null;
+            prevBlank = false;
+            continue;
+        }
+        if (!sec) {
+            sec = { head: line, groups: [] };
+            sections.push(sec);
+            prevBlank = false;
+            continue;
+        }
+        if (!grp) newGroup();
+        // Row: trailing number is the amount ("55 500", "6ထိပ် (10) 7000").
+        const rowM = line.match(/^(.*\S)\s+([\d,]+)$/);
+        if (rowM) grp.rows.push({ num: rowM[1], amt: rowM[2] });
+        else grp.rows.push({ num: line, amt: '' });
+        prevBlank = false;
+    }
+    if (!sections.length) return null;
+    return {
+        title: '🧾 ဘောက်ချာ',
+        sub: s ? sessionLabel(s) : '',
+        sections,
+        total: '',
+    };
+}
+
+async function shareImageBest(dataUrl, fileName, text, title) {
+    if (typeof window !== 'undefined' && window.DeviceBridge && typeof window.DeviceBridge.shareImage === 'function') {
+        try { if (window.DeviceBridge.shareImage(dataUrl, fileName)) return 'bridge-image'; } catch (e) { /* fall through */ }
+    }
+    try {
+        if (navigator.share && navigator.canShare) {
+            const FileCtor = (typeof File !== 'undefined') ? File : (typeof window !== 'undefined' ? window.File : undefined);
+            if (FileCtor) {
+                const file = new FileCtor([dataUrlToBlob(dataUrl)], fileName, { type: 'image/png' });
+                if (navigator.canShare({ files: [file] })) {
+                    try { await navigator.share({ files: [file], title }); return 'web-image'; }
+                    catch (e) { return 'cancelled'; }
+                }
+            }
+        }
+    } catch (e) { /* File construction failed — fall through to text share */ }
+    return await shareTextBest(text, title);
+}
+
 async function shareVoucher() {
     const t = state.lastVoucherText;
     if (!t) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
-    if (navigator.share) {
-        try { await navigator.share({ text: t }); } catch (e) { /* dismissed */ }
-    } else {
-        await copyVoucher();
-    }
+    // v25: image first, text as fallback (never a dead button).
+    const model = buildVoucherReceiptModel();
+    const dataUrl = model ? drawReceiptImage(model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', t, '🧾 ဘောက်ချာ'); return; }
+    await shareTextBest(t, '🧾 ဘောက်ချာ');
 }
+window.boardPaste = boardPaste; // harness + console
+window.buildVoucherReceiptModel = buildVoucherReceiptModel; // harness + console
+window.drawReceiptImage = drawReceiptImage; // harness + console
+window.shareImageBest = shareImageBest; // harness + console
+window.shareTextBest = shareTextBest; // harness + console
 
 /* ================= 🔴 အကျွံဂဏန်းများ (OVER-LIMIT) ================= */
 
