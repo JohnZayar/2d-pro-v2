@@ -765,6 +765,8 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .v-table tbody td { border-bottom: 1px solid rgba(255,255,255,.05); }
 .v-table tbody tr:last-child td { border-bottom: none; }
 
-/* v26 — voucher action buttons under the voucher: icon-only, big (Pho Dec 9 12:57) */
-.voucher-actions { margin-top: 10px; }
-.voucher-actions .btn { font-size: 36px; line-height: 1; padding: 14px 0; min-height: 72px; }
+/* v27 — per-voucher Total-row action icons (Pho Dec 9 13:33): inside each
+ * batch's Total row, left of the amount — small icons, no text. The v26
+ * shared bottom row is deleted; no row below the table. */
+.v-tfoot-actions { display: inline-flex; gap: 10px; margin-right: 12px; vertical-align: middle; }
+.v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 4px 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; }
