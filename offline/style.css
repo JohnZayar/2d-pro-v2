@@ -302,6 +302,13 @@ main { flex: 1; padding: 14px 12px 40px; }
 .agent-row .ptype { font-size: 11px; font-weight: 600; color: var(--accent, #38bdf8);
     border: 1px solid var(--border); border-radius: 20px; padding: 1px 8px; margin-left: 6px;
     vertical-align: middle; white-space: nowrap; }
+/* v33 (Pho Dec 9 22:10–22:11): akan = orange #fb923c. The အကန်ဒိုင် pill was
+   the SAME blue as ထိုးသား — they blended together ("ရောနေလို့"). */
+.agent-row.akan .nm { color: #fb923c; }
+.agent-row.akan .ptype { color: #fb923c; border-color: rgba(251,146,60,.65); background: rgba(251,146,60,.14); }
+/* A picked bookie shows orange in the closed select (native phone dropdowns
+   ignore per-option colors; the options also carry inline orange). */
+select.akan-picked { color: #fb923c; }
 
 /* ---------- Settings ---------- */
 .set-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px; border-bottom: 1px solid var(--border); gap: 10px; }
@@ -784,3 +791,14 @@ tr.win-row td { background: rgba(250,204,21,.15); }
  * Copy lives in the header). The v28 design (3 icons after "Total") is gone. */
 .v-tfoot-actions { display: inline-flex; gap: 6px; vertical-align: middle; flex: none; }
 .v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 4px 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; flex: none; }
+
+/* v30 — over-limit confirm bar (Pho Dec 9 21:21, option B): gold bar on the
+   over screen asking whether to deduct after sharing. */
+.over-confirm {
+    margin-top: 10px; padding: 12px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--yellow), #d97706);
+    color: #17181c;
+}
+.over-confirm b { font-size: 15px; }
+.over-confirm .small { color: #3a2f00; margin-top: 2px; }
+.over-confirm .btn-grid { margin-top: 8px; }

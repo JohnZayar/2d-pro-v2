@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v29
+ * app.js — 2D Master Offline v33
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -291,12 +291,15 @@ function bindUI() {
     $('overSession').addEventListener('change', () => { state.overSessionId = $('overSession').value; renderOverlimit(); });
     $('overCopyBtn').addEventListener('click', copyOverlimit);
     $('overToAkanBtn').addEventListener('click', sendOverToAkan);
-    $('akanBookieSelect').addEventListener('change', () => {
-        // When bookie selection changes, update all pending items to use the selected bookie
-        const bookie = ($('akanBookieSelect').value || '').trim() || null;
-        akanPending.forEach((e) => { e.player_name = bookie; });
-        renderAkanTable();
-    });
+    // v30 — the over card has its OWN bookie picker (overBookieSelect); both
+    // pickers mirror each other and retarget pending rows the same way.
+    on('overBookieSelect', 'change', () => onBookiePick(($('overBookieSelect') || {}).value, 'overBookieSelect'));
+    $('akanBookieSelect').addEventListener('change', () => onBookiePick(($('akanBookieSelect') || {}).value, 'akanBookieSelect'));
+    // v33: the board's own bookie picker is akan-only — keep its orange tint in sync on pick.
+    on('boardAkanBookie', 'change', syncAkanSelectPicked);
+    // v30 — confirm bar on the over screen (null-safe: stale HTML may lack it).
+    on('overConfirmYes', 'click', confirmOverDeduct);
+    on('overConfirmNo', 'click', discardOverConfirm);
     // Server URL UI removed (hardcoded to https://2d.skylinkvpn.stream)
 }
 
@@ -874,6 +877,8 @@ window.goBack = goBack;
 
 function switchTab(name, opts) {
     const noPush = opts && opts.noPush;
+    // v30: leaving the over-limit screen without confirming drops the pending confirm.
+    if (name !== 'akan' && currentTab === 'akan') discardOverConfirm();
     if (name !== currentTab) {
         if (!noPush) {
             navStack.push(currentTab);
@@ -1183,7 +1188,8 @@ async function openBoard(sessionId) {
     // Target: registered ထိုးသား + Agent (no akan mixing; entry board is incoming-only)
     const sel = $('boardTarget');
     let opts = '';
-    for (const a of state.agents) {
+    // v33: bettors A-B-C (sortPeopleForList puts akan last; the loop skips them anyway).
+    for (const a of sortPeopleForList(state.agents)) {
         if ((a.person_type || 'agent') === 'akan') continue;
         opts += `<option value="${escHtml(a.id)}">${escHtml(a.name)}</option>`;
     }
@@ -1452,15 +1458,16 @@ async function renderEntryPersonOptions() {
     const prev = pSel.value;
     // Pho Oct 18: options keyed by agent ID (not name) so same-name persons stay separate.
     // If duplicate names exist, show phone to distinguish.
+    // v33: bettors A-B-C (akan are excluded here by design — entry is incoming-only).
+    const bettors = (state.agents || []).filter((a) => !isAkanPerson(a) && (a.name || '').trim())
+        .sort((a, b) => nameCmp(a.name, b.name));
     const nameCount = {};
-    (state.agents || []).forEach((a) => {
-        if ((a.person_type || 'agent') === 'akan') return;
+    bettors.forEach((a) => {
         const n = (a.name || '').trim();
         if (n) nameCount[n] = (nameCount[n] || 0) + 1;
     });
     let opts = '';
-    (state.agents || []).forEach((a) => {
-        if ((a.person_type || 'agent') === 'akan') return;
+    bettors.forEach((a) => {
         const n = (a.name || '').trim();
         if (!n) return;
         const label = (nameCount[n] > 1 && a.phone) ? `${n} (${a.phone})` : n;
@@ -1722,6 +1729,7 @@ window.openAkanBoard = function openAkanBoard() {
     const bSel = $('boardAkanBookie');
     const aSel = $('akanBookieSelect');
     if (bSel && aSel) { bSel.innerHTML = aSel.innerHTML; bSel.value = aSel.value; }
+    syncAkanSelectPicked();
     if ($('boardAkanWrap')) $('boardAkanWrap').style.display = '';
     const s = state.sessions.find((x) => x.id === state.activeSessionId);
     $('boardTitle').textContent = '🔄 အကန်ဒိုင် (အထွက်) — ' + (s ? sessionLabel(s) : '');
@@ -1894,14 +1902,49 @@ function personTypeLabel(a) {
     return t === 'player' ? 'ထိုးသား' : t === 'akan' ? 'အကန်ဒိုင်' : 'Agent';
 }
 
+/** v33 (Pho Dec 9 22:10–22:11): akan = orange #fb923c + bottom + A-B-C.
+ *  The Agent စာရင်း showed the ထိုးသား and အကန်ဒိုင် pills in the SAME
+ *  blue — they blended together ("ရောနေလို့"). Akan rows/options are
+ *  orange and sort last; inside each group names sort A-B-C. Burmese
+ *  consonants sit in traditional order in Unicode (က U+1000 < တ U+1010
+ *  < န U+1014 < မ U+1019 …), so plain comparison orders Pho's names
+ *  correctly — proven in §I with his screenshot set (ကိုကိုချစ်, တုတ်ကြီး,
+ *  နော်မွေး, မမချစ်, then ချက်စု). */
+const AKAN_ORANGE = '#fb923c';
+function isAkanPerson(a) { return ((a && a.person_type) || 'agent') === 'akan'; }
+function nameCmp(x, y) { const a = (x || '').trim(), b = (y || '').trim(); return a < b ? -1 : a > b ? 1 : 0; }
+function sortPeopleForList(list) {
+    // Stable partition: bettors (name A-B-C) then akan (name A-B-C).
+    // Array.prototype.sort is stable — equal names keep insertion order.
+    return (list || []).slice().sort((a, b) => {
+        const ka = isAkanPerson(a) ? 1 : 0, kb = isAkanPerson(b) ? 1 : 0;
+        return (ka - kb) || nameCmp(a.name, b.name);
+    });
+}
+/** Tint a bookie/person <select> orange while an akan is picked (the closed
+ *  select shows the picked name in orange; the placeholder / a bettor pick
+ *  stays the default color). Native phone dropdowns ignore per-option
+ *  colors, so the select tint is the reliable signal there; options also
+ *  carry inline orange so desktop/web dropdowns show it too. */
+function syncAkanSelectPicked() {
+    ['akanBookieSelect', 'overBookieSelect', 'boardAkanBookie'].forEach((id) => {
+        const s = $(id);
+        if (!s || !s.classList) return;
+        s.classList.toggle('akan-picked', !!(s.value || '').trim());
+    });
+    const vp = $('voucherPerson');
+    if (vp && vp.classList) vp.classList.toggle('akan-picked', !!voucherAkanKeys[vp.value]);
+}
+
 function renderAgents() {
     const box = $('agentList');
     if (!state.agents.length) {
         box.innerHTML = '<div class="empty">လူ မရှိသေးပါ</div>';
         return;
     }
-    box.innerHTML = state.agents.map((a) => `
-        <div class="agent-row">
+    // v33: bettors A-B-C first, akan A-B-C last (stable partition); akan rows orange.
+    box.innerHTML = sortPeopleForList(state.agents).map((a) => `
+        <div class="agent-row${isAkanPerson(a) ? ' akan' : ''}">
             <div><div class="nm">${escHtml(a.name)} <span class="ptype">${escHtml(personTypeLabel(a))}</span></div>
             <div class="ph">${escHtml(a.phone || '')} · ကော် ${a.commission || 0}% · အလျော် ${a.payout_rate || 80}${!a.hot_open ? ' · ဟော့ ပိတ်' : ((Number(a.blocked_limit) || 0) > 0 ? ' · ဟော့ ' + formatMoney(a.blocked_limit) : ' · ဟော့ ဖွင့်')}</div></div>
             <div class="acts">
@@ -2896,6 +2939,11 @@ function fillSessionSelect(sel, selectedId) {
     ).join('');
 }
 
+// v33: which voucher-person keys are akan (set by renderVouchers) — drives the
+// orange tint of the voucher person select; renderVoucherContent re-applies it
+// on every pick change. Only renderVouchers writes it.
+let voucherAkanKeys = {};
+
 async function renderVouchers() {
     const sessSel = $('voucherSession');
     if (!state.voucherSessionId || !state.sessions.find((s) => s.id === state.voucherSessionId)) {
@@ -2921,11 +2969,17 @@ async function renderVouchers() {
         if (r.record_type === 'akan') akanKeys[k] = true;
     });
 
+    // v33: bettors A-B-C first (by display label), then akan A-B-C last; akan options orange.
+    const byLabel = (a, b) => nameCmp(voucherPersonLabel(a), voucherPersonLabel(b));
+    const sortedKeys = order.filter((k) => !akanKeys[k]).sort(byLabel)
+        .concat(order.filter((k) => akanKeys[k]).sort(byLabel));
     const pSel = $('voucherPerson');
     const prev = pSel.value;
-    pSel.innerHTML = '<option value="__all">အားလုံး</option>' + order.map((k) =>
-        `<option value="${escHtml(k)}">${akanKeys[k] ? '⬆️ ' : ''}${escHtml(voucherPersonLabel(k))}</option>`).join('');
-    pSel.value = (prev && (prev === '__all' || order.includes(prev))) ? prev : '__all';
+    pSel.innerHTML = '<option value="__all">အားလုံး</option>' + sortedKeys.map((k) =>
+        `<option value="${escHtml(k)}"${akanKeys[k] ? ' style="color:' + AKAN_ORANGE + '"' : ''}>${akanKeys[k] ? '⬆️ ' : ''}${escHtml(voucherPersonLabel(k))}</option>`).join('');
+    pSel.value = (prev && (prev === '__all' || sortedKeys.includes(prev))) ? prev : '__all';
+    voucherAkanKeys = akanKeys;
+    if (pSel.classList) pSel.classList.toggle('akan-picked', !!akanKeys[pSel.value]);
 
     renderVoucherContent();
 }
@@ -2977,6 +3031,8 @@ function voucherExpandRow(grp, winNums) {
 async function renderVoucherContent() {
     const sid = $('voucherSession').value;
     const sel = $('voucherPerson').value;
+    // v33: keep the voucher person select orange while an akan is picked.
+    if ($('voucherPerson').classList) $('voucherPerson').classList.toggle('akan-picked', !!voucherAkanKeys[sel]);
     const box = $('voucherContent');
     state.voucherBatchTexts = [];
     if (!sid) { box.innerHTML = ''; state.lastVoucherText = ''; return; }
@@ -3461,6 +3517,11 @@ async function renderOverlimit() {
 
     const sid = sessSel.value;
     state.overSessionId = sid;
+    // v30: a pending share-confirm belongs to the session it was shared for —
+    // switching sessions without confirming drops it (nothing is deducted).
+    if (overConfirm && overConfirm.sessionId !== sid) discardOverConfirm();
+    // v30: the over card's bookie picker options (same list as the akandain tab).
+    await renderAkanBookieOptions();
     const box = $('overContent');
     if (!sid) {
         box.innerHTML = '<div class="empty">ပွဲ မရှိသေးပါ</div>';
@@ -3477,11 +3538,12 @@ async function renderOverlimit() {
         return;
     }
 
+    // v31 (Pho Dec 9 21:59) — the total column is gone from the over table:
+    // number + excess only.
     box.innerHTML = '<div class="card"><table class="data">' +
-        '<tr><th>ဂဏန်း</th><th>စုစုပေါင်း</th><th>အကျွံ</th></tr>' +
+        '<tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' +
         over.map((o) =>
             '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
-            '<td>' + formatMoney(o.total) + '</td>' +
             '<td><b>' + formatMoney(o.excess) + '</b></td></tr>'
         ).join('') +
         '</table><div class="small muted mt">အနီရောင် = Limit ကျော်နေတဲ့ ဂဏန်းများ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ပါ</div></div>';
@@ -3496,21 +3558,98 @@ async function copyOverlimit() {
     showToast(ok ? '✅ အကျွံစာရင်း ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 }
 
-/** One-tap: push over-limit list into the အကန်ဒိုင် OUTGOING pending table and go there. */
+/** v30 — over-limit share text (Pho Dec 9 21:15): bookie name on top, then
+ *  the session date + AM/PM, then number+excess lines in the existing copy
+ *  format. NO Total line (Pho Dec 9 21:27: "စုစုပေါင်းမပြဘူးဖြုတ်မယ်
+ *  ဂဏန်းငွေပဲပြမယ်"). v32 (Pho Dec 9 22:03): the "ဒိုင်ကန်ရန်" header is
+ *  GONE — it goes directly to the bookie, no unnecessary words
+ *  ("ဒီမှာလဲဒါရိုက်ဒိုင်ကိုပို့မှာမို့ မလိုတာတွေမထည့်ပါနဲ့"); the date
+ *  line stays (Pho did not mark it), the name line stays. */
+function buildOverShareText(bookie, sess, over) {
+    const datePart = (sess && sess.date) || '';
+    const tt = (sess && sess.timeType) ? ' (' + sess.timeType + ')' : '';
+    const lines = [bookie];
+    if (datePart) lines.push(datePart + tt);
+    over.forEach((o) => lines.push(o.number + ' ' + o.excess));
+    return lines.join('\n');
+}
+
+/** v30 — pending share-confirm (option B, Pho Dec 9 21:21): {sessionId,
+ *  bookie, items (refs into akanPending), total} while the gold bar is up.
+ *  Nothing is deducted until ✅ is tapped. */
+let overConfirm = null;
+
+function showOverConfirmBar() {
+    const b = $('overConfirmBar');
+    if (b) b.style.display = '';
+}
+function hideOverConfirmBar() {
+    const b = $('overConfirmBar');
+    if (b) b.style.display = 'none';
+}
+
+/** v30 — share the over-limit list to the picked hedge bookie, then ask ON
+ *  THIS SCREEN whether to deduct (option B). Sharing alone saves nothing —
+ *  the old flow staged + jumped to the akandain tab and the manual Save
+ *  there was easy to forget (hedged outside, ledger still counts it). */
 async function sendOverToAkan() {
-    const t = state.lastOverText;
-    if (!t) { showToast('အကျွံ မရှိပါ'); return; }
-    const { items } = parseBoardReport(t);
-    const validItems = items.filter((it) => /^\d{2}$/.test(String(it.number)));
-    if (!validItems.length) { showToast('ထည့်တာ မမှန်ပါ'); return; }
-    const bookie = (($('akanBookieSelect') && $('akanBookieSelect').value) || '').trim() || null;
+    const bookie = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim() || null;
     if (!bookie) { showToast('❌ ဒိုင် နာမည် ရွေးပါ'); return; }
-    validItems.forEach((it) => {
-        addAkanUnique(bookie, it.number, it.amount);
-    });
-    const ok = await copyTextHelper(t);
-    await openAkandain(state.overSessionId || state.activeSessionId);
-    showToast('✅ အကန်ဒိုင်သို့ ပို့ပြီးပြီ (အထွက်)' + (ok ? ' — ကူးပြီးသား' : ''));
+    const sid = state.overSessionId || state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    // Fresh recompute — the double-send guard: rows already hedged (saved
+    // akan records net out) vanish from `over`, so a second send finds
+    // nothing to stage. No separate "already saved" skip: after a hedge,
+    // totals can grow again and the SAME number+amount can recur as
+    // genuinely-new excess — skipping it would leave Pho over-limit with
+    // no way to send it.
+    const { over } = await calcOverlimit(sid);
+    if (!over.length) { showToast('အကျွံ မရှိပါ'); return; }
+    over.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
+    const items = akanPending.filter((e) =>
+        (e.player_name || '') === bookie &&
+        over.some((o) =>
+            String(o.number).padStart(2, '0') === String(e.number).padStart(2, '0') &&
+            (Number(o.excess) || 0) === (Number(e.amount) || 0)));
+    if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
+    const sess = state.sessions.find((x) => x.id === sid);
+    const text = buildOverShareText(bookie, sess, over);
+    const total = items.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    await shareTextBest(text, '🔄 အကန်ဒိုင်');
+    overConfirm = { sessionId: sid, bookie, items, total };
+    const sub = $('overConfirmSub');
+    if (sub) sub.textContent = bookie + ' · ' + formatMoney(total) + ' · ' + items.length + ' ကွက်';
+    showOverConfirmBar();
+}
+
+/** v30 — ✅ deduct: save exactly this send's staged items in the OVER
+ *  session (not the active session — fixes the navigate-away-then-save
+ *  mismatch). The hedged rows vanish from the over list = visible proof. */
+async function confirmOverDeduct() {
+    if (!overConfirm) return;
+    const btn = $('overConfirmYes');
+    if (btn) btn.disabled = true;
+    const { sessionId, bookie, items, total } = overConfirm;
+    const r = await saveAkanEntries(items, sessionId);
+    if (btn) btn.disabled = false;
+    if (!r.ok) return; // toast already shown (locked / error); bar stays up, retry by tapping again
+    akanPending = akanPending.filter((e) => !items.includes(e));
+    overConfirm = null;
+    hideOverConfirmBar();
+    renderAkanTable();
+    await renderOverlimit();
+    showToast('✅ အထွက် သိမ်းပြီးပြီ — ' + bookie + ' ' + formatMoney(total));
+}
+
+/** v30 — ✕ / walk away: drop exactly this send's staged items; nothing is
+ *  deducted, and they never auto-save later. */
+function discardOverConfirm() {
+    if (overConfirm) {
+        akanPending = akanPending.filter((e) => !overConfirm.items.includes(e));
+        overConfirm = null;
+        renderAkanTable();
+    }
+    hideOverConfirmBar();
 }
 
 /* ================= 🔄 အကန်ဒိုင် (AKAN — OUTGOING bets, Agent-style entry) ================= */
@@ -3608,11 +3747,32 @@ async function renderAkandain() {
     renderAkanTable();
 }
 
+/** v30 — one bookie pick shared by the over card + akandain tab. Changing
+ *  the pick retargets all pending rows (as before); a pick change while a
+ *  share-confirm is pending voids that confirm (the staged rows no longer
+ *  match what was shared). */
+function onBookiePick(value, fromId) {
+    const bookie = (value || '').trim() || null;
+    if (overConfirm) discardOverConfirm();
+    ['akanBookieSelect', 'overBookieSelect'].forEach((id) => {
+        if (id === fromId) return;
+        const s = $(id);
+        if (!s) return;
+        if (Array.from(s.options || []).some((o) => o.value === (bookie || ''))) s.value = bookie || '';
+    });
+    akanPending.forEach((e) => { e.player_name = bookie; });
+    renderAkanTable();
+    syncAkanSelectPicked();
+}
+
 /** Bookie dropdown options: prior OUTGOING (akan) bookies from all sessions,
- *  plus registered အကန်ဒိုင် persons. Native <select> — reliable on phones. */
+ *  plus registered အကန်ဒိုင် persons. Native <select> — reliable on phones.
+ *  v30: the SAME list fills both the akandain tab picker and the over card
+ *  picker (overBookieSelect); each keeps its own pick, and a fresh over
+ *  picker inherits the akandain pick (last-picked bookie). */
 async function renderAkanBookieOptions() {
-    const sel = $('akanBookieSelect');
-    const prev = sel.value;
+    const sels = [$('akanBookieSelect'), $('overBookieSelect')].filter(Boolean);
+    const prevs = sels.map((s) => s.value);
     // Bookie suggestions: distinct bookie names from prior OUTGOING (akan) bets, all sessions,
     // plus registered အကန်ဒိုင် persons.
     const seen = new Set();
@@ -3630,9 +3790,20 @@ async function renderAkanBookieOptions() {
         const k = (a.name || '').trim();
         if (k && !seen.has(k)) { seen.add(k); order.push(k); }
     }
-    sel.innerHTML = '<option value="">-- အကန်ဒိုင်ရွေးရန် --</option>' +
-        order.map((k) => '<option value="' + escHtml(k) + '">' + escHtml(k) + '</option>').join('');
-    if (prev && order.includes(prev)) sel.value = prev;
+    // v33: bookies A-B-C; every option orange (they are all akan).
+    order.sort(nameCmp);
+    const html = '<option value="">-- အကန်ဒိုင်ရွေးရန် --</option>' +
+        order.map((k) => '<option value="' + escHtml(k) + '" style="color:' + AKAN_ORANGE + '">' + escHtml(k) + '</option>').join('');
+    sels.forEach((sel, i) => {
+        let prev = prevs[i];
+        if (!prev && sel.id === 'overBookieSelect') {
+            const aSel = $('akanBookieSelect');
+            prev = (aSel && aSel.value) || '';
+        }
+        sel.innerHTML = html;
+        if (prev && order.includes(prev)) sel.value = prev;
+    });
+    syncAkanSelectPicked();
 }
 
 /** Pending OUTGOING table + totals. */
@@ -3698,20 +3869,23 @@ window.submitAkanRow = async function submitAkanRow() {
     showToast('✅ ထည့်ပြီးပြီ (အထွက်)' + (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : ''));
 };
 
-/** 💾 Save — persist all pending OUTGOING entries as NEW akan batches. */
-window.saveAkanBatch = async function saveAkanBatch() {
-    if (akanSaveInFlight) return;
-    if (!akanPending.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
-    if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
-    const lkA2 = await isSessionLocked(state.activeSessionId);
-    if (lkA2.locked) { showToast('🔒 ' + lkA2.reason + ' — သိမ်း မရပါ'); return; }
-
+/** v30 — core saver: persist `entries` as akan records in `sessionId`.
+ *  Shared by the manual Save and the over-limit confirm. Returns {ok, count}. */
+async function saveAkanEntries(entries, sessionId) {
+    if (akanSaveInFlight) return { ok: false, reason: 'busy' };
+    if (!entries.length) return { ok: false, reason: 'empty' };
+    if (!sessionId) return { ok: false, reason: 'no-session' };
+    // v30: set the flag BEFORE the awaited lock check — otherwise two rapid
+    // taps both pass the guard before either sets it (double-save race).
     akanSaveInFlight = true;
     try {
+        const lk = await isSessionLocked(sessionId);
+        if (lk.locked) { showToast('🔒 ' + lk.reason + ' — သိမ်း မရပါ'); return { ok: false, reason: 'locked' }; }
+
         // Group by bookie, preserving first-appearance order
         const order = [];
         const byKey = {};
-        akanPending.forEach((e) => {
+        entries.forEach((e) => {
             const k = e.player_name || '';
             if (!byKey[k]) { byKey[k] = []; order.push(k); }
             byKey[k].push(e);
@@ -3721,9 +3895,9 @@ window.saveAkanBatch = async function saveAkanBatch() {
         for (const k of order) {
             const batchNo = 'B' + Date.now().toString(36) + count.toString(36);
             for (const e of byKey[k]) {
-                const sess2 = state.sessions.find((x) => x.id === state.activeSessionId);
+                const sess2 = state.sessions.find((x) => x.id === sessionId);
                 await createRecord('lottery_records', {
-                    session: state.activeSessionId,
+                    session: sessionId,
                     session_date: sess2 ? sess2.date : null,
                     session_timeType: sess2 ? sess2.timeType : null,
                     number: String(e.number).padStart(2, '0'),
@@ -3736,16 +3910,27 @@ window.saveAkanBatch = async function saveAkanBatch() {
                 count++;
             }
         }
-        akanPending = [];
-        renderAkanTable();
-        showToast('✅ အထွက် သိမ်းပြီးပြီ');
         await loadSessions();
         renderSessions();
         renderLedger();
+        return { ok: true, count };
     } catch (e) {
         showToast('သိမ်းမရပါ: ' + e.message);
+        return { ok: false, reason: 'error' };
     } finally {
         akanSaveInFlight = false;
+    }
+}
+
+/** 💾 Save — persist all pending OUTGOING entries as NEW akan batches. */
+window.saveAkanBatch = async function saveAkanBatch() {
+    if (!akanPending.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
+    if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const r = await saveAkanEntries(akanPending, state.activeSessionId);
+    if (r.ok) {
+        akanPending = [];
+        renderAkanTable();
+        showToast('✅ အထွက် သိမ်းပြီးပြီ');
     }
 };
 
