@@ -475,8 +475,6 @@ select.field-input { appearance: auto; }
     padding: 8px 10px; font-size: 14px;
 }
 /* v1.0.3: Copy/Print/Share sit directly beneath the voucher paper. */
-.voucher-actions-below { display: flex; gap: 6px; padding: 8px 0 0; }
-.voucher-actions-below .btn-action { flex: 1; padding: 10px 12px; font-size: 13px; white-space: nowrap; }
 #screen-records .voucher-content { flex: 1; min-height: 0; }
 .btn-action {
     background: linear-gradient(160deg, #1a2436 0%, #141d31 100%);
@@ -749,6 +747,7 @@ select.field-input { appearance: auto; }
 }
 .v-player-head b { color: var(--green); }
 .v-player-name {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
     font-size: 16px; font-weight: 800;
     padding: 4px 2px 8px;
     border-bottom: 1px solid var(--border);
@@ -757,6 +756,10 @@ select.field-input { appearance: auto; }
    shown next to the name on the voucher so same-named persons are
    distinguishable on the receipt photo. */
 .v-code { font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 1px; }
+/* Seller (agent) name, top-right of the voucher card (Pho Dec 9 15:12):
+   the name stored on the records at save time — so the bookie knows at
+   a glance whose voucher it is. Compact, no label, no clutter. */
+.v-seller { font-size: 14px; color: var(--muted); font-weight: 700; white-space: nowrap; }
 /* Receipt sheet header: session + date, so a photographed sheet is
    self-contained (which draw it belongs to). */
 .v-sheet-head { font-size: 13px; color: var(--muted); font-weight: 700; padding: 2px 2px 8px; }
@@ -776,6 +779,19 @@ select.field-input { appearance: auto; }
     border-radius: 8px;
 }
 .v-batch-head:active { background: rgba(59,130,246,.12); }
+/* Per-NO Copy pill in the batch header (Pho Dec 9, 3D Master model):
+   gold pill, TEXT "Copy" — copies THAT NO only. */
+.v-batch-copy {
+    font-size: 13px; font-weight: 800; color: var(--yellow);
+    background: rgba(251,191,36,.12);
+    border: 1px solid rgba(251,191,36,.55);
+    padding: 3px 14px; border-radius: 999px; cursor: pointer;
+    white-space: nowrap; flex-shrink: 0;
+}
+/* Per-NO Share + Print in the Total row (Pho Dec 9, 3D Master model):
+   icons left, "Total {amount}" right — each NO acts on itself only. */
+.v-tfoot-actions { display: inline-flex; gap: 10px; align-items: center; vertical-align: middle; }
+.v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; }
 .v-batch-no {
     font-size: 14px; font-weight: 800; color: #38bdf8;
     background: rgba(56,189,248,.12);
@@ -833,6 +849,7 @@ select.field-input { appearance: auto; }
 /* ---------- Print: batch structure ---------- */
 @media print {
     .pr-player { font-size: 16px; font-weight: 800; margin-top: 6px; }
+    .pr-seller { font-size: 13px; color: #666; font-weight: 600; }
     .pr-batch { font-size: 13px; font-weight: 700; margin-top: 4px; color: #333; }
     .pr-time { font-size: 11px; color: #666; font-weight: 400; }
     .pr-batch-total {
