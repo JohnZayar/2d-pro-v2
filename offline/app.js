@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v44
+ * app.js — 2D Master Offline v45
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -248,12 +248,14 @@ function bindUI() {
 
     // v37: the entry board IS the textarea — live line check on every input.
     $('entryBoardText').addEventListener('input', () => { renderEntryLineCheck(); });
-    // v44 (Agent quick-entry board): tapping the textarea makes IT the
-    // keyboard target (the boxes lose the blue .active-box border);
-    // tapping a box focuses the box instead (inline onclick).
-    // Wired directly (the element is static); the null-safe on() helper
-    // is used below for the staged table, which re-renders.
-    $('entryBoardText').addEventListener('focus', () => { entryFocusTarget = 'board'; syncEntryBoxFocus(); });
+    // v45 (Pho Dec 10 11:12 — the v44 focus bug: ONE tap on the textarea
+    // made it the keyboard target, so numpad digits landed in it
+    // ("1258869770") while the boxes stayed empty, and the tap opened
+    // the Android system keyboard because the textarea was editable):
+    // the textarea is readonly now (index.html) and there is NO focus
+    // listener here — tapping it changes nothing; the app keyboard
+    // serves ONLY the three boxes. The null-safe on() helper is used
+    // below for the staged table, which re-renders.
     // v44: tap a staged row's × to delete ONLY that row (no confirm).
     // Delegated (the tbody re-renders, so the listener lives on it):
     // only buttons carrying data-sidx delete — anything else does nothing.
@@ -1389,8 +1391,9 @@ window.entryDeleteBoardLine = entryDeleteBoardLine;
 let entrySaveInFlight = false;
 let entryBatchSeq = 0;
 // v44: the keyboard's current target — 'no' (ဂဏန်း box, default), 'amt'
-// (ဒဲ့ box), 'rev' (အပြန် box), or 'board' (the textarea). Tapping a box
-// focuses it (Agent setFocusBox pattern); tapping the textarea focuses it.
+// (ဒဲ့ box), or 'rev' (အပြန် box). Tapping a box focuses it (Agent
+// setFocusBox pattern). v45: 'board' is GONE — the textarea is readonly
+// and can never be the keyboard target (Pho Dec 10 11:12 focus bug).
 let entryFocusTarget = 'no';
 
 const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
@@ -1406,46 +1409,19 @@ const ENTRY_FORMULA_INSERT = {
     'စုံစုံ': 'စုံစုံ', 'မမ': 'မမ', 'စုံမ': 'စုံမ', 'မစုံ': 'မစုံ'
 };
 
-/** Insert text into the entry textarea at the caret (3D kb pattern). */
-function entryBoardInsert(text) {
-    const ta = $('entryBoardText');
-    if (!ta) return;
-    const st = (ta.selectionStart == null) ? ta.value.length : ta.selectionStart;
-    const en = (ta.selectionEnd == null) ? st : ta.selectionEnd;
-    ta.value = ta.value.slice(0, st) + text + ta.value.slice(en);
-    const pos = st + text.length;
-    try { ta.setSelectionRange(pos, pos); } catch (e) {}
-    renderEntryLineCheck();
-}
-
-/** ⌫ on the entry textarea: delete the selection, else the char before the caret. */
-function entryBoardBackspace() {
-    const ta = $('entryBoardText');
-    if (!ta) return;
-    const st = (ta.selectionStart == null) ? ta.value.length : ta.selectionStart;
-    const en = (ta.selectionEnd == null) ? st : ta.selectionEnd;
-    if (en > st) {
-        ta.value = ta.value.slice(0, st) + ta.value.slice(en);
-        try { ta.setSelectionRange(st, st); } catch (e) {}
-    } else if (st > 0) {
-        ta.value = ta.value.slice(0, st - 1) + ta.value.slice(st);
-        try { ta.setSelectionRange(st - 1, st - 1); } catch (e) {}
-    }
-    renderEntryLineCheck();
-}
-
 /* v44 — quick-entry boxes (2D Agent Offline pattern): the keyboard types
- *  into the FOCUSED box, or into the textarea when it is the target.
- *  The boxes are readonly (the phone keyboard never opens); tapping one
- *  focuses it (inline onclick → setEntryFocusBox); tapping the textarea
- *  focuses the textarea (bindUI focus listener). */
+ *  into the FOCUSED box. The boxes are readonly (the phone keyboard
+ *  never opens); tapping one focuses it (inline onclick →
+ *  setEntryFocusBox). v45: the textarea is readonly too and can never
+ *  be the keyboard target — tapping it changes nothing (Pho Dec 10
+ *  11:12 focus bug). */
 function entryBoxNo() { return $('entryBoxNo'); }
 function entryBoxAmt() { return $('entryBoxAmt'); }
 function entryBoxRev() { return $('entryBoxRev'); }
 
 /** Focus one of the three quick-entry boxes (Agent setFocusBox pattern):
  *  moves the blue .active-box border; the keyboard types into the focused
- *  box. 'board' means the textarea (no box is active). */
+ *  box. (v45: 'board' is gone — no call site passes it anymore.) */
 window.setEntryFocusBox = function setEntryFocusBox(boxName) {
     entryFocusTarget = boxName;
     syncEntryBoxFocus();
@@ -1475,10 +1451,9 @@ function entryClearBoxes() {
 }
 
 /** Formula key → into the ဂဏန်း box (then focus moves to ဒဲ့, Agent
- *  applyFormula), or into the textarea at the caret when it is focused. */
+ *  applyFormula). v45: never the textarea (Pho Dec 10 11:12). */
 window.entryApplyFormula = function entryApplyFormula(fName) {
     const insert = ENTRY_FORMULA_INSERT[fName] || fName;
-    if (entryFocusTarget === 'board') { entryBoardInsert(insert); return; }
     const box = entryBoxNo();
     if (!box) return;
     const cur = (box.value || '').trim();
@@ -1486,25 +1461,23 @@ window.entryApplyFormula = function entryApplyFormula(fName) {
     setEntryFocusBox('amt');
 };
 
-/** Digit key → into the focused box, or into the textarea at the caret. */
+/** Digit key → into the focused box (ဂဏန်း by default). v45: never the
+ *  textarea (Pho Dec 10 11:12). */
 window.entryAppendNum = function entryAppendNum(val) {
-    if (entryFocusTarget === 'board') { entryBoardInsert(val); return; }
     const box = entryFocusedBox();
     if (box) box.value = (box.value || '') + val;
 };
 
 window.entryBackspace = function entryBackspace() {
-    if (entryFocusTarget === 'board') { entryBoardBackspace(); return; }
     const box = entryFocusedBox();
     if (box) box.value = (box.value || '').slice(0, -1);
 };
 
-/** R key → toggles the အပြန် box between '' and 'R' (Agent toggleRVal),
- *  or inserts 'R' at the caret when the textarea is focused (v37–v43
- *  behavior). v42's "R slightly bigger in the formula row" is superseded
- *  — R now lives beside the boxes. */
+/** R key → toggles the အပြန် box between '' and 'R' (Agent toggleRVal).
+ *  v45: never inserts into the textarea (Pho Dec 10 11:12). v42's "R
+ *  slightly bigger in the formula row" is superseded — R now lives
+ *  beside the boxes. */
 window.entryToggleR = function entryToggleR() {
-    if (entryFocusTarget === 'board') { entryBoardInsert('R'); return; }
     const box = entryBoxRev();
     if (box) box.value = (box.value || '').trim() ? '' : 'R';
 };
