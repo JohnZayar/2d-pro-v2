@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v46
+ * app.js — 2D Master Offline v47
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -35,7 +35,7 @@ const state = {
     weeklyOffset: 0,
     lastVoucherText: '',
     voucherBatchTexts: [], // v27 — one plain-text voucher per batch (render order)
-    entryStaged: [], // v44 — quick-entry staged rows (ထည့်မည်); saved by Save with the textarea lines
+    entryStaged: [], // v44 — quick-entry staged rows (ထည့်မည် + Digital board modal Save); saved by the main Save
     lastOverText: '',
     syncTimer: null,
 };
@@ -246,16 +246,13 @@ function bindUI() {
     $('fabSession').addEventListener('click', openSessionModal);
     $('nsSave').addEventListener('click', saveSession);
 
-    // v37: the entry board IS the textarea — live line check on every input.
-    $('entryBoardText').addEventListener('input', () => { renderEntryLineCheck(); });
-    // v45 (Pho Dec 10 11:12 — the v44 focus bug: ONE tap on the textarea
-    // made it the keyboard target, so numpad digits landed in it
-    // ("1258869770") while the boxes stayed empty, and the tap opened
-    // the Android system keyboard because the textarea was editable):
-    // the textarea is readonly now (index.html) and there is NO focus
-    // listener here — tapping it changes nothing; the app keyboard
-    // serves ONLY the three boxes. The null-safe on() helper is used
-    // below for the staged table, which re-renders.
+    // v47 (Pho Dec 10 11:50–11:51 — entry like the Agent picture): the
+    // main entry screen has NO textarea anymore — text entry lives in the
+    // 📋 Digital board modal. The modal textarea is an editable typing
+    // surface BY DESIGN (like Agent's); it has NO focus listener here, so
+    // tapping it never changes the keyboard target — the app keyboard
+    // serves ONLY the three boxes on the main screen (v45), and the modal
+    // covers the fixed keypad while it is open (like Agent).
     // v44: tap a staged row's × to delete ONLY that row (no confirm).
     // Delegated (the tbody re-renders, so the listener lives on it):
     // only buttons carrying data-sidx delete — anything else does nothing.
@@ -264,13 +261,22 @@ function bindUI() {
         if (!b) return;
         deleteEntryStagedRow(Number(b.getAttribute('data-sidx')));
     });
-    // v39 (Pho Dec 10 08:40): tap a line-check row to delete that whole
-    // line from the textarea (no confirm). Delegated: only rows carrying
-    // data-line delete — the total row has none, so tapping it does nothing.
-    on('entryLineCheck', 'click', (e) => {
-        const row = e.target && e.target.closest ? e.target.closest('.bline[data-line]') : null;
+    // v47: Digital board modal — picker panel (delegated) + live preview
+    // on every textarea input (like Agent's board). The modal textarea is
+    // editable by design; no focus listener, no keyboard routing to it.
+    on('boardPlayerPanel', 'click', (e) => {
+        const newRow = e.target && e.target.closest ? e.target.closest('[data-new]') : null;
+        if (newRow) { openBoardNewPerson(); return; }
+        const row = e.target && e.target.closest ? e.target.closest('[data-pidx]') : null;
         if (!row) return;
-        entryDeleteBoardLine(Number(row.getAttribute('data-line')));
+        pickBoardPanelPlayer(Number(row.getAttribute('data-pidx')));
+    });
+    on('boardTextarea', 'input', () => { updateBoardPreview(); });
+    document.addEventListener('click', (e) => {
+        const panel = $('boardPlayerPanel');
+        if (!panel || panel.style.display !== 'block') return;
+        if (e.target && e.target.closest && e.target.closest('#boardPlayerFieldWrap')) return;
+        panel.style.display = 'none';
     });
     // Refit open modal sheets when the phone keyboard opens/closes.
     if (window.visualViewport) window.visualViewport.addEventListener('resize', fitOpenSheets);
@@ -595,13 +601,15 @@ function handleSharedText() {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
     const sid = state.activeSessionId || (state.sessions[0] && state.sessions[0].id);
     if (!sid) { showToast('⚠️ Session အရင် ဖွင့်ပါ'); return; }
-    // v37: the board modal is gone — the shared text goes straight into
-    // the entry tab's textarea (the entry board IS the board now).
+    // v47: the entry tab has no textarea anymore — the shared text goes
+    // into the Digital board modal (the entry board now), pre-filled with
+    // the live preview already run.
     openEntry(sid);
-    const ta = $('entryBoardText');
+    openBoard();
+    const ta = $('boardTextarea');
     if (ta) {
         ta.value = text.trim();
-        renderEntryLineCheck();
+        updateBoardPreview();
         showToast('📋 Viber စာရင်း ထည့်ပြီးပြီ — စစ်ပြီး သိမ်းပါ');
     }
 }
@@ -1280,120 +1288,31 @@ function boardLineOk(line) {
 
 /** Per-line formula check: ✅/❌ per line + per-line ကွက်/ငွေ + total (Pho Oct 26:
  * the old ✅/❌-only board could not be verified). Never guesses. */
-/** v37 (Pho Dec 10 07:51, 3D board): live per-line check for the ENTRY
- *  textarea — same ✅/❌ rows + per-line ကွက်/ငွေ + total as the old board
- *  modal's per-line check. Also drives the Save buttons.
- *  v38 (Pho Dec 10 08:17 — fix (1), 3D parity): Save is ENABLED when
- *  there is at least ONE good line and a person is picked — bad lines no
- *  longer block the Save; they stay on the board (3D's rule: only the
- *  saved green lines leave the board, red lines stay to be fixed).
- *  Save stays DISABLED with no good line or no person picked.
- *  Returns { ok, bad, count, money }. */
-function renderEntryLineCheck() {
-    const ta = $('entryBoardText');
-    const box = $('entryLineCheck');
-    const topBtn = $('entrySaveTopBtn');
-    const botBtn = $('entrySaveBottomBtn');
-    const live = $('entryLiveTotal');
-    const hint = $('entrySaveHint');
-    const empty = { ok: 0, bad: 0, count: 0, money: 0 };
-    if (!ta || !box) return empty;
-    const text = ta.value;
-    let html = '';
-    let bad = 0;
-    let okCount = 0;
-    let totCount = 0, totMoney = 0;
-    // v39 (Pho Dec 10 08:40 — "ခလုတ်ပြူးပြူးကြီးမဟုတ် ပထမလိုပဲ
-    // ဖျက်ချင်တဲ့အတန်း ထိလိုက်တာနဲ့ပျက်"): each check row is tappable
-    // to delete its whole line — a SMALL × at the row's right end (like
-    // the old pending-row ×), the whole row the tap target. The row
-    // carries its ORIGINAL line index (data-line) — empty lines are
-    // skipped in the render, so the index, not the row order, maps the
-    // row to its line. The total row has neither.
-    text.split('\n').forEach((line, i) => {
-        if (!line.trim()) return;
-        const ok = boardLineOk(line);
-        if (!ok) {
-            bad++;
-            html += `<div class="bline bad" data-line="${i}"><span class="mk">❌</span><span class="tx">${escHtml(line)}</span><span class="del">×</span></div>`;
-            return;
-        }
-        let parsed = [];
-        try { parsed = parseLine(line); } catch (e) { parsed = []; }
-        const cnt = parsed.length;
-        const money = parsed.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-        totCount += cnt; totMoney += money;
-        okCount++;
-        const amts = [...new Set(parsed.map((p) => Number(p.amount) || 0))];
-        const detail = amts.length === 1 ? `${cnt} ကွက် × ${formatMoney(amts[0])}` : `${cnt} ကွက် · ${formatMoney(money)}`;
-        html += `<div class="bline ok" data-line="${i}"><span class="mk">✅</span><span class="tx">${escHtml(line)}</span><span class="bd"> → ${detail}</span><span class="del">×</span></div>`;
-    });
-    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
-    box.innerHTML = html;
-    box.style.display = html ? '' : 'none';
-    if (live) live.textContent = totCount ? `${totCount} ကွက် · Total ${formatMoney(totMoney)}` : '';
-    const personPicked = !!($('entryPlayerSelect') && $('entryPlayerSelect').value);
-    // v44: staged rows count toward Save too — Save is enabled when there
-    // is a good textarea line OR a staged row, plus a person picked.
-    const canSave = (okCount > 0 || (state.entryStaged || []).length > 0) && personPicked;
-    if (topBtn) topBtn.disabled = !canSave;
-    if (botBtn) botBtn.disabled = !canSave;
-    if (hint) {
-        hint.textContent = !personPicked ? 'အရင် လူ ရွေးပါ' : (bad ? `❌ ${bad} လိုင်း မမှန် — သိမ်းရင် ကျန်မယ်` : '');
-    }
-    return { ok: okCount, bad, count: totCount, money: totMoney };
-}
-
-/** Delete ONE whole line from the entry textarea by its line index
- *  (v39, Pho Dec 10 08:40 — "ခလုတ်ပြူးပြူးကြီးမဟုတ် ပထမလိုပဲ
- *  ဖျက်ချင်တဲ့အတန်း ထိလိုက်တာနဲ့ပျက်": touch the line's check row and
- *  it's gone — no confirm, no big button). The index is the ORIGINAL
- *  split('\n') index the check row carries (data-line), so empty lines
- *  elsewhere in the text never shift the mapping. After deletion the
- *  caret lands at the start offset of the deleted line's position
- *  (clamped to the new text length) and the check re-renders (counts,
- *  totals, Save enablement, hint). Out-of-range index or empty text →
- *  no-op. */
-function entryDeleteBoardLine(idx) {
-    const ta = $('entryBoardText');
-    if (!ta) return;
-    const lines = String(ta.value || '').split('\n');
-    if (idx < 0 || idx >= lines.length) return;
-    let start = 0;
-    for (let k = 0; k < idx; k++) start += lines[k].length + 1;
-    lines.splice(idx, 1);
-    ta.value = lines.join('\n');
-    const pos = Math.min(start, ta.value.length);
-    try { ta.setSelectionRange(pos, pos); } catch (e) {}
-    renderEntryLineCheck();
-}
-window.entryDeleteBoardLine = entryDeleteBoardLine;
-
 /**
  Board clear-all (Pho Nov 4): one tap clears the whole board text + preview + stored draft, so reopening the board does NOT restore cleared text. No confirm. */
 
 
-/* ================= ENTRY SCREEN (ထိုးကွက် — textarea board + staged table, v44) ================= */
-// v37 (Pho Dec 10 07:51, with the 3D screenshots: "ခုထည့်ထားသလိုမဟုတ်ဘူး.
-// ပုံထဲကလိုချင်တာ ထည့်မရဘူးလား"): the entry screen IS the board — one big
-// textarea; the formula keyboard types INTO it, Paste inserts into it,
-// Save parses it straight to records (like 3D's "NO n သိမ်းပြီး").
+/* ================= ENTRY SCREEN (ထိုးကွက် — Agent quick-entry board, v47) ================= */
+// v47 (Pho Dec 10 11:50–11:51, "ဒီအတိုင်းပဲပြန်ထားလိုက်တော့"): the entry
+// screen is EXACTLY the 2D Agent Offline picture — person bar → staged
+// table → fixed keyboard. NO textarea on the main screen (v46's stacked
+// table + big empty textarea was "မသေမသပ်နဲ့"). Text entry lives in the
+// 📋 Digital board modal (see the BOARD MODAL section below).
 // v44 (Pho Dec 10 10:30–10:45 — the 3D keyboard copy was WRONG for 2D;
 // "2D ကီးဘုတ်ကဒါ / အမြန်ထိုးဘုတ်", mockup approved 10:45): the keyboard
-// is the 2D Agent Offline quick-entry board and the top board holds BOTH
-// the textarea AND a staged table ("အပေါ်ဘုတ်က တခုပဲထားလို့ရတယ်မှတ်လား").
-// The keyboard types into three boxes (ဂဏန်း/ဒဲ့/အပြန်); ထည့်မည် expands
-// the number-box formula and stages rows into the table; Save stores the
-// staged rows + the textarea's valid lines in ONE batch. Tapping the
-// textarea makes IT the keyboard target instead (v37 behavior kept).
+// is the 2D Agent Offline quick-entry board. The keyboard types into three
+// boxes (ဂဏန်း/ဒဲ့/အပြန်); ထည့်မည် expands the number-box formula and
+// stages rows into the table; Save stores the staged rows in ONE batch.
 // The v35 merge stays: the picker lists everyone (bettors first, akan
 // last); an akan pick saves outgoing.
 let entrySaveInFlight = false;
 let entryBatchSeq = 0;
 // v44: the keyboard's current target — 'no' (ဂဏန်း box, default), 'amt'
 // (ဒဲ့ box), or 'rev' (အပြန် box). Tapping a box focuses it (Agent
-// setFocusBox pattern). v45: 'board' is GONE — the textarea is readonly
-// and can never be the keyboard target (Pho Dec 10 11:12 focus bug).
+// setFocusBox pattern). v45: 'board' is GONE — the textarea was readonly
+// and could never be the keyboard target (Pho Dec 10 11:12 focus bug).
+// v47: the main screen has NO textarea at all; the Digital board modal's
+// textarea is editable by design but is never a keyboard target.
 let entryFocusTarget = 'no';
 
 const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
@@ -1412,9 +1331,11 @@ const ENTRY_FORMULA_INSERT = {
 /* v44 — quick-entry boxes (2D Agent Offline pattern): the keyboard types
  *  into the FOCUSED box. The boxes are readonly (the phone keyboard
  *  never opens); tapping one focuses it (inline onclick →
- *  setEntryFocusBox). v45: the textarea is readonly too and can never
- *  be the keyboard target — tapping it changes nothing (Pho Dec 10
- *  11:12 focus bug). */
+ *  setEntryFocusBox). v45: the textarea was readonly too and could never
+ *  be the keyboard target — tapping it changed nothing (Pho Dec 10
+ *  11:12 focus bug). v47: the main screen has NO textarea; the Digital
+ *  board modal's textarea is editable by design and is never a keyboard
+ *  target. */
 function entryBoxNo() { return $('entryBoxNo'); }
 function entryBoxAmt() { return $('entryBoxAmt'); }
 function entryBoxRev() { return $('entryBoxRev'); }
@@ -1482,6 +1403,15 @@ window.entryToggleR = function entryToggleR() {
     if (box) box.value = (box.value || '').trim() ? '' : 'R';
 };
 
+/** The Save gate (v46, kept in v47): the top Save is DISABLED whenever the
+ *  staged table is empty and ENABLED once a row is staged. Called from
+ *  renderEntryStagedTable (every render path) and directly where the table
+ *  is not re-rendered. */
+function syncEntrySaveGate() {
+    const topBtn = $('entrySaveTopBtn');
+    if (topBtn) topBtn.disabled = !(state.entryStaged || []).length;
+}
+
 /** Render the staged (pending) table — one row per staged item (Agent
  *  table shape, no formula grouping: a formula expands to its
  *  numbers, one row each). Akan rows show ⬆️ + orange name. The × on a
@@ -1492,17 +1422,18 @@ function renderEntryStagedTable() {
     const staged = state.entryStaged || [];
     if (!staged.length) {
         body.innerHTML = '<tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>';
-        return;
+    } else {
+        body.innerHTML = staged.map((e, i) => {
+            const akan = (e.record_type || 'pos') === 'akan';
+            return '<tr>' +
+                '<td' + (akan ? ' class="akan-name"' : '') + '>' + (akan ? '⬆️ ' : '') + escHtml(e.person_name || '') + '</td>' +
+                '<td class="cell-no">' + escHtml(e.number) + '</td>' +
+                '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
+                '<td class="cell-del"><button class="rec-del" data-sidx="' + i + '" title="ဖျက်မည်">×</button></td>' +
+                '</tr>';
+        }).join('');
     }
-    body.innerHTML = staged.map((e, i) => {
-        const akan = (e.record_type || 'pos') === 'akan';
-        return '<tr>' +
-            '<td' + (akan ? ' class="akan-name"' : '') + '>' + (akan ? '⬆️ ' : '') + escHtml(e.person_name || '') + '</td>' +
-            '<td class="cell-no">' + escHtml(e.number) + '</td>' +
-            '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
-            '<td class="cell-del"><button class="rec-del" data-sidx="' + i + '" title="ဖျက်မည်">×</button></td>' +
-            '</tr>';
-    }).join('');
+    syncEntrySaveGate();
 }
 
 /** Delete ONE staged row by index (no confirm) and re-render the table
@@ -1512,13 +1443,13 @@ function deleteEntryStagedRow(i) {
     if (i < 0 || i >= staged.length) return;
     staged.splice(i, 1);
     renderEntryStagedTable();
-    renderEntryLineCheck();
+    syncEntrySaveGate();
 }
 window.deleteEntryStagedRow = deleteEntryStagedRow; // harness + console
 
 /** ထည့်မည် — expand the number-box formula and stage rows into the
  *  pending table (Agent submitEntry, same shape). Nothing is saved yet;
- *  Save stores the staged rows + the textarea's valid lines in ONE batch.
+ *  Save stores the staged rows in ONE batch.
  *  Amount-0 rule (v42) applies here too: no amount → toast, nothing staged. */
 window.submitEntryStage = async function submitEntryStage() {
     const selId = $('entryPlayerSelect') ? $('entryPlayerSelect').value : null;
@@ -1573,7 +1504,7 @@ window.submitEntryStage = async function submitEntryStage() {
     }
     entryClearBoxes();
     renderEntryStagedTable();
-    renderEntryLineCheck();
+    syncEntrySaveGate();
     const skipped = invalidLines.length + (items.length - validItems.length) + (validItems.length - allowed.length);
     showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') +
         (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : '') + blkMsg);
@@ -1679,7 +1610,7 @@ window.pickEntryPanelPlayer = function pickEntryPanelPlayer(idx) {
 function onEntryPersonPicked() {
     syncEntryOutBadge();
     syncAkanSelectPicked();
-    renderEntryLineCheck();
+    syncEntrySaveGate();
     updateEntryLast();
 }
 
@@ -1723,7 +1654,7 @@ async function renderEntry() {
 
     await renderEntryPersonOptions();
     renderEntryPlayerPanel();
-    renderEntryLineCheck();
+    syncEntrySaveGate();
     renderEntryStagedTable();
     await updateEntryLast();
 }
@@ -1787,48 +1718,28 @@ async function isSessionLocked(sessionId) {
     return { locked: false };
 }
 
-/** 💾 Save — parse the entry textarea and persist records DIRECTLY for
- *  the picked person (v37, 3D board model). One batch number per Save.
- *  v38 (Pho Dec 10 08:17 — fix (1), 3D parity): mirrors 3D's saveBtn —
- *  only the VALID lines are saved; the INVALID lines STAY in the textarea
- *  so they can be fixed and resubmitted ("only the saved green lines
- *  leave the board"). The hot filter (filterBoardItems) applies like the
- *  old board Save. record_type follows the pick (bettor → 'pos', akan →
- *  'akan'). The toast shows the voucher number ("NO n သိမ်းပြီး") plus how
- *  many bad lines remain ("❌ M လိုင်း ကျန်"). */
+/** v47 (Pho Dec 10 11:50-11:51 - entry like the Agent picture): Main
+ *  Save stores STAGED ROWS ONLY in one batch (one NO). The textarea-lines
+ *  merge is GONE - text entry lives in the Digital board modal and its
+ *  Save already stages everything into the table (bad lines stay in the
+ *  modal). Staged rows carry their own person (stamped at stage time), so
+ *  Save works even when the picker is now empty. record_type follows the
+ *  staged row (bettor -> 'pos', akan -> 'akan'). The toast shows the voucher
+ *  number ("NO n သိမ်းပြီး"). */
 window.saveEntryBatch = async function saveEntryBatch() {
     if (entrySaveInFlight) return;
-    const selId = $('entryPlayerSelect') ? $('entryPlayerSelect').value : null;
-    const selAgent = selId ? (state.agents || []).find((a) => a.id === selId) : null;
     // v44: staged rows carry their OWN person (stamped at stage time), so
-    // a Save with staged rows works even when the picker is now empty —
-    // the textarea lines, though, belong to the currently picked person.
+    // a Save with staged rows works even when the picker is now empty.
     const staged = state.entryStaged || [];
-    if (!selAgent && !staged.length) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
+    if (!staged.length) { showToast('ထည့်တာ မမှန်ပါ — စစ်ပါ'); return; }
     if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     const lk = await isSessionLocked(state.activeSessionId);
     if (lk.locked) { showToast('🔒 ' + lk.reason + ' — သိမ်း မရပါ'); return; }
-    let okItems = [], badLines = [];
-    let allowed = [], blkMsg = '';
-    if (selAgent) {
-        const text = ($('entryBoardText') && $('entryBoardText').value) || '';
-        ({ okItems, badLines } = parseBoardLines(text));
-        ({ allowed, blkMsg } = filterBoardItems(okItems, selAgent, state.activeSessionId));
-    }
-    if (!staged.length && !allowed.length) {
-        if (okItems.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
-        showToast('ထည့်တာ မမှန်ပါ — စစ်ပါ'); return;
-    }
-    // v35 (Agent Offline / 3D model): the picked person's role decides the
-    // direction — an akan pick saves OUTGOING rows (record_type 'akan').
-    const rType = selAgent ? (isAkanPerson(selAgent) ? 'akan' : 'pos') : null;
 
     entrySaveInFlight = true;
     try {
-        // v44: one batch per (session, person) — the normal case (staged
-        // rows + textarea lines for the same picked person in the active
-        // session) is exactly ONE batch, one NO (Agent savePendingBatch
-        // grouping). Staged rows keep their own person/session.
+        // v44: one batch per (session, person) - staged rows keep their own
+        // person/session (Agent savePendingBatch grouping).
         const groups = new Map();
         const sessOf = (sessId) => state.sessions.find((x) => x.id === sessId);
         for (const e of staged) {
@@ -1836,11 +1747,6 @@ window.saveEntryBatch = async function saveEntryBatch() {
             const k = sessId + '|' + e.person_id;
             if (!groups.has(k)) groups.set(k, { session: sessId, personId: e.person_id, personName: e.person_name, items: [] });
             groups.get(k).items.push({ number: e.number, amount: e.amount, formula_text: e.formula_text || '', record_type: e.record_type || 'pos' });
-        }
-        if (selAgent) {
-            const k = state.activeSessionId + '|' + selAgent.id;
-            if (!groups.has(k)) groups.set(k, { session: state.activeSessionId, personId: selAgent.id, personName: selAgent.name || '', items: [] });
-            for (const it of allowed) groups.get(k).items.push({ number: it.number, amount: it.amount, formula_text: it.formula_text || '', record_type: rType });
         }
         for (const g of groups.values()) {
             const batchNo = 'B' + Date.now().toString(36) + (entryBatchSeq++).toString(36);
@@ -1862,12 +1768,12 @@ window.saveEntryBatch = async function saveEntryBatch() {
             }
         }
         // NO number for the toast = the primary person's batch count in
-        // the active session now (the picked person, else the first staged
-        // person — the voucher numbers batches per person in
-        // first-appearance order, so the batch just saved is the last).
-        const primaryId = selAgent ? selAgent.id : (staged[0] ? staged[0].person_id : null);
-        const primaryName = selAgent ? selAgent.name : (staged[0] ? staged[0].person_name : '');
-        const primaryAkan = selAgent ? (rType === 'akan') : (staged.length > 0 && (staged[0].record_type || 'pos') === 'akan');
+        // the active session now (the first staged person - the voucher
+        // numbers batches per person in first-appearance order, so the
+        // batch just saved is the last).
+        const primaryId = staged[0] ? staged[0].person_id : null;
+        const primaryName = staged[0] ? staged[0].person_name : '';
+        const primaryAkan = staged.length > 0 && (staged[0].record_type || 'pos') === 'akan';
         let noNum = 1;
         try {
             const recs = await db.query('lottery_records', 'by_session', state.activeSessionId);
@@ -1876,16 +1782,15 @@ window.saveEntryBatch = async function saveEntryBatch() {
             recs.forEach((r) => { if (voucherPersonKey(r) === key) batches.add(String(r.batch_no)); });
             noNum = batches.size || 1;
         } catch (e) { noNum = 1; }
-        // v44: the staged table clears; the textarea keeps only its bad
-        // lines (when a person was picked — otherwise the text is untouched).
+        // v47: the staged table clears (the gate disables Save again via
+        // renderEntryStagedTable); there is no textarea to keep bad lines in.
         state.entryStaged = [];
         renderEntryStagedTable();
-        if (selAgent) $('entryBoardText').value = badLines.length ? badLines.join('\n') : '';
-        renderEntryLineCheck();
+        syncEntrySaveGate();
         await updateEntryLast();
         const panel = $('entryPlayerPanel');
         if (panel) panel.style.display = 'none';
-        showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : '') + (selAgent && badLines.length ? ' — ❌ ' + badLines.length + ' လိုင်း ကျန်' : '') + blkMsg);
+        showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : ''));
         await loadSessions();
         renderSessions();
         renderLedger();
@@ -1896,22 +1801,284 @@ window.saveEntryBatch = async function saveEntryBatch() {
     }
 };
 
-/** v37 (Pho Dec 10 07:51 — 3D's ONE board: keyboard + Paste both work on
- *  the entry board itself): the Paste button APPENDS the clipboard text to
- *  the entry textarea (like 3D's Paste + the old board Paste) — it does
- *  NOT stage rows directly. Reads the clipboard ONLY on tap
- *  (readClipboardOnTap: bridge first, then readText; a bridge string,
- *  even "", is authoritative). */
-window.entryPaste = async function entryPaste() {
+
+
+/* ================= 📋 DIGITAL BOARD MODAL (ဒီဂျစ်တယ်ဘုတ် — v47) ================= */
+// v47 (Pho Dec 10 11:50-11:51 — "ဒီအတိုင်းပဲပြန်ထားလိုက်တော့" +
+// "သူ့ဒီဂျစ်တယ်ဘုတ်ထဲပဲပေါ်လို့မရဘူးလား 3Dလို"): text entry moved OUT of
+// the main entry screen into a Digital board modal, copied from the 2D
+// Agent Offline pattern (#boardModal, opened by the 📋 button, onclick
+// openBoard()). Own person picker (akan orange + inline new-person,
+// bettor-only like Agent) + editable textarea + live ✅/❌ preview + total
+// + buttons အကုန်ဖျက် | Paste | 💾 Save. Modal Save parses the textarea
+// lines and stages valid items into the staged table (same staging rules
+// as ထည့်မည်: amount-0 blocked, session hot-number filter, akan direction
+// from the picked person, formula expansion); bad lines stay in the modal
+// textarea for fixing. Modal Paste is tap-only, native bridge first.
+// The modal textarea is an editable typing surface BY DESIGN (like
+// Agent's) — the app keyboard still serves only the three boxes on the
+// main screen; the modal covers the fixed keypad while open (like Agent),
+// and there is NO focus listener routing keys to the textarea.
+let boardSaveInFlight = false;
+
+/** Open the Digital board modal (📋 button). Resets the modal textarea +
+ *  preview, (re)builds the modal picker, closes its panel + inline row. */
+window.openBoard = function openBoard() {
+    if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    populateBoardPlayer();
+    const bp = $('boardPlayerPanel');
+    if (bp) bp.style.display = 'none';
+    const row = $('boardNewPlayerInline');
+    if (row) row.style.display = 'none';
+    ['boardNewNameInput', 'boardNewMultInput', 'boardNewCommInput'].forEach((id) => { const el = $(id); if (el) el.value = ''; });
+    const ta = $('boardTextarea');
+    if (ta) ta.value = '';
+    updateBoardPreview();
+    openModal('boardModal');
+    if (ta) setTimeout(() => { try { ta.focus(); } catch (e) {} }, 100);
+};
+window.closeBoard = function closeBoard() { closeModal('boardModal'); };
+
+/** Build the modal picker's hidden select: placeholder first, then
+ *  bettors A-B-C, then akan A-B-C (orange + (အကန်) suffix). Mirrors
+ *  renderEntryPersonOptions; keeps the previous board pick when it still
+ *  exists, else falls back to the entry pick, else the first person. */
+function populateBoardPlayer() {
+    const sel = $('boardPlayerSelect');
+    if (!sel) return;
+    const prev = sel.value;
+    const entrySel = $('entryPlayerSelect');
+    const entryId = entrySel ? entrySel.value : null;
+    // Same people, same order, same labels as renderEntryPersonOptions
+    // (bettors A-B-C, akan last; duplicate names show the phone).
+    const people = sortPeopleForList((state.agents || []).filter((a) => (a.name || '').trim()));
+    const nameCount = {};
+    people.forEach((a) => { const n = (a.name || '').trim(); if (n) nameCount[n] = (nameCount[n] || 0) + 1; });
+    let opts = '';
+    people.forEach((a) => {
+        const n = (a.name || '').trim();
+        if (!n) return;
+        const akan = isAkanPerson(a);
+        const label = (nameCount[n] > 1 && a.phone) ? n + ' (' + a.phone + ')' : n;
+        opts += '<option value="' + escHtml(a.id) + '"' + (akan ? ' data-akan="1" style="color:' + AKAN_ORANGE + '"' : '') + '>' + escHtml(label) + (akan ? ' (အကန်)' : '') + '</option>';
+    });
+    sel.innerHTML = '<option value="" disabled>-- ထိုးသား ရွေးပါ --</option>' + opts;
+    const ids = people.map((a) => a.id);
+    const pick = ids.includes(prev) ? prev : (ids.includes(entryId) ? entryId : (ids[0] || ''));
+    sel.value = pick;
+    syncAkanSelectPicked();
+    renderBoardPlayerPanel();
+}
+window.populateBoardPlayer = populateBoardPlayer;
+
+/** Render the modal picker's custom panel (like renderEntryPlayerPanel):
+ *  gold "+ လူသစ်…" FIRST (v43 order), then bettors A-B-C, then akan
+ *  A-B-C orange with (အကန်) suffix. The closed field tints orange when
+ *  an akan is picked. */
+function renderBoardPlayerPanel() {
+    const sel = $('boardPlayerSelect');
+    const field = $('boardPlayerField');
+    const panel = $('boardPlayerPanel');
+    if (!sel || !field || !panel) return;
+    const cur = sel.value || '';
+    const curOpt = Array.from(sel.options || []).find((o) => o.value === cur);
+    field.textContent = ((curOpt && curOpt.value ? curOpt.textContent : '') || '-- ထိုးသား ရွေးပါ --') + ' ▾';
+    field.style.color = (curOpt && curOpt.dataset && curOpt.dataset.akan === '1') ? '#fb923c' : '';
+    // v43 order: "+ လူသစ်…" FIRST (new people are entered in a hurry).
+    let html = '<div class="panel-row new" data-new="1">+ လူသစ်…</div>';
+    Array.from(sel.options || []).forEach((o, idx) => {
+        if (!o.value) return; // skip the placeholder option
+        const hl = o.value === cur ? ' cur' : '';
+        const akan = (o.dataset && o.dataset.akan === '1') ? ' akan' : '';
+        html += '<div class="panel-row' + hl + akan + '" data-pidx="' + idx + '">' + escHtml(o.textContent) + '</div>';
+    });
+    panel.innerHTML = html;
+}
+window.renderBoardPlayerPanel = renderBoardPlayerPanel;
+
+/** Toggle the modal picker panel (📋 field tap). */
+window.toggleBoardPlayerPanel = function toggleBoardPlayerPanel() {
+    const panel = $('boardPlayerPanel');
+    if (!panel) return;
+    if (panel.style.display === 'block') { panel.style.display = 'none'; return; }
+    populateBoardPlayer();
+    panel.style.display = 'block';
+};
+
+/** Pick a person from the modal panel (data-pidx = the OPTION index,
+ *  exactly like pickEntryPanelPlayer: 0 = placeholder, 1.. = people).
+ *  Hides the inline new-person row + clears it (Agent dismiss-by-picking). */
+function pickBoardPanelPlayer(idx) {
+    const sel = $('boardPlayerSelect');
+    if (!sel || !sel.options[idx]) return;
+    const row = $('boardNewPlayerInline');
+    if (row) row.style.display = 'none';
+    ['boardNewNameInput', 'boardNewMultInput', 'boardNewCommInput'].forEach((id) => { const el = $(id); if (el) el.value = ''; });
+    sel.value = sel.options[idx].value;
+    const panel = $('boardPlayerPanel');
+    if (panel) panel.style.display = 'none';
+    onBoardPlayerPicked();
+    renderBoardPlayerPanel();
+}
+
+/** After a modal-picker pick: sync the orange tint + refresh the preview
+ *  (the preview's ⬆️ depends on the picked person's direction). */
+function onBoardPlayerPicked() {
+    syncAkanSelectPicked();
+    updateBoardPreview();
+}
+
+/** Show the modal's inline new-person row (bettor-only, like Agent's
+ *  inline row): Name + payout rate + commission %, nothing else. */
+window.openBoardNewPerson = function openBoardNewPerson() {
+    const panel = $('boardPlayerPanel');
+    if (panel) panel.style.display = 'none';
+    const row = $('boardNewPlayerInline');
+    if (!row) return;
+    row.style.display = 'flex';
+    const nm = $('boardNewNameInput');
+    if (nm) setTimeout(() => { try { nm.focus(); } catch (e) {} }, 60);
+};
+
+/** Confirm the modal's inline new-person row (bettor-only, quick form:
+ *  Name + payout (blank → 80) + commission % (blank → 0); later edits
+ *  happen in the People list). Duplicate name warns and keeps the row
+ *  open; blank name toasts and creates nothing. After save, the new
+ *  person is auto-selected in the modal picker. */
+window.confirmBoardInlinePerson = async function confirmBoardInlinePerson() {
+    const nm = $('boardNewNameInput');
+    const multEl = $('boardNewMultInput');
+    const commEl = $('boardNewCommInput');
+    const name = nm ? nm.value.trim() : '';
+    if (!name) { showToast('အမည် ထည့်ပါ'); return; }
+    if ((state.agents || []).some((a) => (a.name || '').trim() === name)) {
+        showToast('❌ ဒီနာမည် ရှိပြီးသား — နာမည် ပြောင်းပေးပါ');
+        if (nm) setTimeout(() => { try { nm.focus(); } catch (e) {} }, 60);
+        return;
+    }
+    const payout = multEl && multEl.value.trim() !== '' ? Number(multEl.value) : 80;
+    const comm = commEl && commEl.value.trim() !== '' ? Number(commEl.value) : 0;
+    const created = await createRecord('agents', {
+        name, type: 'agent', phone: '', hot: 'closed', limit: 0,
+        payoutRate: payout, comm,
+    });
+    await loadAgents();
+    await renderEntryPersonOptions();
+    renderEntryPlayerPanel();
+    populateBoardPlayer();
+    const sel = $('boardPlayerSelect');
+    if (sel && created && created.id) {
+        sel.value = created.id;
+        onBoardPlayerPicked();
+        renderBoardPlayerPanel();
+    }
+    const row = $('boardNewPlayerInline');
+    if (row) row.style.display = 'none';
+    ['boardNewNameInput', 'boardNewMultInput', 'boardNewCommInput'].forEach((id) => { const el = $(id); if (el) el.value = ''; });
+    showToast('✅ ' + name + ' ထည့်ပြီး');
+};
+
+/** Live preview for the modal textarea (like Agent's updateBoardPreview):
+ *  one ✅/❌ row per non-empty line (ကွက် + ငွေ per line, ⬆️ when the
+ *  picked person is an akan) + a total row. Empty textarea hides the box. */
+function updateBoardPreview() {
+    const ta = $('boardTextarea');
+    const box = $('boardPreview');
+    if (!ta || !box) return;
+    const text = ta.value;
+    if (!text.trim()) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const bSel = $('boardPlayerSelect');
+    const bOpt = bSel && bSel.options ? bSel.options[bSel.selectedIndex] : null;
+    const isHedge = !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
+    let html = '';
+    let totCount = 0, totMoney = 0;
+    for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        const ok = boardLineOk(line);
+        let extra = '';
+        if (ok) {
+            try {
+                const parsed = parseLine(line);
+                const total = parsed.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                totCount += parsed.length;
+                totMoney += total;
+                extra = ' <span class="bd">(' + parsed.length + ') ' + (isHedge ? '⬆️ ' : '') + formatMoney(total) + '</span>';
+            } catch (e) {}
+        }
+        html += '<div class="bline ' + (ok ? 'ok' : 'bad') + '"><span class="mk">' + (ok ? '✅' : '❌') + '</span><span class="tx">' + escHtml(line) + extra + '</span></div>';
+    }
+    if (totCount) html += '<div class="bline total"><span class="tx">စုစုပေါင်း: ' + totCount + ' ကွက် · ' + (isHedge ? '⬆️ ' : '') + formatMoney(totMoney) + '</span></div>';
+    box.style.display = '';
+    box.innerHTML = html;
+}
+
+/** Modal Paste (tap-only): bridge first via readClipboardOnTap, appends
+ *  into the modal textarea + updates the preview. Nothing is saved yet. */
+window.pasteToBoard = async function pasteToBoard() {
     const text = await readClipboardOnTap();
     if (text === null) return;
     if (!text || !text.trim()) { showToast('📋 ကူးထားတာ မရှိပါ'); return; }
-    const ta = $('entryBoardText');
+    const ta = $('boardTextarea');
     if (!ta) return;
     ta.value = (ta.value ? ta.value + '\n' : '') + text.trim();
-    renderEntryLineCheck();
+    updateBoardPreview();
 };
 
+/** Clear the modal textarea + preview (အကုန်ဖျက်). No confirm. */
+window.clearBoard = function clearBoard() {
+    const ta = $('boardTextarea');
+    if (ta) ta.value = '';
+    updateBoardPreview();
+};
+
+/** Modal Save (💾): parse the modal textarea lines and STAGE the valid
+ *  items into the staged table (same staging rules as ထည့်မည်: amount-0
+ *  blocked, session hot-number filter, akan direction from the picked
+ *  person, formula expansion). Bad lines stay in the modal textarea for
+ *  fixing; when every line is good the modal closes to the table showing
+ *  the rows. Nothing is saved to records yet — the main 💾 Save does that. */
+window.saveBoard = async function saveBoard() {
+    if (boardSaveInFlight) return;
+    if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    const lk = await isSessionLocked(state.activeSessionId);
+    if (lk.locked) { showToast('🔒 ' + lk.reason + ' — တင် မရပါ'); return; }
+    const ta = $('boardTextarea');
+    const text = ta ? ta.value : '';
+    if (!text.trim()) { showToast('စာရွက် လွတ်နေတယ်'); return; }
+    const selId = $('boardPlayerSelect') ? $('boardPlayerSelect').value : null;
+    const selAgent = selId ? (state.agents || []).find((a) => a.id === selId) : null;
+    if (!selAgent) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
+    boardSaveInFlight = true;
+    try {
+        const { okItems, badLines } = parseBoardLines(text);
+        if (!okItems.length) { showToast('❌ ဝင်မယ့် လိုင်း မရှိပါ'); return; }
+        const { allowed, blkMsg } = filterBoardItems(okItems, selAgent, state.activeSessionId);
+        if (!allowed.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
+        const rType = isAkanPerson(selAgent) ? 'akan' : 'pos';
+        const staged = state.entryStaged || (state.entryStaged = []);
+        for (const it of allowed) {
+            staged.push({
+                person_id: selAgent.id, person_name: selAgent.name || '',
+                number: String(it.number).padStart(2, '0'), amount: Number(it.amount) || 0,
+                formula_text: it.formula_text || '', fromFormula: !!it._fromFormula,
+                record_type: rType, session: state.activeSessionId,
+            });
+        }
+        renderEntryStagedTable();
+        if (badLines.length) {
+            ta.value = badLines.join('\n');
+            updateBoardPreview();
+            showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg);
+        } else {
+            ta.value = '';
+            updateBoardPreview();
+            closeModal('boardModal');
+            showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' — 💾 Save နှိပ်မှ သိမ်းမယ်' + blkMsg);
+        }
+    } finally {
+        boardSaveInFlight = false;
+    }
+};
 
 /* ================= LEDGER ================= */
 
@@ -2112,11 +2279,12 @@ function syncAkanSelectPicked() {
         s.classList.toggle('akan-picked', !!(s.value || '').trim());
     });
     // Merged pickers (v35: entry takes everyone; v37: the entry picker is
-    // a custom button + panel — the hidden select still owns the state):
-    // tint only when the picked OPTION is an akan person (data-akan="1",
+    // a custom button + panel — the hidden select still owns the state;
+    // v47: the Digital board modal picker is merged the same way): tint
+    // only when the picked OPTION is an akan person (data-akan="1",
     // Agent Offline's paintPersonSelect pattern — native phone dropdowns
     // ignore per-option colors, so the closed select carries the orange).
-    ['entryPlayerSelect'].forEach((id) => {
+    ['entryPlayerSelect', 'boardPlayerSelect'].forEach((id) => {
         const s = $(id);
         if (!s || !s.classList) return;
         const opt = s.options ? s.options[s.selectedIndex] : null;
@@ -3694,7 +3862,12 @@ async function shareVoucher() {
 window.readClipboardOnTap = readClipboardOnTap; // harness + console (v36)
 window.parseBoardLines = parseBoardLines; // harness + console (v36)
 window.filterBoardItems = filterBoardItems; // harness + console (v36)
-window.renderEntryLineCheck = renderEntryLineCheck; // harness + console (v37)
+window.updateBoardPreview = updateBoardPreview; // harness + console (v47)
+window.openBoard = openBoard; // harness + console (v47)
+window.saveBoard = saveBoard; // harness + console (v47)
+window.pasteToBoard = pasteToBoard; // harness + console (v47)
+window.clearBoard = clearBoard; // harness + console (v47)
+window.closeBoard = closeBoard; // harness + console (v47)
 window.renderEntryPlayerPanel = renderEntryPlayerPanel; // harness + console (v37)
 window.onEntryPersonPicked = onEntryPersonPicked; // harness + console (v37)
 window.updateEntryLast = updateEntryLast; // harness + console (v37)

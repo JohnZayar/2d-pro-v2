@@ -568,26 +568,9 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     border: none; box-shadow: 0 4px 12px rgba(2,132,199,.4);
 }
 
-/* ---------- Entry board (v37, 3D-style textarea) ---------- */
-.entry-board-wrap { flex: 1 1 auto; min-height: 200px; margin-top: 8px; display: flex; flex-direction: column; }
-.entry-board-text {
-    flex: 1 1 auto; width: 100%; min-height: 220px; resize: vertical;
-    padding: 12px; background: var(--card); color: var(--text);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    font-family: ui-monospace, Menlo, monospace; font-size: 16px; line-height: 1.5;
-    outline: none;
-}
-.entry-board-text:focus { border-color: var(--accent); }
-.entry-status-row {
-    display: flex; align-items: baseline; gap: 12px;
-    margin-top: 8px; font-size: 13px; color: var(--muted);
-}
-.entry-status-row b { color: var(--text); font-size: 15px; }
-.entry-live-total { margin-left: auto; font-weight: 700; color: var(--text); }
-.entry-save-hint { color: #fca5a5; font-weight: 700; }
-/* Bottom row on the entry board: Paste + gold Save (3D model). */
-.entry-bottom-row { gap: 8px; }
-.entry-bottom-row .entry-save-bottom { flex: 1; padding: 12px 4px; font-size: 15px; }
+/* v47 (Pho Dec 10 11:50-11:51): the main-screen textarea + status row +
+ *  Paste/သိမ်းမည် footer are GONE — text entry lives in the 📋 Digital
+ *  board modal (see the board modal rules at the end of this file). */
 .top-btn:disabled, .btn.gold:disabled { opacity: .45; cursor: default; }
 /* ===== 📝 ထိုးကွက် 3-layer (Agent spec): fixed topbar / scrolling records / fixed-bottom keypad ===== */
 #tab-entry.active { display: flex; flex-direction: column; }
@@ -729,21 +712,6 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 }
 .footer-bar b { font-size: 18px; }
 
-/* v36 (Pho Dec 10 — entry Paste on the entry tab, like 3D's one board):
- *  small white-outline Paste button inside the blue footer-bar, beside
- *  Total / ကွက်. nowrap + no shrink so the bar stays one row at 360px. */
-.entry-paste-btn {
-    background: rgba(255,255,255,.18);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,.55);
-    padding: 5px 12px;
-    font-size: 13px;
-    font-weight: 700;
-    border-radius: 8px;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
 
 /* ===== 🔄 အကန်ဒိုင် (OUTGOING) — red identity so it's never confused with incoming ===== */
 .out-badge {
@@ -790,23 +758,6 @@ table.wtable .wneg { color: #ef4444; font-weight: 700; }
 .win-cell { background: rgba(250,204,21,.35) !important; font-weight: bold; }
 tr.win-row td { background: rgba(250,204,21,.15); }
 
-/* Board per-line formula check — small, subtle (not flashy) */
-.board-check { margin: 2px 0 6px; font-size: 12px; line-height: 1.6; max-height: 120px; overflow-y: auto; }
-.board-check .bline { display: flex; gap: 6px; align-items: baseline; padding: 0 2px; }
-.board-check .bline .mk { font-size: 10px; flex: 0 0 auto; }
-.board-check .bline.ok .mk { color: #4a7c59; }
-.board-check .bline.bad .mk { color: #a33b3b; }
-.board-check .bline.bad .tx { color: #a33b3b; }
-/* Nov 3 layout: flex .tx must not widen the page - min-width: 0 lets the ellipsis truncate long dot-strings instead of pushing the fixed keypad off-screen. */
-.board-check .bline .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; overflow-wrap: anywhere; }
-.board-check .bline .bd { flex: 0 0 auto; font-size: 12px; color: #4a7c59; font-weight: 700; }
-.board-check .bline.total { font-weight: 700; border-top: 1px dashed #888; margin-top: 4px; padding-top: 4px; }
-/* v39 (Pho Dec 10 08:40): a check row is tappable to delete its whole
-   line — small × at the row's right end, like the old pending-row ×.
-   NOT a big button: small, inline, on the row itself. */
-.board-check .bline[data-line] { cursor: pointer; }
-.board-check .bline .del { flex: 0 0 auto; margin-left: auto; color: #94a3b8; font-size: 14px; font-weight: 800; line-height: 1; padding: 0 2px; }
-
 /* ===== Reminder bar (session-close countdown + winning-number nudge) ===== */
 .reminder-bar {
     padding: 10px 14px;
@@ -851,3 +802,28 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .over-confirm b { font-size: 15px; }
 .over-confirm .small { color: #3a2f00; margin-top: 2px; }
 .over-confirm .btn-grid { margin-top: 8px; }
+
+/* ================= 📋 DIGITAL BOARD MODAL (v47, Agent Offline pattern) ================= */
+.board-player-row { display: flex; flex-direction: column; gap: 6px; }
+.board-player-row .field-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+.board-sheet .field-input { width: 100%; padding: 11px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 15px; outline: none; }
+.board-sheet .field-input:focus { border-color: var(--accent); }
+.board-sheet .field-input.np-def::placeholder { color: #cbd5e1; }
+.board-textarea-wrap { margin-top: 10px; }
+.board-textarea { width: 100%; min-height: 220px; padding: 11px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 15px; font-family: ui-monospace, Menlo, monospace; line-height: 1.7; outline: none; resize: vertical; }
+.board-textarea:focus { border-color: var(--accent); }
+.board-textarea::placeholder { color: #475569; }
+.board-preview .bline { display: flex; gap: 6px; align-items: baseline; font-size: 12px; line-height: 1.6; }
+.board-preview .bline .mk { font-size: 10px; flex: 0 0 auto; }
+.board-preview .bline.ok .mk { color: #4a7c59; }
+.board-preview .bline.bad .mk { color: #a33b3b; }
+.board-preview .bline.bad .tx { color: #a33b3b; }
+.board-preview .bline .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; overflow-wrap: anywhere; }
+.board-preview .bline .bd { flex: 0 0 auto; font-size: 12px; color: #4a7c59; font-weight: 700; }
+.board-preview .bline.total { font-weight: 700; border-top: 1px dashed #888; margin-top: 4px; padding-top: 4px; }
+.board-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.board-btns button { border: none; border-radius: 10px; padding: 12px 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.board-btns button:active { transform: scale(.97); }
+.btn-back { background: #374151; color: #d1d5db; }
+.btn-paste { background: #374151; color: #d1d5db; }
+.board-btns .btn-save { background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff; box-shadow: 0 4px 12px rgba(2,132,199,.4); }
