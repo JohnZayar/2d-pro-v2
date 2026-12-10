@@ -509,6 +509,25 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     border: 1px solid var(--border); border-radius: 8px;
     font-weight: 700; font-size: 13px; padding: 8px 10px;
 }
+/* v37 (Pho Dec 10 07:54 — native select popups ignore per-option colors on
+   his phone): the entry picker is a BUTTON + custom panel (2D Agent Offline
+   pattern). The hidden native <select> still owns the state; the panel is
+   real HTML rows, so akan rows render orange in the OPEN list. */
+.entry-player-fieldwrap { position: relative; flex: 1; min-width: 0; }
+.entry-player-fieldwrap .player-select { width: 100%; text-align: left; }
+.entry-player-panel {
+    display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    z-index: 50; border: 1px solid #334155; border-radius: 8px;
+    max-height: 240px; overflow-y: auto; background: #0f172a;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.entry-player-panel .panel-row {
+    padding: 10px 12px; border-bottom: 1px solid #1e293b; cursor: pointer;
+    color: var(--text); font-size: 14px; font-weight: 600;
+}
+.entry-player-panel .panel-row:last-child { border-bottom: none; }
+.entry-player-panel .panel-row.cur { background: #1e3a5f; font-weight: 800; }
+.entry-player-panel .panel-row.akan { color: #fb923c; }
 /* Person-type selector: ထိုးသား / Agent / အကန်ဒိုင် */
 .type-select {
     background: #0a0f1a; color: var(--yellow);
@@ -539,19 +558,27 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     border: none; box-shadow: 0 4px 12px rgba(2,132,199,.4);
 }
 
-/* ---------- POS table ---------- */
-.table-container {
-    background: var(--card2); border: 1px solid var(--border);
-    border-radius: var(--radius); overflow: hidden;
-    box-shadow: var(--shadow);
-    max-height: 220px; overflow-y: auto;
-    margin-top: 8px;
+/* ---------- Entry board (v37, 3D-style textarea) ---------- */
+.entry-board-wrap { flex: 1 1 auto; min-height: 200px; margin-top: 8px; display: flex; flex-direction: column; }
+.entry-board-text {
+    flex: 1 1 auto; width: 100%; min-height: 220px; resize: vertical;
+    padding: 12px; background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    font-family: ui-monospace, Menlo, monospace; font-size: 16px; line-height: 1.5;
+    outline: none;
 }
-#tab-entry .table-container {
-    flex: 1 1 auto;
-    min-height: 120px;
-    max-height: none;
+.entry-board-text:focus { border-color: var(--accent); }
+.entry-status-row {
+    display: flex; align-items: baseline; gap: 12px;
+    margin-top: 8px; font-size: 13px; color: var(--muted);
 }
+.entry-status-row b { color: var(--text); font-size: 15px; }
+.entry-live-total { margin-left: auto; font-weight: 700; color: var(--text); }
+.entry-save-hint { color: #fca5a5; font-weight: 700; }
+/* Bottom row on the entry board: Paste + gold Save (3D model). */
+.entry-bottom-row { gap: 8px; }
+.entry-bottom-row .entry-save-bottom { flex: 1; padding: 12px 4px; font-size: 15px; }
+.top-btn:disabled, .btn.gold:disabled { opacity: .45; cursor: default; }
 /* ===== 📝 ထိုးကွက် 3-layer (Agent spec): fixed topbar / scrolling records / fixed-bottom keypad ===== */
 #tab-entry.active { display: flex; flex-direction: column; }
 #tab-entry { min-height: calc(100vh - 210px); min-height: calc(100dvh - 210px); }
@@ -574,29 +601,7 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(59,130,246,.25);
 }
-.pos-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
-.pos-table thead th {
-    background: #141d31; color: var(--muted); font-size: 12px; font-weight: 700;
-    padding: 10px 8px; text-align: left;
-    position: sticky; top: 0; z-index: 2;
-}
-.pos-table tbody td {
-    padding: 10px 8px; border-top: 1px solid var(--border);
-    color: var(--text); text-align: left; vertical-align: middle;
-    overflow-wrap: anywhere;
-}
-.pos-table .cell-amt { text-align: right; white-space: nowrap; }
-.pos-table thead th:nth-child(3) { text-align: right; }
-.pos-table .cell-no { color: var(--yellow); font-weight: 800; font-size: 16px; letter-spacing: 1px; }
-.row-tap { cursor: pointer; }
-.exp-row td { font-size: 13px; line-height: 1.7; padding-top: 2px; padding-bottom: 10px; word-break: break-word; }
-.pos-table .cell-amt { color: var(--green); font-weight: 700; }
-.pos-table .cell-del { text-align: center; }
-.rec-del { background: none; border: none; color: var(--muted); font-size: 14px; padding: 4px 8px; cursor: pointer; border-radius: 6px; }
-.rec-del:active { background: rgba(255,255,255,.06); }
-.pos-table .empty-cell { text-align: center; color: var(--muted); padding: 24px; font-size: 13px; }
-
-/* ---------- Color formula keypad (7x2, same as Agent) ---------- */
+/* ---------- Color formula keypad ---------- */
 .keypad-panel {
     background: var(--card2); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 8px;
@@ -606,6 +611,15 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 }
 .quick-btns-grid {
     display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
+}
+/* v37: on the board the formula keys are ONE scrollable row (R first,
+   like 3D's keyboard) — they type into the textarea, not into boxes. */
+.entry-formula-row {
+    display: flex; gap: 3px; overflow-x: auto;
+    -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+}
+.entry-formula-row .q-btn {
+    flex: 0 0 auto; padding: 8px 11px; font-size: 12px; white-space: nowrap;
 }
 .q-btn {
     border: none; border-radius: 6px;
@@ -632,26 +646,7 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .c-cyan   { background: linear-gradient(160deg, #22d3ee, #0891b2); }
 .c-xblue  { background: linear-gradient(160deg, #93c5fd, #60a5fa); color: #1e3a8a; text-shadow: none; }
 
-/* ---------- 3 input boxes + R ---------- */
-.input-row-3box { display: flex; gap: 8px; align-items: stretch; }
-.box-wrap { flex: 1; min-width: 0; }
-.mbox {
-    width: 100%; padding: 8px 6px; font-size: 14px; font-weight: 800;
-    background: #0a0f1a; color: var(--text);
-    border: 2px solid var(--border); border-radius: 10px;
-    text-align: center; outline: none; font-family: inherit;
-}
-.mbox::placeholder { color: #475569; font-weight: 600; font-size: 13px; }
-.mbox.active-box { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59,130,246,.25); }
-.btn-r-box {
-    background: linear-gradient(160deg, #3b82f6, #1d4ed8); color: #fff;
-    border: none; border-radius: 10px; padding: 0 14px;
-    font-size: 16px; font-weight: 800; cursor: pointer;
-    box-shadow: 0 3px 8px rgba(0,0,0,.35);
-}
-.btn-r-box:active { transform: scale(.92); }
-
-/* ---------- Numpad + ထည့်မည် ---------- */
+/* ---------- Numpad ---------- */
 .numpad-grid-wrapper { display: flex; gap: 8px; }
 .numpad {
     flex: 1; display: grid;
@@ -667,13 +662,6 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     transition: transform .08s ease;
 }
 .num-btn:active { transform: scale(.93); background: #2b4a7a; }
-.submit-btn {
-    width: 80px; flex-shrink: 0;
-    background: linear-gradient(160deg, #0ea5e9 0%, #0369a1 100%);
-    border: 1px solid rgba(255,255,255,.25);
-    font-size: 15px; line-height: 1.4;
-    box-shadow: 0 6px 16px rgba(2,132,199,.45), inset 0 1px 0 rgba(255,255,255,.25);
-}
 
 /* ---------- Entry footer ---------- */
 .footer-bar {
@@ -712,9 +700,6 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     font-weight: 800;
     letter-spacing: .5px;
 }
-/* v35: akan rows on the merged entry board — orange name + ⬆️ (Agent Offline pattern). */
-.pos-table td.akan-name { color: #fb923c; font-weight: 700; }
-
 
 /* Weekly summary: clean grid, sticky narrow name column */
 table.wtable { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
@@ -787,10 +772,6 @@ tr.win-row td { background: rgba(250,204,21,.15); }
   text-align: center;
 }
 /* Visual polish (Pho Oct 18): borders, text size — content untouched */
-.pos-table tbody td { border-bottom: 1px solid rgba(255,255,255,.06); }
-.pos-table tbody tr:last-child td { border-bottom: none; }
-.pos-table .cell-no { font-size: 15px; }
-.pos-table thead th { font-size: 12px; letter-spacing: .5px; }
 .v-table tbody td { border-bottom: 1px solid rgba(255,255,255,.05); }
 .v-table tbody tr:last-child td { border-bottom: none; }
 
