@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -297,7 +297,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v41</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v42</b></div>
       </section>
     </main>
   </div>
@@ -416,9 +416,7 @@ if ('serviceWorker' in navigator) {
         <div class="keypad-panel" id="entryKeypad" hidden>
           <div class="entry-formula-row-wrap">
           <div class="quick-btns-grid entry-formula-row">
-            <button class="q-btn c-blue" type="button" onclick="entryToggleR()">R</button>
-            <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('စုံမ')">စုံမ</button>
-            <button class="q-btn c-cyan" type="button" onclick="entryApplyFormula('မစုံ')">မစုံ</button>
+            <button class="q-btn c-blue r-key" type="button" onclick="entryToggleR()">R</button>
             <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('ထိပ်')">ထိပ်</button>
             <button class="q-btn c-lblue" type="button" onclick="entryApplyFormula('နောက်')">နောက်</button>
             <button class="q-btn c-green" type="button" onclick="entryApplyFormula('ပတ်')">ပတ်</button>
@@ -431,6 +429,8 @@ if ('serviceWorker' in navigator) {
             <button class="q-btn c-yellow" type="button" onclick="entryApplyFormula('ညီအစ်ကို')">ညီအစ်ကို</button>
             <button class="q-btn c-dorange" type="button" onclick="entryApplyFormula('စုံစုံ')">စုံစုံ</button>
             <button class="q-btn c-dgreen" type="button" onclick="entryApplyFormula('မမ')">မမ</button>
+            <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('စုံမ')">စုံမ</button>
+            <button class="q-btn c-cyan" type="button" onclick="entryApplyFormula('မစုံ')">မစုံ</button>
           </div>
             <button class="entry-formula-del" id="entryFormulaDel" type="button">⌫</button>
           </div>
@@ -467,6 +467,6 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off22"></script>
+<script type="module" src="app.js?v=off23"></script>
 </body>
 </html>

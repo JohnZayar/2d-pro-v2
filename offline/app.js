@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v41
+ * app.js — 2D Master Offline v42
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -1239,11 +1239,21 @@ function filterBoardItems(okItems, agent, sessionId) {
  * (shared with the entry Paste); this button only appends to the board. */
 
 
-/** Strict per-line check: parse must succeed AND every number must be 2-digit. Never guesses. */
+/** Strict per-line check: parse must succeed AND every number must be 2-digit
+ *  AND every parsed item must carry an amount > 0. Never guesses.
+ *  v42 (Pho Dec 10 09:43 — phone check of v41: vouchers NO 3 "56", NO 4
+ *  "88", NO 5 "98" all saved with amount 0, Total 0): parseLine("56")
+ *  returns [{number:"56", amount:0}] and the old check never looked at
+ *  the amount, so a bare number line showed ✅ and saved at 0. A line
+ *  with no amount is now ❌ — it stays on the board like any bad line
+ *  (3D parity) and Save skips it. No inheritance is added here (the Nov 1
+ *  slip convention was never in this board's save path); no migration or
+ *  auto-delete for the already-saved amount-0 records — Pho deletes those
+ *  himself in the app. */
 function boardLineOk(line) {
     let parsed = [];
     try { parsed = parseLine(line); } catch (e) { parsed = []; }
-    return parsed.length > 0 && parsed.every((p) => /^\d{2}$/.test(String(p.number)));
+    return parsed.length > 0 && parsed.every((p) => /^\d{2}$/.test(String(p.number))) && parsed.every((p) => Number(p.amount) > 0);
 }
 
 /** Per-line formula check: ✅/❌ per line + per-line ကွက်/ငွေ + total (Pho Oct 26:

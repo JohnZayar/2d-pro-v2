@@ -638,6 +638,12 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .entry-formula-row .q-btn {
     flex: 0 0 auto; padding: 8px 11px; font-size: 12px; white-space: nowrap;
 }
+/* v42 (Pho Dec 10 09:43 — "R ခလုတ်နည်းနည်းကြီးပေးပါ"): ONLY the R key is
+   slightly bigger — a little more padding + a little larger font. No other
+   formula key changes size; the row itself is untouched. */
+.entry-formula-row .q-btn.r-key {
+    padding: 10px 15px; font-size: 14px;
+}
 .q-btn {
     border: none; border-radius: 6px;
     padding: 7px 1px; font-size: 9px; font-weight: 800;
