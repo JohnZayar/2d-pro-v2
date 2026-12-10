@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v38
+ * app.js — 2D Master Offline v41
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -247,10 +247,30 @@ function bindUI() {
 
     // v37: the entry board IS the textarea — live line check on every input.
     $('entryBoardText').addEventListener('input', () => { renderEntryLineCheck(); });
+    // v41 (Pho Dec 10 09:19 — 3D keyboard): the FIXED ⌫ beside the formula
+    // row deletes one char (3D's only delete key; the numpad ⌫ is gone).
+    // Wired with the null-safe on() helper (version-skew guard — a new
+    // element must never throw on stale HTML); no inline onclick.
+    on('entryFormulaDel', 'click', () => entryBackspace());
+    // v39 (Pho Dec 10 08:40): tap a line-check row to delete that whole
+    // line from the textarea (no confirm). Delegated: only rows carrying
+    // data-line delete — the total row has none, so tapping it does nothing.
+    on('entryLineCheck', 'click', (e) => {
+        const row = e.target && e.target.closest ? e.target.closest('.bline[data-line]') : null;
+        if (!row) return;
+        entryDeleteBoardLine(Number(row.getAttribute('data-line')));
+    });
     // Refit open modal sheets when the phone keyboard opens/closes.
     if (window.visualViewport) window.visualViewport.addEventListener('resize', fitOpenSheets);
     document.querySelectorAll('[data-close]').forEach((b) => {
-        b.addEventListener('click', () => b.closest('.modal').classList.remove('open'));
+        b.addEventListener('click', () => {
+            const m = b.closest('.modal');
+            if (!m) return;
+            m.classList.remove('open');
+            // v39: the × button is the agent modal's cancel path — it
+            // bypasses closeModal, so clear the picker-return flag here.
+            if (m.id === 'modal-agent') state.agentModalReturnToEntry = false;
+        });
     });
 
     $('winSave').addEventListener('click', saveWinning);
@@ -295,7 +315,11 @@ function bindUI() {
     on('entryPlayerSelect', 'change', () => { onEntryPersonPicked(); });
     // v37: tapping a panel row picks that person; tapping anywhere outside
     // the field wrap closes the open panel.
+    // v39: the gold "+ လူသစ်…" row (data-new) opens the agent modal
+    // instead — it is never a person pick.
     on('entryPlayerPanel', 'click', (e) => {
+        const newRow = e.target && e.target.closest ? e.target.closest('[data-new]') : null;
+        if (newRow) { openEntryNewPerson(); return; }
         const row = e.target && e.target.closest ? e.target.closest('[data-pidx]') : null;
         if (!row) return;
         pickEntryPanelPlayer(Number(row.getAttribute('data-pidx')));
@@ -949,7 +973,13 @@ function openModal(id) {
     $(id).classList.add('open');
     fitOpenSheets();
 }
-function closeModal(id) { $(id).classList.remove('open'); }
+function closeModal(id) {
+    $(id).classList.remove('open');
+    // v39: closing the agent modal WITHOUT saving cancels the picker
+    // return (the × button closes via data-close, not via closeModal —
+    // see bindUI — so both paths must clear the flag).
+    if (id === 'modal-agent') state.agentModalReturnToEntry = false;
+}
 
 function openGeneric(title, html) {
     $('genTitle').textContent = title;
@@ -1241,13 +1271,20 @@ function renderEntryLineCheck() {
     let bad = 0;
     let okCount = 0;
     let totCount = 0, totMoney = 0;
-    for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
+    // v39 (Pho Dec 10 08:40 — "ခလုတ်ပြူးပြူးကြီးမဟုတ် ပထမလိုပဲ
+    // ဖျက်ချင်တဲ့အတန်း ထိလိုက်တာနဲ့ပျက်"): each check row is tappable
+    // to delete its whole line — a SMALL × at the row's right end (like
+    // the old pending-row ×), the whole row the tap target. The row
+    // carries its ORIGINAL line index (data-line) — empty lines are
+    // skipped in the render, so the index, not the row order, maps the
+    // row to its line. The total row has neither.
+    text.split('\n').forEach((line, i) => {
+        if (!line.trim()) return;
         const ok = boardLineOk(line);
         if (!ok) {
             bad++;
-            html += `<div class="bline bad"><span class="mk">❌</span><span class="tx">${escHtml(line)}</span></div>`;
-            continue;
+            html += `<div class="bline bad" data-line="${i}"><span class="mk">❌</span><span class="tx">${escHtml(line)}</span><span class="del">×</span></div>`;
+            return;
         }
         let parsed = [];
         try { parsed = parseLine(line); } catch (e) { parsed = []; }
@@ -1257,8 +1294,8 @@ function renderEntryLineCheck() {
         okCount++;
         const amts = [...new Set(parsed.map((p) => Number(p.amount) || 0))];
         const detail = amts.length === 1 ? `${cnt} ကွက် × ${formatMoney(amts[0])}` : `${cnt} ကွက် · ${formatMoney(money)}`;
-        html += `<div class="bline ok"><span class="mk">✅</span><span class="tx">${escHtml(line)}</span><span class="bd"> → ${detail}</span></div>`;
-    }
+        html += `<div class="bline ok" data-line="${i}"><span class="mk">✅</span><span class="tx">${escHtml(line)}</span><span class="bd"> → ${detail}</span><span class="del">×</span></div>`;
+    });
     if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
     box.innerHTML = html;
     box.style.display = html ? '' : 'none';
@@ -1272,6 +1309,31 @@ function renderEntryLineCheck() {
     }
     return { ok: okCount, bad, count: totCount, money: totMoney };
 }
+
+/** Delete ONE whole line from the entry textarea by its line index
+ *  (v39, Pho Dec 10 08:40 — "ခလုတ်ပြူးပြူးကြီးမဟုတ် ပထမလိုပဲ
+ *  ဖျက်ချင်တဲ့အတန်း ထိလိုက်တာနဲ့ပျက်": touch the line's check row and
+ *  it's gone — no confirm, no big button). The index is the ORIGINAL
+ *  split('\n') index the check row carries (data-line), so empty lines
+ *  elsewhere in the text never shift the mapping. After deletion the
+ *  caret lands at the start offset of the deleted line's position
+ *  (clamped to the new text length) and the check re-renders (counts,
+ *  totals, Save enablement, hint). Out-of-range index or empty text →
+ *  no-op. */
+function entryDeleteBoardLine(idx) {
+    const ta = $('entryBoardText');
+    if (!ta) return;
+    const lines = String(ta.value || '').split('\n');
+    if (idx < 0 || idx >= lines.length) return;
+    let start = 0;
+    for (let k = 0; k < idx; k++) start += lines[k].length + 1;
+    lines.splice(idx, 1);
+    ta.value = lines.join('\n');
+    const pos = Math.min(start, ta.value.length);
+    try { ta.setSelectionRange(pos, pos); } catch (e) {}
+    renderEntryLineCheck();
+}
+window.entryDeleteBoardLine = entryDeleteBoardLine;
 
 /**
  Board clear-all (Pho Nov 4): one tap clears the whole board text + preview + stored draft, so reopening the board does NOT restore cleared text. No confirm. */
@@ -1345,6 +1407,12 @@ window.entryBackspace = function entryBackspace() {
     entryBoardBackspace();
 };
 
+/** ⏎ key (v41, 3D keyboard bottom row — 3D's data-t="⏎" key): insert a
+ *  newline at the caret, starting a new line on the board. */
+window.entryInsertNewline = function entryInsertNewline() {
+    entryBoardInsert('\n');
+};
+
 /** R key → insert the reverse marker 'R' at the caret (like 3D's R key). */
 window.entryToggleR = function entryToggleR() {
     entryBoardInsert('R');
@@ -1370,8 +1438,10 @@ window.toggleEntryKeyboard = function toggleEntryKeyboard() {
  *  in v36 Master. Agent Offline hides the native select and shows a BUTTON
  *  + custom panel (real HTML rows), so the akan orange renders in the OPEN
  *  list. The hidden select still owns the state; the panel mirrors it.
- *  2D Master has NO "+ လူသစ်…" row in its entry picker (new people are
- *  added from the People list), so the panel lists people only. */
+ *  v39 (Pho Dec 10 08:36 — "လူသစ် စာရင်းဖွင့်ဖိူ့မပါ"): the panel ends
+ *  with a GOLD "+ လူသစ်…" row (LAST, like 3D v2.26) that opens the
+ *  EXISTING agent modal — it is a panel-only row (data-new="1", never a
+ *  select option) and can never be picked as a person. */
 function renderEntryPlayerPanel() {
     const sel = $('entryPlayerSelect');
     const field = $('entryPlayerField');
@@ -1388,7 +1458,33 @@ function renderEntryPlayerPanel() {
         const akan = (o.dataset && o.dataset.akan === '1') ? ' akan' : '';
         html += '<div class="panel-row' + hl + akan + '" data-pidx="' + idx + '">' + escHtml(o.textContent) + '</div>';
     });
+    html += '<div class="panel-row new" data-new="1">+ လူသစ်…</div>';
     panel.innerHTML = html;
+}
+
+/** "+ လူသစ်…" row in the entry picker panel (v39, Pho Dec 10 08:36):
+ *  closes the panel and opens the EXISTING agent modal (full form).
+ *  After saveAgent() creates the person, the flag makes the new person
+ *  the SELECTED entry person; closing the modal without saving clears
+ *  the flag (closeModal / the × button), so the previous person stays. */
+function openEntryNewPerson() {
+    const panel = $('entryPlayerPanel');
+    if (panel) panel.style.display = 'none';
+    state.agentModalReturnToEntry = true;
+    openAgentModal(null);
+}
+window.openEntryNewPerson = openEntryNewPerson;
+
+/** After creating a person from the entry picker (v39): re-render the
+ *  entry picker options and select the new person, with the normal
+ *  pick refresh (badge, tints, line check, Last). */
+async function selectNewEntryPerson(id) {
+    await renderEntryPersonOptions();
+    const sel = $('entryPlayerSelect');
+    if (!sel) return;
+    sel.value = id;
+    onEntryPersonPicked();
+    renderEntryPlayerPanel();
 }
 
 window.toggleEntryPlayerPanel = function toggleEntryPlayerPanel() {
@@ -1875,18 +1971,28 @@ async function saveAgent() {
         hot_open: ($('agHotOpen') && $('agHotOpen').value === '1') || false,
         blocked_limit: Number($('agLimitAmt').value) || 0,
     };
+    // v39 (Pho Dec 10 08:36): opened from the entry picker's "+ လူသစ်…"
+    // row → the NEW person becomes the selected entry person after save.
+    // Capture + clear the flag BEFORE closeModal (closeModal also clears
+    // it on cancel). Only a CREATE can carry the flag (the picker path
+    // always opens with null); an edit never auto-selects.
+    const returnToEntry = state.agentModalReturnToEntry === true;
+    state.agentModalReturnToEntry = false;
+    let createdId = null;
     if (state.editingAgentId) {
         const a = state.agents.find((x) => x.id === state.editingAgentId);
         Object.assign(a, data);
         delete a.limits; // abolished Oct 16 per-number limits — never read again
         await updateRecord('agents', a);
     } else {
-        await createRecord('agents', data);
+        const created = await createRecord('agents', data);
+        createdId = created && created.id;
     }
     closeModal('modal-agent');
     await loadAgents();
     renderAgents();
     showToast('✅ သိမ်းပြီးပြီ');
+    if (returnToEntry && createdId) await selectNewEntryPerson(createdId);
 }
 
 async function deleteAgent(id) {

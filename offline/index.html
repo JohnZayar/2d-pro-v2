@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=27">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -297,7 +297,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v38</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v41</b></div>
       </section>
     </main>
   </div>
@@ -398,8 +398,23 @@ if ('serviceWorker' in navigator) {
         <!-- v37 (Pho Dec 10 07:51, 3D board): the keyboard types INTO the
              entry textarea — one scrollable formula row (R first, like 3D)
              + the digit numpad. The 3 boxes + ထည့်မည် are gone (no more
-             row staging — Save parses the textarea straight to records). -->
+             row staging — Save parses the textarea straight to records).
+             v39 (Pho Dec 10 08:40 — "ခလုတ်ပြူးပြူးကြီးမဟုတ် ပထမလိုပဲ
+             ဖျက်ချင်တဲ့အတန်း ထိလိုက်တာနဲ့ပျက်"): NO button at the end of
+             this row — a line is deleted by TOUCHING its check row under
+             the textarea (small × on the row, like the old pending-row ×).
+             v41 (Pho Dec 10 09:19 — screenshot of the 3D keyboard,
+             "ဒီလိုပဲထားလိုက်တော့"): the entry keyboard IS the 3D
+             keyboard — a FIXED ⌫ beside the formula row (wired with the
+             null-safe on() helper; the row itself still scrolls), digits
+             7 8 9 top, side column = . / ⏎ (gold), bottom row 0 000 space
+             ⏎ (3D flex widths). This supersedes v40's BACK + = + ENTER
+             side column and the 09:15 "-" idea (the picture has neither).
+             The numpad ⌫ is GONE — delete is only the fixed ⌫ by the
+             formula row, like 3D. 2D's 15 formula keys are KEPT (3D's
+             words do not exist in the 2D parser). -->
         <div class="keypad-panel" id="entryKeypad" hidden>
+          <div class="entry-formula-row-wrap">
           <div class="quick-btns-grid entry-formula-row">
             <button class="q-btn c-blue" type="button" onclick="entryToggleR()">R</button>
             <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('စုံမ')">စုံမ</button>
@@ -417,27 +432,41 @@ if ('serviceWorker' in navigator) {
             <button class="q-btn c-dorange" type="button" onclick="entryApplyFormula('စုံစုံ')">စုံစုံ</button>
             <button class="q-btn c-dgreen" type="button" onclick="entryApplyFormula('မမ')">မမ</button>
           </div>
+            <button class="entry-formula-del" id="entryFormulaDel" type="button">⌫</button>
+          </div>
 
           <div class="numpad-grid-wrapper">
             <div class="numpad">
-              <button class="num-btn" type="button" onclick="entryAppendNum('1')">1</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('2')">2</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('3')">3</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('4')">4</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('5')">5</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('6')">6</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('7')">7</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('8')">8</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('9')">9</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('00')">00</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('0')">0</button>
-              <button class="num-btn" type="button" onclick="entryBackspace()">⌫</button>
+              <div class="numpad-row">
+                <button class="num-btn" type="button" onclick="entryAppendNum('7')">7</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('8')">8</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('9')">9</button>
+                <button class="num-btn num-sym" type="button" onclick="entryAppendNum('=')">=</button>
+              </div>
+              <div class="numpad-row">
+                <button class="num-btn" type="button" onclick="entryAppendNum('4')">4</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('5')">5</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('6')">6</button>
+                <button class="num-btn num-sym" type="button" onclick="entryAppendNum('.')">.</button>
+              </div>
+              <div class="numpad-row">
+                <button class="num-btn" type="button" onclick="entryAppendNum('1')">1</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('2')">2</button>
+                <button class="num-btn" type="button" onclick="entryAppendNum('3')">3</button>
+                <button class="num-btn num-sym" type="button" onclick="entryAppendNum('/')">/</button>
+              </div>
+              <div class="numpad-row">
+                <button class="num-btn" type="button" style="flex:1.5" onclick="entryAppendNum('0')">0</button>
+                <button class="num-btn" type="button" style="flex:1.5" onclick="entryAppendNum('000')">000</button>
+                <button class="num-btn num-wide" type="button" onclick="entryAppendNum(' ')">space</button>
+                <button class="num-btn num-sym" type="button" onclick="entryInsertNewline()">⏎</button>
+              </div>
             </div>
           </div>
         </div>
 
 
 </div>
-<script type="module" src="app.js?v=off19"></script>
+<script type="module" src="app.js?v=off22"></script>
 </body>
 </html>

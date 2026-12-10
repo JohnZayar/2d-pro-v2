@@ -528,6 +528,8 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .entry-player-panel .panel-row:last-child { border-bottom: none; }
 .entry-player-panel .panel-row.cur { background: #1e3a5f; font-weight: 800; }
 .entry-player-panel .panel-row.akan { color: #fb923c; }
+/* v39 (Pho Dec 10 08:36): "+ လူသစ်…" row — gold, LAST, like 3D v2.26. */
+.entry-player-panel .panel-row.new { color: #c9a227; font-weight: 800; }
 /* Person-type selector: ထိုးသား / Agent / အကန်ဒိုင် */
 .type-select {
     background: #0a0f1a; color: var(--yellow);
@@ -617,7 +619,22 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .entry-formula-row {
     display: flex; gap: 3px; overflow-x: auto;
     -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+    flex: 1; min-width: 0;
 }
+/* v41 (Pho Dec 10 09:19 — 3D keyboard): the formula row scrolls, the ⌫
+   beside it is FIXED (3D's .kscroll + .k.sym pattern). */
+.entry-formula-row-wrap { display: flex; gap: 6px; align-items: stretch; }
+.entry-formula-del {
+    flex: 0 0 auto; align-self: stretch;
+    background: linear-gradient(160deg, #1e3a5f 0%, #14294a 100%);
+    border: 1px solid #2b4a7a; color: #e8c84a;
+    border-radius: 10px; padding: 8px 14px;
+    font-size: 19px; font-weight: 800; cursor: pointer;
+    font-family: inherit;
+    box-shadow: 0 3px 8px rgba(0,0,0,.35);
+    transition: transform .08s ease;
+}
+.entry-formula-del:active { transform: scale(.93); background: #2b4a7a; }
 .entry-formula-row .q-btn {
     flex: 0 0 auto; padding: 8px 11px; font-size: 12px; white-space: nowrap;
 }
@@ -647,12 +664,20 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .c-xblue  { background: linear-gradient(160deg, #93c5fd, #60a5fa); color: #1e3a8a; text-shadow: none; }
 
 /* ---------- Numpad ---------- */
+/* v41 (Pho Dec 10 09:19 — 3D keyboard screenshot, "ဒီလိုပဲထားလိုက်တော့"):
+   the entry keyboard IS the 3D keyboard — flex rows like 3D's .krow:
+   7 8 9 = / 4 5 6 . / 1 2 3 / / 0 (1.5) 000 (1.5) space (wide 2.2) ⏎.
+   Side-column symbol keys are gold like 3D's .k.sym (#e8c84a).
+   Supersedes v40's 4-column grid (BACK tall + = + ENTER) and the 09:15
+   "-" idea (the picture has neither). The numpad ⌫ is GONE — delete is
+   only the fixed ⌫ beside the formula row. Digit order is 7 8 9 top. */
 .numpad-grid-wrapper { display: flex; gap: 8px; }
 .numpad {
-    flex: 1; display: grid;
-    grid-template-columns: repeat(3, 1fr); gap: 6px;
+    flex: 1; display: flex; flex-direction: column; gap: 6px;
 }
+.numpad-row { display: flex; gap: 6px; }
 .num-btn {
+    flex: 1;
     background: linear-gradient(160deg, #1e3a5f 0%, #14294a 100%);
     border: 1px solid #2b4a7a; color: #fff;
     border-radius: 10px; padding: 8px 4px;
@@ -662,6 +687,10 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     transition: transform .08s ease;
 }
 .num-btn:active { transform: scale(.93); background: #2b4a7a; }
+/* Side-column symbol keys (v39, 3D's .k.sym): gold text on the dark key. */
+.num-btn.num-sym { color: #e8c84a; }
+/* Wide bottom-row key (v41, 3D's .k.wide): space is 2.2 wide. */
+.num-btn.num-wide { flex: 2.2; }
 
 /* ---------- Entry footer ---------- */
 .footer-bar {
@@ -746,6 +775,11 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .board-check .bline .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; overflow-wrap: anywhere; }
 .board-check .bline .bd { flex: 0 0 auto; font-size: 12px; color: #4a7c59; font-weight: 700; }
 .board-check .bline.total { font-weight: 700; border-top: 1px dashed #888; margin-top: 4px; padding-top: 4px; }
+/* v39 (Pho Dec 10 08:40): a check row is tappable to delete its whole
+   line — small × at the row's right end, like the old pending-row ×.
+   NOT a big button: small, inline, on the row itself. */
+.board-check .bline[data-line] { cursor: pointer; }
+.board-check .bline .del { flex: 0 0 auto; margin-left: auto; color: #94a3b8; font-size: 14px; font-weight: 800; line-height: 1; padding: 0 2px; }
 
 /* ===== Reminder bar (session-close countdown + winning-number nudge) ===== */
 .reminder-bar {
