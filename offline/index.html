@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=23">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -118,9 +118,10 @@ if ('serviceWorker' in navigator) {
         <div class="entry-topbar">
           <button class="back-btn" onclick="switchTab('sessions')">‹ ပွဲများ</button>
           <span id="entrySessionLabel" class="sess-label">Session</span>
+          <span id="entryOutBadge" class="out-badge" style="display:none">⬆️ အထွက်</span>
         </div>
 
-        <div class="entry-playerbar">
+        <div class="entry-playerbar" id="entryPlayerbar">
           <select id="entryPlayerSelect" class="field-input player-select">
             <option value="">-- ထိုးသား ရွေးပါ --</option>
           </select>
@@ -148,6 +149,7 @@ if ('serviceWorker' in navigator) {
         <div class="footer-bar">
           <span>Total: <b id="entryTotal">0</b></span>
           <span>ကွက်: <b id="entryCount">0</b></span>
+          <button id="entryPasteBtn" class="entry-paste-btn" type="button" onclick="entryPaste()" title="ကူးထားတာကို ထည့်မည်">📋 Paste</button>
         </div>
 
       </section>
@@ -224,71 +226,28 @@ if ('serviceWorker' in navigator) {
         <div id="voucherContent"></div>
       </section>
       <section id="tab-akan" class="tabpane">
-        <div class="card">
-          <div class="row"><b>🔴 အကျွံဂဏန်းများ</b><span class="small muted" id="overLimitLabel"></span></div>
-          <div class="small muted mt">Limit ကျော်တဲ့ ဂဏန်းတွေ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ဖို့</div>
-          <div class="field mt">
-            <label>အကန်ဒိုင်</label>
-            <select id="overBookieSelect" class="field-input player-select">
-              <option value="">-- အကန်ဒိုင်ရွေးရန် --</option>
-            </select>
-          </div>
-          <div class="field mt">
-            <label>ပွဲ</label>
-            <select id="overSession"></select>
-          </div>
-          <div class="btn-grid">
-            <button class="btn small gray" id="overCopyBtn">📋 အကျွံစာရင်း ကူးရန်</button>
-            <button class="btn small" id="overToAkanBtn">🔄 အကန်ဒိုင်သို့ ပို့ရန်</button>
-          </div>
-          <div id="overConfirmBar" class="over-confirm" style="display:none">
-            <b>ပို့ပြီးပြီလား — လည်ဂျာက နှုတ်မလား?</b>
-            <div class="small" id="overConfirmSub"></div>
-            <div class="btn-grid">
-              <button class="btn small" id="overConfirmYes" type="button">✅ နှုတ်မယ်</button>
-              <button class="btn small gray" id="overConfirmNo" type="button">✕ မနှုတ်ဘူး</button>
-            </div>
-          </div>
-        </div>
-        <div id="overContent"></div>
-      </section>
-      <section id="tab-akandain" class="tabpane">
         <div class="entry-topbar">
           <button class="back-btn" onclick="switchTab('sessions')">‹ ပွဲများ</button>
-          <span id="akanSessionLabel" class="sess-label">Session</span>
-          <span class="out-badge">⬆️ အထွက်</span>
+          <span class="sess-label">အကျွံ</span>
         </div>
-
-        <div class="entry-playerbar">
-          <select id="akanBookieSelect" class="field-input player-select">
+        <div class="over-pickers">
+          <select id="overBookieSelect" class="field-input player-select">
             <option value="">-- အကန်ဒိုင်ရွေးရန် --</option>
           </select>
-          <button class="top-btn kb-toggle-btn" id="akanKbToggle" type="button" onclick="toggleAkanKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
-          <button class="top-btn" type="button" onclick="openAkanBoard()" title="Digital Board">📋</button>
-          <button class="top-btn btn-save-top" type="button" onclick="saveAkanBatch()">💾 Save</button>
         </div>
-
-        <div class="table-container akan-table">
-          <table class="pos-table">
-            <thead>
-              <tr>
-                <th style="width:30%;">ဒိုင် ⬆️</th>
-                <th style="width:30%;">ဂဏန်း</th>
-                <th style="width:30%;">ပမာဏ</th>
-                <th style="width:10%;text-align:center;">×</th>
-              </tr>
-            </thead>
-            <tbody id="akanTableBody">
-              <tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>
-            </tbody>
-          </table>
+        <div id="overContent"></div>
+        <div class="over-btnrow">
+          <button class="btn gold" id="overCopyBtn">Copy အကျွံ</button>
+          <button class="btn gold" id="overToAkanBtn">Share အကျွံ</button>
         </div>
-
-        <div class="footer-bar akan-footer">
-          <span>အထွက် Total: <b id="akanTotal">0</b></span>
-          <span>ကွက်: <b id="akanCount">0</b></span>
+        <div id="overConfirmBar" class="over-confirm" style="display:none">
+          <b>ပို့ပြီးပြီလား — လည်ဂျာက နှုတ်မလား?</b>
+          <div class="small" id="overConfirmSub"></div>
+          <div class="btn-grid">
+            <button class="btn small" id="overConfirmYes" type="button">✅ နှုတ်မယ်</button>
+            <button class="btn small gray" id="overConfirmNo" type="button">✕ မနှုတ်ဘူး</button>
+          </div>
         </div>
-
       </section>
       <section id="tab-weekly" class="tabpane">
         <div class="card">
@@ -341,7 +300,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v33</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v36</b></div>
       </section>
     </main>
   </div>
@@ -369,8 +328,6 @@ if ('serviceWorker' in navigator) {
     <div class="sheet">
       <button class="close-x" data-close>×</button>
       <h2 id="boardTitle">ထိုးကွက်</h2>
-      <div class="field" id="boardTargetWrap"><label>ထိုးသား</label><select id="boardTarget"></select></div>
-      <div class="field" id="boardAkanWrap" style="display:none"><label>ဒိုင် (အကန်ဒိုင်)</label><select id="boardAkanBookie"></select></div>
       <div class="field"><textarea id="boardText" placeholder="ဥပမာ:&#10;12=500&#10;6ထိပ်7000&#10;34567ခွေ"></textarea></div>
       <div id="boardLineCheck" class="board-check" style="display:none"></div>
       <div class="btn-grid">
@@ -502,53 +459,8 @@ if ('serviceWorker' in navigator) {
           </div>
         </div>
 
-        <!-- Color formula keypad (7x2, same as entry), toggleable -->
-        <div class="keypad-panel" id="akanKeypad" hidden>
-          <div class="quick-btns-grid">
-            <button class="q-btn c-blue" type="button" onclick="akanApplyFormula('စုံမ')">စုံမ</button>
-            <button class="q-btn c-cyan" type="button" onclick="akanApplyFormula('မစုံ')">မစုံ</button>
-            <button class="q-btn c-blue" type="button" onclick="akanApplyFormula('ထိပ်')">ထိပ်</button>
-            <button class="q-btn c-lblue" type="button" onclick="akanApplyFormula('နောက်')">နောက်</button>
-            <button class="q-btn c-green" type="button" onclick="akanApplyFormula('ပတ်')">ပတ်</button>
-            <button class="q-btn c-orange" type="button" onclick="akanApplyFormula('ပူး')">ပူး</button>
-            <button class="q-btn c-pink" type="button" onclick="akanApplyFormula('ပါဝါ')">ပါဝါ</button>
-            <button class="q-btn c-lpink" type="button" onclick="akanApplyFormula('နက္ခတ်')">နက္ခတ်</button>
-            <button class="q-btn c-rose" type="button" onclick="akanApplyFormula('ဘရိတ်')">ဘရိတ်</button>
-            <button class="q-btn c-peach" type="button" onclick="akanApplyFormula('ခွေ')">ခွေ</button>
-            <button class="q-btn c-yellow" type="button" onclick="akanApplyFormula('ခွေပူးပါ')">ခွေပူးပါ</button>
-            <button class="q-btn c-yellow" type="button" onclick="akanApplyFormula('ညီအစ်ကို')">ညီအစ်ကို</button>
-            <button class="q-btn c-dorange" type="button" onclick="akanApplyFormula('စုံစုံ')">စုံစုံ</button>
-            <button class="q-btn c-dgreen" type="button" onclick="akanApplyFormula('မမ')">မမ</button>
-          </div>
-
-          <div class="input-row-3box">
-            <div class="box-wrap"><input type="text" id="akanBoxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="akanSetFocusBox('no')"></div>
-            <div class="box-wrap"><input type="text" id="akanBoxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="akanSetFocusBox('amt')"></div>
-            <div class="box-wrap"><input type="text" id="akanBoxRev" class="mbox" placeholder="အပြန်" readonly onclick="akanSetFocusBox('rev')"></div>
-            <button class="btn-r-box" type="button" onclick="akanToggleR()">R</button>
-          </div>
-
-          <div class="numpad-grid-wrapper">
-            <div class="numpad">
-              <button class="num-btn" type="button" onclick="akanAppendNum('1')">1</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('2')">2</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('3')">3</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('4')">4</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('5')">5</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('6')">6</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('7')">7</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('8')">8</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('9')">9</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('00')">00</button>
-              <button class="num-btn" type="button" onclick="akanAppendNum('0')">0</button>
-              <button class="num-btn" type="button" onclick="akanBackspace()">⌫</button>
-            </div>
-            <button class="num-btn submit-btn" type="button" onclick="submitAkanRow()">ထည့်မည်</button>
-          </div>
-        </div>
-
 
 </div>
-<script type="module" src="app.js?v=off14"></script>
+<script type="module" src="app.js?v=off17"></script>
 </body>
 </html>
