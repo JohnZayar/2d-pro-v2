@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v42
+ * app.js — 2D Master Offline v43
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -269,7 +269,12 @@ function bindUI() {
             m.classList.remove('open');
             // v39: the × button is the agent modal's cancel path — it
             // bypasses closeModal, so clear the picker-return flag here.
-            if (m.id === 'modal-agent') state.agentModalReturnToEntry = false;
+            // v43: also leave quick mode (class + flag) on this path.
+            if (m.id === 'modal-agent') {
+                state.agentModalReturnToEntry = false;
+                state.agentModalQuick = false;
+                m.classList.remove('quick');
+            }
         });
     });
 
@@ -978,7 +983,12 @@ function closeModal(id) {
     // v39: closing the agent modal WITHOUT saving cancels the picker
     // return (the × button closes via data-close, not via closeModal —
     // see bindUI — so both paths must clear the flag).
-    if (id === 'modal-agent') state.agentModalReturnToEntry = false;
+    // v43: also leave quick mode (class + flag) on any close.
+    if (id === 'modal-agent') {
+        state.agentModalReturnToEntry = false;
+        state.agentModalQuick = false;
+        $(id).classList.remove('quick');
+    }
 }
 
 function openGeneric(title, html) {
@@ -1451,7 +1461,12 @@ window.toggleEntryKeyboard = function toggleEntryKeyboard() {
  *  v39 (Pho Dec 10 08:36 — "လူသစ် စာရင်းဖွင့်ဖိူ့မပါ"): the panel ends
  *  with a GOLD "+ လူသစ်…" row (LAST, like 3D v2.26) that opens the
  *  EXISTING agent modal — it is a panel-only row (data-new="1", never a
- *  select option) and can never be picked as a person. */
+ *  select option) and can never be picked as a person.
+ *  v43 (Pho Dec 10 10:21 — "လူသစ်ကအမြန်စာရင်းသွင်းမှာမို့
+ *  အပေါ်ဆုံးမှာထားမယ်", new people are entered in a hurry so it goes
+ *  at the very top): the gold "+ လူသစ်…" row is FIRST now, before the
+ *  person options. It opens the QUICK form (Name / payout / commission
+ *  only — see openAgentModal quick mode), not the full modal. */
 function renderEntryPlayerPanel() {
     const sel = $('entryPlayerSelect');
     const field = $('entryPlayerField');
@@ -1461,27 +1476,29 @@ function renderEntryPlayerPanel() {
     const curOpt = Array.from(sel.options || []).find((o) => o.value === cur);
     field.textContent = ((curOpt && curOpt.value ? curOpt.textContent : '') || '-- ထိုးသား ရွေးပါ --') + ' ▾';
     field.style.color = (curOpt && curOpt.dataset && curOpt.dataset.akan === '1') ? '#fb923c' : '';
-    let html = '';
+    // v43: "+ လူသစ်…" FIRST (Pho: new people are entered in a hurry).
+    let html = '<div class="panel-row new" data-new="1">+ လူသစ်…</div>';
     Array.from(sel.options || []).forEach((o, idx) => {
         if (!o.value) return; // skip the placeholder option
         const hl = o.value === cur ? ' cur' : '';
         const akan = (o.dataset && o.dataset.akan === '1') ? ' akan' : '';
         html += '<div class="panel-row' + hl + akan + '" data-pidx="' + idx + '">' + escHtml(o.textContent) + '</div>';
     });
-    html += '<div class="panel-row new" data-new="1">+ လူသစ်…</div>';
     panel.innerHTML = html;
 }
 
 /** "+ လူသစ်…" row in the entry picker panel (v39, Pho Dec 10 08:36):
- *  closes the panel and opens the EXISTING agent modal (full form).
- *  After saveAgent() creates the person, the flag makes the new person
- *  the SELECTED entry person; closing the modal without saving clears
- *  the flag (closeModal / the × button), so the previous person stays. */
+ *  closes the panel and opens the agent modal in QUICK mode (v43, Pho
+ *  Dec 10 10:21 — new people are entered in a hurry: Name / payout /
+ *  commission only). After saveAgent() creates the person, the flag
+ *  makes the new person the SELECTED entry person; closing the modal
+ *  without saving clears the flag (closeModal / the × button), so the
+ *  previous person stays. */
 function openEntryNewPerson() {
     const panel = $('entryPlayerPanel');
     if (panel) panel.style.display = 'none';
     state.agentModalReturnToEntry = true;
-    openAgentModal(null);
+    openAgentModal(null, true);
 }
 window.openEntryNewPerson = openEntryNewPerson;
 
@@ -1954,8 +1971,18 @@ function renderAgents() {
         b.addEventListener('click', () => deleteAgent(b.dataset.delag)));
 }
 
-function openAgentModal(id) {
+/** v43 (Pho Dec 10 10:21 — quick new person from the entry picker):
+ *  quick=true opens the modal in QUICK mode — ONLY Name / payout rate /
+ *  commission are shown (the type / phone / hot / limit rows are hidden
+ *  by the #modal-agent.quick CSS rule). Choosing payout + commission is
+ *  allowed; blank means 80 + no commission (saveAgent defaults). The
+ *  People-list add path and the edit path call this WITHOUT quick, so
+ *  they still open the FULL modal with all fields. */
+function openAgentModal(id, quick) {
     state.editingAgentId = id;
+    state.agentModalQuick = !!quick;
+    const modalEl = $('modal-agent');
+    if (modalEl) modalEl.classList.toggle('quick', !!quick);
     const a = id ? state.agents.find((x) => x.id === id) : null;
     $('agentModalTitle').textContent = a ? 'လူ ပြင်မယ်' : 'လူအသစ်';
     $('agName').value = a ? a.name : '';
@@ -1972,14 +1999,20 @@ function openAgentModal(id) {
 async function saveAgent() {
     const name = $('agName').value.trim();
     if (!name) { showToast('အမည် ထည့်ပါ'); return; }
+    // v43: quick mode (entry picker only) forces the bettor side — the
+    // type / phone / hot / limit rows are hidden there, so a quick
+    // person is always a bettor with no phone, no hot, no limit.
+    // Hedge bookies are still made in the People list (full form).
+    // Capture the flag BEFORE closeModal clears it (same as returnToEntry).
+    const quick = state.agentModalQuick === true;
     const data = {
         name,
-        person_type: $('agType').value || 'agent',
-        phone: $('agPhone').value.trim(),
+        person_type: (quick && !state.editingAgentId) ? 'agent' : ($('agType').value || 'agent'),
+        phone: (quick && !state.editingAgentId) ? '' : $('agPhone').value.trim(),
         commission: Number($('agComm').value) || 0,
         payout_rate: Number($('agPayout').value) || 80,
-        hot_open: ($('agHotOpen') && $('agHotOpen').value === '1') || false,
-        blocked_limit: Number($('agLimitAmt').value) || 0,
+        hot_open: (quick && !state.editingAgentId) ? false : (($('agHotOpen') && $('agHotOpen').value === '1') || false),
+        blocked_limit: (quick && !state.editingAgentId) ? 0 : (Number($('agLimitAmt').value) || 0),
     };
     // v39 (Pho Dec 10 08:36): opened from the entry picker's "+ လူသစ်…"
     // row → the NEW person becomes the selected entry person after save.

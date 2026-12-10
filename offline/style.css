@@ -530,6 +530,14 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .entry-player-panel .panel-row.akan { color: #fb923c; }
 /* v39 (Pho Dec 10 08:36): "+ လူသစ်…" row — gold, LAST, like 3D v2.26. */
 .entry-player-panel .panel-row.new { color: #c9a227; font-weight: 800; }
+/* v43 (Pho Dec 10 10:21 — quick new person from the entry picker):
+ * the agent modal in QUICK mode shows ONLY Name / payout / commission —
+ * type, phone, hot and limit rows are hidden. The People-list add path
+ * and the edit path never set .quick, so they keep the full form. */
+#modal-agent.quick #agRowType,
+#modal-agent.quick #agRowPhone,
+#modal-agent.quick #agRowHot,
+#modal-agent.quick #agRowLimit { display: none; }
 /* Person-type selector: ထိုးသား / Agent / အကန်ဒိုင် */
 .type-select {
     background: #0a0f1a; color: var(--yellow);
