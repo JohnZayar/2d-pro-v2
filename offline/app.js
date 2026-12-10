@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v43
+ * app.js — 2D Master Offline v44
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -35,6 +35,7 @@ const state = {
     weeklyOffset: 0,
     lastVoucherText: '',
     voucherBatchTexts: [], // v27 — one plain-text voucher per batch (render order)
+    entryStaged: [], // v44 — quick-entry staged rows (ထည့်မည်); saved by Save with the textarea lines
     lastOverText: '',
     syncTimer: null,
 };
@@ -247,11 +248,20 @@ function bindUI() {
 
     // v37: the entry board IS the textarea — live line check on every input.
     $('entryBoardText').addEventListener('input', () => { renderEntryLineCheck(); });
-    // v41 (Pho Dec 10 09:19 — 3D keyboard): the FIXED ⌫ beside the formula
-    // row deletes one char (3D's only delete key; the numpad ⌫ is gone).
-    // Wired with the null-safe on() helper (version-skew guard — a new
-    // element must never throw on stale HTML); no inline onclick.
-    on('entryFormulaDel', 'click', () => entryBackspace());
+    // v44 (Agent quick-entry board): tapping the textarea makes IT the
+    // keyboard target (the boxes lose the blue .active-box border);
+    // tapping a box focuses the box instead (inline onclick).
+    // Wired directly (the element is static); the null-safe on() helper
+    // is used below for the staged table, which re-renders.
+    $('entryBoardText').addEventListener('focus', () => { entryFocusTarget = 'board'; syncEntryBoxFocus(); });
+    // v44: tap a staged row's × to delete ONLY that row (no confirm).
+    // Delegated (the tbody re-renders, so the listener lives on it):
+    // only buttons carrying data-sidx delete — anything else does nothing.
+    on('entryStagedBody', 'click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-sidx]') : null;
+        if (!b) return;
+        deleteEntryStagedRow(Number(b.getAttribute('data-sidx')));
+    });
     // v39 (Pho Dec 10 08:40): tap a line-check row to delete that whole
     // line from the textarea (no confirm). Delegated: only rows carrying
     // data-line delete — the total row has none, so tapping it does nothing.
@@ -1321,7 +1331,9 @@ function renderEntryLineCheck() {
     box.style.display = html ? '' : 'none';
     if (live) live.textContent = totCount ? `${totCount} ကွက် · Total ${formatMoney(totMoney)}` : '';
     const personPicked = !!($('entryPlayerSelect') && $('entryPlayerSelect').value);
-    const canSave = okCount > 0 && personPicked;
+    // v44: staged rows count toward Save too — Save is enabled when there
+    // is a good textarea line OR a staged row, plus a person picked.
+    const canSave = (okCount > 0 || (state.entryStaged || []).length > 0) && personPicked;
     if (topBtn) topBtn.disabled = !canSave;
     if (botBtn) botBtn.disabled = !canSave;
     if (hint) {
@@ -1359,17 +1371,27 @@ window.entryDeleteBoardLine = entryDeleteBoardLine;
  Board clear-all (Pho Nov 4): one tap clears the whole board text + preview + stored draft, so reopening the board does NOT restore cleared text. No confirm. */
 
 
-/* ================= ENTRY SCREEN (ထိုးကွက် — 3D-style board, v37) ================= */
+/* ================= ENTRY SCREEN (ထိုးကွက် — textarea board + staged table, v44) ================= */
 // v37 (Pho Dec 10 07:51, with the 3D screenshots: "ခုထည့်ထားသလိုမဟုတ်ဘူး.
 // ပုံထဲကလိုချင်တာ ထည့်မရဘူးလား"): the entry screen IS the board — one big
 // textarea; the formula keyboard types INTO it, Paste inserts into it,
-// Save parses it straight to records (like 3D's "NO n သိမ်းပြီး"). NO
-// pending table (the textarea is the review surface — edit the text to fix
-// a bad line, like 3D), NO board modal (its function moved here), NO 3-box
-// staging (the boxes + ထည့်မည် are gone). The v35 merge stays: the picker
-// lists everyone (bettors first, akan last); an akan pick saves outgoing.
+// Save parses it straight to records (like 3D's "NO n သိမ်းပြီး").
+// v44 (Pho Dec 10 10:30–10:45 — the 3D keyboard copy was WRONG for 2D;
+// "2D ကီးဘုတ်ကဒါ / အမြန်ထိုးဘုတ်", mockup approved 10:45): the keyboard
+// is the 2D Agent Offline quick-entry board and the top board holds BOTH
+// the textarea AND a staged table ("အပေါ်ဘုတ်က တခုပဲထားလို့ရတယ်မှတ်လား").
+// The keyboard types into three boxes (ဂဏန်း/ဒဲ့/အပြန်); ထည့်မည် expands
+// the number-box formula and stages rows into the table; Save stores the
+// staged rows + the textarea's valid lines in ONE batch. Tapping the
+// textarea makes IT the keyboard target instead (v37 behavior kept).
+// The v35 merge stays: the picker lists everyone (bettors first, akan
+// last); an akan pick saves outgoing.
 let entrySaveInFlight = false;
 let entryBatchSeq = 0;
+// v44: the keyboard's current target — 'no' (ဂဏန်း box, default), 'amt'
+// (ဒဲ့ box), 'rev' (အပြန် box), or 'board' (the textarea). Tapping a box
+// focuses it (Agent setFocusBox pattern); tapping the textarea focuses it.
+let entryFocusTarget = 'no';
 
 const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
 function lineHasFormula(line) {
@@ -1412,30 +1434,176 @@ function entryBoardBackspace() {
     renderEntryLineCheck();
 }
 
-/** Formula key → append its token to the textarea (v37: no more boxes). */
+/* v44 — quick-entry boxes (2D Agent Offline pattern): the keyboard types
+ *  into the FOCUSED box, or into the textarea when it is the target.
+ *  The boxes are readonly (the phone keyboard never opens); tapping one
+ *  focuses it (inline onclick → setEntryFocusBox); tapping the textarea
+ *  focuses the textarea (bindUI focus listener). */
+function entryBoxNo() { return $('entryBoxNo'); }
+function entryBoxAmt() { return $('entryBoxAmt'); }
+function entryBoxRev() { return $('entryBoxRev'); }
+
+/** Focus one of the three quick-entry boxes (Agent setFocusBox pattern):
+ *  moves the blue .active-box border; the keyboard types into the focused
+ *  box. 'board' means the textarea (no box is active). */
+window.setEntryFocusBox = function setEntryFocusBox(boxName) {
+    entryFocusTarget = boxName;
+    syncEntryBoxFocus();
+};
+function syncEntryBoxFocus() {
+    const boxes = { no: entryBoxNo(), amt: entryBoxAmt(), rev: entryBoxRev() };
+    for (const k of ['no', 'amt', 'rev']) {
+        const el = boxes[k];
+        if (el && el.classList) el.classList.toggle('active-box', entryFocusTarget === k);
+    }
+}
+
+/** The box the numpad / ⌫ act on (ဂဏန်း by default). */
+function entryFocusedBox() {
+    if (entryFocusTarget === 'amt') return entryBoxAmt();
+    if (entryFocusTarget === 'rev') return entryBoxRev();
+    return entryBoxNo();
+}
+
+/** Clear the three quick-entry boxes and focus the ဂဏန်း box (Agent clearInputs). */
+function entryClearBoxes() {
+    const no = entryBoxNo(), amt = entryBoxAmt(), rev = entryBoxRev();
+    if (no) no.value = '';
+    if (amt) amt.value = '';
+    if (rev) rev.value = '';
+    setEntryFocusBox('no');
+}
+
+/** Formula key → into the ဂဏန်း box (then focus moves to ဒဲ့, Agent
+ *  applyFormula), or into the textarea at the caret when it is focused. */
 window.entryApplyFormula = function entryApplyFormula(fName) {
     const insert = ENTRY_FORMULA_INSERT[fName] || fName;
-    entryBoardInsert(insert);
+    if (entryFocusTarget === 'board') { entryBoardInsert(insert); return; }
+    const box = entryBoxNo();
+    if (!box) return;
+    const cur = (box.value || '').trim();
+    box.value = cur ? cur + insert : insert;
+    setEntryFocusBox('amt');
 };
 
-/** Digit key → append to the textarea at the caret. */
+/** Digit key → into the focused box, or into the textarea at the caret. */
 window.entryAppendNum = function entryAppendNum(val) {
-    entryBoardInsert(val);
+    if (entryFocusTarget === 'board') { entryBoardInsert(val); return; }
+    const box = entryFocusedBox();
+    if (box) box.value = (box.value || '') + val;
 };
 
 window.entryBackspace = function entryBackspace() {
-    entryBoardBackspace();
+    if (entryFocusTarget === 'board') { entryBoardBackspace(); return; }
+    const box = entryFocusedBox();
+    if (box) box.value = (box.value || '').slice(0, -1);
 };
 
-/** ⏎ key (v41, 3D keyboard bottom row — 3D's data-t="⏎" key): insert a
- *  newline at the caret, starting a new line on the board. */
-window.entryInsertNewline = function entryInsertNewline() {
-    entryBoardInsert('\n');
-};
-
-/** R key → insert the reverse marker 'R' at the caret (like 3D's R key). */
+/** R key → toggles the အပြန် box between '' and 'R' (Agent toggleRVal),
+ *  or inserts 'R' at the caret when the textarea is focused (v37–v43
+ *  behavior). v42's "R slightly bigger in the formula row" is superseded
+ *  — R now lives beside the boxes. */
 window.entryToggleR = function entryToggleR() {
-    entryBoardInsert('R');
+    if (entryFocusTarget === 'board') { entryBoardInsert('R'); return; }
+    const box = entryBoxRev();
+    if (box) box.value = (box.value || '').trim() ? '' : 'R';
+};
+
+/** Render the staged (pending) table — one row per staged item (Agent
+ *  table shape, no formula grouping: a formula expands to its
+ *  numbers, one row each). Akan rows show ⬆️ + orange name. The × on a
+ *  row deletes ONLY that row (delegated in bindUI via data-sidx). */
+function renderEntryStagedTable() {
+    const body = $('entryStagedBody');
+    if (!body) return;
+    const staged = state.entryStaged || [];
+    if (!staged.length) {
+        body.innerHTML = '<tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>';
+        return;
+    }
+    body.innerHTML = staged.map((e, i) => {
+        const akan = (e.record_type || 'pos') === 'akan';
+        return '<tr>' +
+            '<td' + (akan ? ' class="akan-name"' : '') + '>' + (akan ? '⬆️ ' : '') + escHtml(e.person_name || '') + '</td>' +
+            '<td class="cell-no">' + escHtml(e.number) + '</td>' +
+            '<td class="cell-amt">' + formatMoney(e.amount) + '</td>' +
+            '<td class="cell-del"><button class="rec-del" data-sidx="' + i + '" title="ဖျက်မည်">×</button></td>' +
+            '</tr>';
+    }).join('');
+}
+
+/** Delete ONE staged row by index (no confirm) and re-render the table
+ *  + Save enablement. Out-of-range index → no-op. */
+function deleteEntryStagedRow(i) {
+    const staged = state.entryStaged || [];
+    if (i < 0 || i >= staged.length) return;
+    staged.splice(i, 1);
+    renderEntryStagedTable();
+    renderEntryLineCheck();
+}
+window.deleteEntryStagedRow = deleteEntryStagedRow; // harness + console
+
+/** ထည့်မည် — expand the number-box formula and stage rows into the
+ *  pending table (Agent submitEntry, same shape). Nothing is saved yet;
+ *  Save stores the staged rows + the textarea's valid lines in ONE batch.
+ *  Amount-0 rule (v42) applies here too: no amount → toast, nothing staged. */
+window.submitEntryStage = async function submitEntryStage() {
+    const selId = $('entryPlayerSelect') ? $('entryPlayerSelect').value : null;
+    const selAgent = selId ? (state.agents || []).find((a) => a.id === selId) : null;
+    if (!selAgent) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
+    if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
+    // Lock-check failure here only stages rows — the save gate enforces
+    // the lock fail-closed, so proceed on error (Agent pattern).
+    let lk = { locked: false };
+    try { lk = await isSessionLocked(state.activeSessionId); } catch (e) { /* save gate enforces */ }
+    if (lk.locked) { showToast('🔒 ' + lk.reason + ' — တင် မရပါ'); return; }
+    const noText = entryBoxNo() ? (entryBoxNo().value || '').trim() : '';
+    const amtText = entryBoxAmt() ? (entryBoxAmt().value || '').trim().replace(/[^\d]/g, '') : '';
+    const revText = entryBoxRev() ? (entryBoxRev().value || '').trim() : '';
+    if (!noText) { showToast('❌ ဂဏန်း (သို့) ဖော်မြူလာ ထည့်ပါ'); setEntryFocusBox('no'); return; }
+    const mainAmt = parseInt(amtText, 10) || 0;
+    if (mainAmt <= 0) { showToast('❌ ပမာဏ ထည့်ပါ'); setEntryFocusBox('amt'); return; }
+    let line = noText + '=' + mainAmt;
+    if (revText) {
+        if (/^r$/i.test(revText)) line += 'r' + mainAmt;
+        else {
+            const revAmt = parseInt(revText.replace(/[^\d]/g, ''), 10) || 0;
+            if (revAmt > 0) line += 'r' + revAmt;
+        }
+    }
+    const { items, invalidLines } = parseBoardReport(line);
+    // Guard: the parser can echo unknown formula text into "numbers"
+    // (e.g. 12ဖုံ → "12ဖုံ"). Only accept real 2-digit numbers with amount > 0.
+    const validItems = items.filter((it) => /^\d{2}$/.test(String(it.number)) && (Number(it.amount) || 0) > 0);
+    if (!validItems.length) {
+        showToast('❌ ဖော်မြူလာ မသိပါ (ဂဏန်း မှားနေတယ်)' + (invalidLines.length ? ': ' + invalidLines[0] : ''));
+        return;
+    }
+    // Pho Oct 29 hot rule (same filter as the board Save): session blocked
+    // numbers follow this person's hot_open; formula lines exempt.
+    const isFormulaLine = lineHasFormula(line);
+    const { allowed, blkMsg } = filterBoardItems(
+        validItems.map((it) => ({ ...it, _fromFormula: isFormulaLine, formula_text: line })),
+        selAgent, state.activeSessionId);
+    if (!allowed.length) { entryClearBoxes(); showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
+    // Hedge direction follows the picked person (v35 merge): an အကန်
+    // person stages OUTGOING rows (record_type 'akan').
+    const rType = isAkanPerson(selAgent) ? 'akan' : 'pos';
+    const staged = state.entryStaged || (state.entryStaged = []);
+    for (const it of allowed) {
+        staged.push({
+            person_id: selAgent.id, person_name: selAgent.name || '',
+            number: String(it.number).padStart(2, '0'), amount: Number(it.amount) || 0,
+            formula_text: line, fromFormula: isFormulaLine,
+            record_type: rType, session: state.activeSessionId,
+        });
+    }
+    entryClearBoxes();
+    renderEntryStagedTable();
+    renderEntryLineCheck();
+    const skipped = invalidLines.length + (items.length - validItems.length) + (validItems.length - allowed.length);
+    showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') +
+        (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : '') + blkMsg);
 };
 
 /** Toggle the entry-screen keypad (fixed bottom overlay, same as Agent).
@@ -1583,6 +1751,7 @@ async function renderEntry() {
     await renderEntryPersonOptions();
     renderEntryPlayerPanel();
     renderEntryLineCheck();
+    renderEntryStagedTable();
     await updateEntryLast();
 }
 
@@ -1656,59 +1825,94 @@ async function isSessionLocked(sessionId) {
  *  many bad lines remain ("❌ M လိုင်း ကျန်"). */
 window.saveEntryBatch = async function saveEntryBatch() {
     if (entrySaveInFlight) return;
-    const selId = $('entryPlayerSelect').value || null;
+    const selId = $('entryPlayerSelect') ? $('entryPlayerSelect').value : null;
     const selAgent = selId ? (state.agents || []).find((a) => a.id === selId) : null;
-    if (!selAgent) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
+    // v44: staged rows carry their OWN person (stamped at stage time), so
+    // a Save with staged rows works even when the picker is now empty —
+    // the textarea lines, though, belong to the currently picked person.
+    const staged = state.entryStaged || [];
+    if (!selAgent && !staged.length) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
     if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     const lk = await isSessionLocked(state.activeSessionId);
     if (lk.locked) { showToast('🔒 ' + lk.reason + ' — သိမ်း မရပါ'); return; }
-    const text = ($('entryBoardText') && $('entryBoardText').value) || '';
-    const { okItems, badLines } = parseBoardLines(text);
-    if (!okItems.length) { showToast('ထည့်တာ မမှန်ပါ — စစ်ပါ'); return; }
-    const { allowed, blkMsg } = filterBoardItems(okItems, selAgent, state.activeSessionId);
-    if (!allowed.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
+    let okItems = [], badLines = [];
+    let allowed = [], blkMsg = '';
+    if (selAgent) {
+        const text = ($('entryBoardText') && $('entryBoardText').value) || '';
+        ({ okItems, badLines } = parseBoardLines(text));
+        ({ allowed, blkMsg } = filterBoardItems(okItems, selAgent, state.activeSessionId));
+    }
+    if (!staged.length && !allowed.length) {
+        if (okItems.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
+        showToast('ထည့်တာ မမှန်ပါ — စစ်ပါ'); return;
+    }
     // v35 (Agent Offline / 3D model): the picked person's role decides the
     // direction — an akan pick saves OUTGOING rows (record_type 'akan').
-    const rType = isAkanPerson(selAgent) ? 'akan' : 'pos';
+    const rType = selAgent ? (isAkanPerson(selAgent) ? 'akan' : 'pos') : null;
 
     entrySaveInFlight = true;
     try {
-        const batchNo = 'B' + Date.now().toString(36) + (entryBatchSeq++).toString(36);
-        const sess = state.sessions.find((x) => x.id === state.activeSessionId);
-        for (const it of allowed) {
-            await createRecord('lottery_records', {
-                session: state.activeSessionId,
-                session_date: sess ? sess.date : null,
-                session_timeType: sess ? sess.timeType : null,
-                number: String(it.number).padStart(2, '0'),
-                amount: Number(it.amount) || 0,
-                formula_text: it.formula_text || '',
-                agent_name: selAgent.name || '',
-                player_name: selAgent.name || '',
-                person_id: selAgent.id || '',
-                record_type: rType,
-                batch_no: batchNo,
-            });
+        // v44: one batch per (session, person) — the normal case (staged
+        // rows + textarea lines for the same picked person in the active
+        // session) is exactly ONE batch, one NO (Agent savePendingBatch
+        // grouping). Staged rows keep their own person/session.
+        const groups = new Map();
+        const sessOf = (sessId) => state.sessions.find((x) => x.id === sessId);
+        for (const e of staged) {
+            const sessId = e.session || state.activeSessionId;
+            const k = sessId + '|' + e.person_id;
+            if (!groups.has(k)) groups.set(k, { session: sessId, personId: e.person_id, personName: e.person_name, items: [] });
+            groups.get(k).items.push({ number: e.number, amount: e.amount, formula_text: e.formula_text || '', record_type: e.record_type || 'pos' });
         }
-        // NO number for the toast = this person's batch count in this
-        // session now (the voucher numbers batches per person in
+        if (selAgent) {
+            const k = state.activeSessionId + '|' + selAgent.id;
+            if (!groups.has(k)) groups.set(k, { session: state.activeSessionId, personId: selAgent.id, personName: selAgent.name || '', items: [] });
+            for (const it of allowed) groups.get(k).items.push({ number: it.number, amount: it.amount, formula_text: it.formula_text || '', record_type: rType });
+        }
+        for (const g of groups.values()) {
+            const batchNo = 'B' + Date.now().toString(36) + (entryBatchSeq++).toString(36);
+            const sess = sessOf(g.session);
+            for (const it of g.items) {
+                await createRecord('lottery_records', {
+                    session: g.session,
+                    session_date: sess ? sess.date : null,
+                    session_timeType: sess ? sess.timeType : null,
+                    number: String(it.number).padStart(2, '0'),
+                    amount: Number(it.amount) || 0,
+                    formula_text: it.formula_text || '',
+                    agent_name: g.personName || '',
+                    player_name: g.personName || '',
+                    person_id: g.personId || '',
+                    record_type: it.record_type,
+                    batch_no: batchNo,
+                });
+            }
+        }
+        // NO number for the toast = the primary person's batch count in
+        // the active session now (the picked person, else the first staged
+        // person — the voucher numbers batches per person in
         // first-appearance order, so the batch just saved is the last).
+        const primaryId = selAgent ? selAgent.id : (staged[0] ? staged[0].person_id : null);
+        const primaryName = selAgent ? selAgent.name : (staged[0] ? staged[0].person_name : '');
+        const primaryAkan = selAgent ? (rType === 'akan') : (staged.length > 0 && (staged[0].record_type || 'pos') === 'akan');
         let noNum = 1;
         try {
             const recs = await db.query('lottery_records', 'by_session', state.activeSessionId);
-            const key = voucherPersonKey({ person_id: selAgent.id, agent_name: selAgent.name, player_name: selAgent.name });
+            const key = voucherPersonKey({ person_id: primaryId, agent_name: primaryName, player_name: primaryName });
             const batches = new Set();
             recs.forEach((r) => { if (voucherPersonKey(r) === key) batches.add(String(r.batch_no)); });
             noNum = batches.size || 1;
         } catch (e) { noNum = 1; }
-        // v38 (3D parity): only the saved (good) lines leave the board —
-        // the bad lines STAY in the textarea to be fixed and resubmitted.
-        $('entryBoardText').value = badLines.length ? badLines.join('\n') : '';
+        // v44: the staged table clears; the textarea keeps only its bad
+        // lines (when a person was picked — otherwise the text is untouched).
+        state.entryStaged = [];
+        renderEntryStagedTable();
+        if (selAgent) $('entryBoardText').value = badLines.length ? badLines.join('\n') : '';
         renderEntryLineCheck();
         await updateEntryLast();
         const panel = $('entryPlayerPanel');
         if (panel) panel.style.display = 'none';
-        showToast('NO ' + noNum + ' သိမ်းပြီး' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + (badLines.length ? ' — ❌ ' + badLines.length + ' လိုင်း ကျန်' : '') + blkMsg);
+        showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : '') + (selAgent && badLines.length ? ' — ❌ ' + badLines.length + ' လိုင်း ကျန်' : '') + blkMsg);
         await loadSessions();
         renderSessions();
         renderLedger();

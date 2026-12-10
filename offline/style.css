@@ -622,35 +622,12 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .quick-btns-grid {
     display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
 }
-/* v37: on the board the formula keys are ONE scrollable row (R first,
-   like 3D's keyboard) — they type into the textarea, not into boxes. */
-.entry-formula-row {
-    display: flex; gap: 3px; overflow-x: auto;
-    -webkit-overflow-scrolling: touch; padding-bottom: 2px;
-    flex: 1; min-width: 0;
-}
-/* v41 (Pho Dec 10 09:19 — 3D keyboard): the formula row scrolls, the ⌫
-   beside it is FIXED (3D's .kscroll + .k.sym pattern). */
-.entry-formula-row-wrap { display: flex; gap: 6px; align-items: stretch; }
-.entry-formula-del {
-    flex: 0 0 auto; align-self: stretch;
-    background: linear-gradient(160deg, #1e3a5f 0%, #14294a 100%);
-    border: 1px solid #2b4a7a; color: #e8c84a;
-    border-radius: 10px; padding: 8px 14px;
-    font-size: 19px; font-weight: 800; cursor: pointer;
-    font-family: inherit;
-    box-shadow: 0 3px 8px rgba(0,0,0,.35);
-    transition: transform .08s ease;
-}
-.entry-formula-del:active { transform: scale(.93); background: #2b4a7a; }
-.entry-formula-row .q-btn {
-    flex: 0 0 auto; padding: 8px 11px; font-size: 12px; white-space: nowrap;
-}
-/* v42 (Pho Dec 10 09:43 — "R ခလုတ်နည်းနည်းကြီးပေးပါ"): ONLY the R key is
-   slightly bigger — a little more padding + a little larger font. No other
-   formula key changes size; the row itself is untouched. */
-.entry-formula-row .q-btn.r-key {
-    padding: 10px 15px; font-size: 14px;
+/* v44 (Pho Dec 10 10:30–10:45 — Agent quick-entry board): the formula
+   keys are a 7-column GRID (two rows of 7, Agent order), not a scrolling
+   row — the picture has two rows. No fixed ⌫ beside them (the numpad ⌫
+   is back, like Agent). */
+.entry-formula-grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
 }
 .q-btn {
     border: none; border-radius: 6px;
@@ -677,21 +654,36 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
 .c-cyan   { background: linear-gradient(160deg, #22d3ee, #0891b2); }
 .c-xblue  { background: linear-gradient(160deg, #93c5fd, #60a5fa); color: #1e3a8a; text-shadow: none; }
 
-/* ---------- Numpad ---------- */
-/* v41 (Pho Dec 10 09:19 — 3D keyboard screenshot, "ဒီလိုပဲထားလိုက်တော့"):
-   the entry keyboard IS the 3D keyboard — flex rows like 3D's .krow:
-   7 8 9 = / 4 5 6 . / 1 2 3 / / 0 (1.5) 000 (1.5) space (wide 2.2) ⏎.
-   Side-column symbol keys are gold like 3D's .k.sym (#e8c84a).
-   Supersedes v40's 4-column grid (BACK tall + = + ENTER) and the 09:15
-   "-" idea (the picture has neither). The numpad ⌫ is GONE — delete is
-   only the fixed ⌫ beside the formula row. Digit order is 7 8 9 top. */
+/* ---------- 3 input boxes + R (Agent pattern) ---------- */
+.input-row-3box { display: flex; gap: 8px; align-items: stretch; }
+.box-wrap { flex: 1; min-width: 0; }
+.mbox {
+    width: 100%; padding: 8px 6px; font-size: 14px; font-weight: 800;
+    background: #0a0f1a; color: var(--text);
+    border: 2px solid var(--border); border-radius: 10px;
+    text-align: center; outline: none; font-family: inherit;
+}
+.mbox::placeholder { color: #475569; font-weight: 600; font-size: 13px; }
+.mbox.active-box { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59,130,246,.25); }
+.btn-r-box {
+    background: linear-gradient(160deg, #3b82f6, #1d4ed8); color: #fff;
+    border: none; border-radius: 10px; padding: 0 14px;
+    font-size: 16px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0,0,0,.35);
+}
+.btn-r-box:active { transform: scale(.92); }
+
+/* ---------- Numpad + ထည့်မည် (Agent pattern) ---------- */
+/* v44 (Pho Dec 10 10:30–10:45 — Agent quick-entry board): the numpad is a
+   3-column GRID (1 2 3 top … 00 0 ⌫ bottom) with a TALL blue ထည့်မည်
+   beside it (spans the numpad rows). The 3D keyboard is gone: no = . /
+   ⏎ side column, no 000, no space, no fixed ⌫. */
 .numpad-grid-wrapper { display: flex; gap: 8px; }
 .numpad {
-    flex: 1; display: flex; flex-direction: column; gap: 6px;
+    flex: 1; display: grid;
+    grid-template-columns: repeat(3, 1fr); gap: 6px;
 }
-.numpad-row { display: flex; gap: 6px; }
 .num-btn {
-    flex: 1;
     background: linear-gradient(160deg, #1e3a5f 0%, #14294a 100%);
     border: 1px solid #2b4a7a; color: #fff;
     border-radius: 10px; padding: 8px 4px;
@@ -701,10 +693,30 @@ table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
     transition: transform .08s ease;
 }
 .num-btn:active { transform: scale(.93); background: #2b4a7a; }
-/* Side-column symbol keys (v39, 3D's .k.sym): gold text on the dark key. */
-.num-btn.num-sym { color: #e8c84a; }
-/* Wide bottom-row key (v41, 3D's .k.wide): space is 2.2 wide. */
-.num-btn.num-wide { flex: 2.2; }
+/* Tall blue ထည့်မည် (Agent .submit-btn): fixed 80px wide beside the grid. */
+.num-btn.submit-btn {
+    flex: 0 0 80px; width: 80px;
+    background: linear-gradient(160deg, #0ea5e9 0%, #0369a1 100%);
+    border: 1px solid rgba(255,255,255,.25);
+    font-size: 15px; line-height: 1.4;
+    box-shadow: 0 6px 16px rgba(2,132,199,.45), inset 0 1px 0 rgba(255,255,255,.25);
+}
+
+/* ---------- Staged (pending) table (Agent table pattern) ---------- */
+.entry-staged-wrap { margin-top: 10px; }
+.entry-staged-table { width: 100%; border-collapse: collapse; }
+.entry-staged-table th {
+    text-align: left; color: var(--muted); font-size: 12px; font-weight: 700;
+    padding: 6px 4px; border-bottom: 1px solid var(--border);
+}
+.entry-staged-table td { padding: 8px 4px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.entry-staged-table .cell-no { color: var(--yellow); font-weight: 800; font-size: 16px; letter-spacing: 1px; }
+.entry-staged-table .cell-amt { color: var(--green); font-weight: 700; text-align: right; white-space: nowrap; }
+.entry-staged-table .cell-del { text-align: center; }
+.entry-staged-table .rec-del { background: none; border: none; color: var(--muted); font-size: 14px; padding: 4px 8px; cursor: pointer; border-radius: 6px; }
+.entry-staged-table .rec-del:active { background: rgba(255,255,255,.06); }
+.entry-staged-table .empty-cell { text-align: center; color: var(--muted); padding: 24px; font-size: 13px; }
+.entry-staged-table .akan-name { color: #fb923c; font-weight: 700; }
 
 /* ---------- Entry footer ---------- */
 .footer-bar {
