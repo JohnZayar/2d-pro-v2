@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -130,19 +130,17 @@ if ('serviceWorker' in navigator) {
             <div id="entryPlayerPanel" class="entry-player-panel" style="display:none"></div>
           </div>
           <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
+          <button class="top-btn" id="entryBoardBtn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
           <button class="top-btn btn-save-top" id="entrySaveTopBtn" type="button" onclick="saveEntryBatch()" disabled>💾 Save</button>
         </div>
 
-        <!-- v46 (Pho Dec 10 11:29 — "ကီးဘုတ်မှာရိုက်လိုက်တာကိုဘုတ်မှာပြရမှာ
-             မပြပဲ တန်းSaveသွားတယ်": what he types should show on the board,
-             but the staged rows were invisible — the textarea's flex-grow
-             pushed this table below the fold, behind the fixed keypad).
-             The table now sits DIRECTLY UNDER the person bar (the Agent
-             Offline position), BEFORE the textarea — staged rows are
-             visible the moment ထည့်မည် is tapped, no scrolling. The top
-             board still holds BOTH the staged table (above) AND the
-             textarea (below). Save stores staged rows + the textarea's
-             valid lines in ONE batch. -->
+        <!-- v47 (Pho Dec 10 11:50–11:51 — "ဒီအတိုင်းပဲပြန်ထားလိုက်တော့":
+             entry screen is EXACTLY the Agent Offline picture — person bar
+             → staged table → fixed keyboard. NO textarea, NO status row,
+             NO Paste/သိမ်းမည် footer on the main screen (v46's stacked
+             table + big empty textarea was "မသေမသပ်နဲ့"). Text entry lives
+             in the 📋 Digital board modal. Save stores staged rows ONLY
+             in ONE batch. -->
         <div class="entry-staged-wrap">
           <table class="entry-staged-table">
             <thead>
@@ -157,22 +155,6 @@ if ('serviceWorker' in navigator) {
               <tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>
             </tbody>
           </table>
-        </div>
-
-        <div class="entry-board-wrap">
-          <textarea id="entryBoardText" class="entry-board-text" readonly placeholder="ဥပမာ:&#10;12=500&#10;6ထိပ်7000&#10;34567ခွေ"></textarea>
-          <div id="entryLineCheck" class="board-check" style="display:none"></div>
-        </div>
-
-        <div class="entry-status-row">
-          <span>Last: <b id="entryLast">0</b></span>
-          <span id="entryLiveTotal" class="entry-live-total"></span>
-          <span id="entrySaveHint" class="entry-save-hint"></span>
-        </div>
-
-        <div class="footer-bar entry-bottom-row">
-          <button id="entryPasteBtn" class="entry-paste-btn" type="button" onclick="entryPaste()" title="ကူးထားတာကို ထည့်မည်">📋 Paste</button>
-          <button id="entrySaveBottomBtn" class="btn gold entry-save-bottom" type="button" onclick="saveEntryBatch()" disabled>သိမ်းမည်</button>
         </div>
 
       </section>
@@ -323,7 +305,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v46</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v47</b></div>
       </section>
     </main>
   </div>
@@ -417,6 +399,44 @@ if ('serviceWorker' in navigator) {
     </div>
   </div>
 
+  <!-- 📋 Digital board modal — v47 (Pho Dec 10 11:50–11:51: text entry lives
+       here, copied from the 2D Agent Offline #boardModal pattern). Own
+       person picker (akan orange + inline new-person, bettor-only) +
+       editable textarea + live ✅/❌ preview + total + buttons
+       အကုန်ဖျက် | Paste | 💾 Save. Modal Save stages valid lines into the
+       staged table; bad lines stay in the textarea for fixing. -->
+  <div class="modal" id="boardModal">
+    <div class="sheet board-sheet">
+      <button class="close-x" data-close>×</button>
+      <h2>📋 Digital Board</h2>
+      <div class="board-player-row">
+        <label class="field-label" for="boardPlayerField">ထိုးသား / အကန်ဒိုင်</label>
+        <select id="boardPlayerSelect" class="field-input player-select" hidden>
+          <option value="" disabled>-- ထိုးသား ရွေးပါ --</option>
+        </select>
+        <div class="entry-player-fieldwrap" id="boardPlayerFieldWrap" style="position:relative;">
+          <button type="button" id="boardPlayerField" class="field-input player-select" onclick="toggleBoardPlayerPanel()" style="width:100%;text-align:left;">-- ထိုးသား ရွေးပါ -- ▾</button>
+          <div id="boardPlayerPanel" class="entry-player-panel" style="display:none"></div>
+        </div>
+        <div id="boardNewPlayerInline" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
+          <input id="boardNewNameInput" class="field-input" type="text" placeholder="လူသစ် အမည်" style="flex:2 1 120px;min-width:120px;">
+          <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:1 1 56px;min-width:56px;" title="အလျော်နှုန်း">
+          <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="0%" style="flex:1 1 56px;min-width:56px;" title="ကော်မရှင် %">
+          <button type="button" class="btn gold" onclick="confirmBoardInlinePerson()">ထည့်မည်</button>
+        </div>
+      </div>
+      <div class="board-textarea-wrap">
+        <textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea>
+      </div>
+      <div id="boardPreview" class="board-preview" style="display:none"></div>
+      <div class="board-btns">
+        <button type="button" class="btn-back" onclick="clearBoard()">အကုန်ဖျက်</button>
+        <button type="button" class="btn-paste" onclick="pasteToBoard()">Paste</button>
+        <button type="button" class="btn-save" onclick="saveBoard()">💾 Save</button>
+      </div>
+    </div>
+  </div>
+
   <div id="printArea" class="print-area" aria-hidden="true"></div>
 
   <!-- ===== Fixed bottom keypads (3rd layer): direct children of #app so no
@@ -431,9 +451,11 @@ if ('serviceWorker' in navigator) {
              blue ထည့်မည်. Formula keys insert into the ဂဏန်း box, then
              focus moves to ဒဲ့; R toggles အပြန် to 'R'/''; digits append
              to the focused box; ⌫ backspaces the focused box; ထည့်မည်
-             stages parsed rows into the table above. Tapping the TEXTAREA
-             makes IT the keyboard target instead (formula/numpad keys
-             type into it at the caret, as v37–v43 did).
+             stages parsed rows into the table above. The keyboard serves
+             ONLY the three boxes (v45) — there is NO textarea on the main
+             screen anymore (v47); the Digital board modal's textarea is an
+             editable typing surface by design, and the keyboard never types
+             into it.
              The 3D keyboard is GONE: NO =, ., /, ⏎ side column; NO 000;
              NO space; NO fixed ⌫ beside the formula row. No =, ., /,
              space, or ⏎ key anywhere — Pho Dec 10 10:44 ("=မှမလို တာ
@@ -484,6 +506,6 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off27"></script>
+<script type="module" src="app.js?v=off28"></script>
 </body>
 </html>
