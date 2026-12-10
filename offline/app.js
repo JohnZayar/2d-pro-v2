@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v47
+ * app.js — 2D Master Offline v48
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -1835,7 +1835,12 @@ window.openBoard = function openBoard() {
     if (ta) ta.value = '';
     updateBoardPreview();
     openModal('boardModal');
-    if (ta) setTimeout(() => { try { ta.focus(); } catch (e) {} }, 100);
+    // v48 (Pho Dec 10 13:55 — the keyboard must appear ONLY when he taps
+    // inside the Digital board, never by itself): NO auto-focus here. The
+    // old delayed focus call opened the Android system keyboard the moment
+    // the modal opened, covering the preview + buttons. The keyboard now
+    // appears ONLY when Pho taps the textarea himself (his action, not
+    // automatic). The textarea stays fully editable.
 };
 window.closeBoard = function closeBoard() { closeModal('boardModal'); };
 
