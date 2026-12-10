@@ -423,6 +423,30 @@ table.data tr.total td { font-weight: 700; color: var(--accent); border-top: 2px
 table.data tr.over-row td { color: var(--red); }
 table.data tr.over-row td:first-child { font-weight: 800; font-size: 15px; }
 
+/* ---------- v34 — over screen restyle (Pho Dec 10: like the 3D offline
+   over screen — back row + pickers + bordered grid + big gold buttons
+   below the table). No card, no title, no Limit label, no note. ---------- */
+.over-pickers { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 10px; }
+.over-pickers select {
+    width: 100%; padding: 11px 12px;
+    border: 1px solid var(--border); border-radius: 10px;
+    font-size: 15px; outline: none; font-family: inherit;
+    /* NOTE: no color here — the bookie select keeps its player-select blue
+       and the v33 select.akan-picked orange tint (same specificity, later
+       rule wins). */
+}
+.over-pickers select:focus { border-color: var(--accent); }
+/* 3D-style bordered grid: number left, excess right red. */
+table.over-grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.over-grid th, table.over-grid td { border: 1px solid var(--border); padding: 8px 9px; text-align: right; }
+table.over-grid th { background: #141d31; font-weight: 700; color: var(--text); }
+table.over-grid td:first-child, table.over-grid th:first-child { text-align: left; font-weight: 800; font-size: 15px; }
+table.over-grid td.over-excess { color: var(--red); font-weight: 700; }
+/* 3D-style big gold buttons below the table, one line each. */
+.btn.gold { background: #c9a227; color: #17181c; }
+.over-btnrow { display: flex; gap: 8px; margin-top: 10px; }
+.over-btnrow .btn { flex: 1 1 0; min-width: 0; padding: 12px 4px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+
 /* ---------- Print ---------- */
 .print-area { display: none; }
 
@@ -499,6 +523,11 @@ table.data tr.over-row td:first-child { font-weight: 800; font-size: 15px; }
 .entry-playerbar.outgoing .player-select {
     border-color: var(--red2); color: #fca5a5;
 }
+/* v35: an akan pick stays ORANGE even inside the red outgoing playerbar —
+   the outgoing warning is the red border; the akan identity is the orange
+   text. Without this the .outgoing rule (higher specificity) paints the
+   picked akan name light-red instead of orange. */
+.entry-playerbar.outgoing select.player-select.akan-picked { color: #fb923c; }
 .top-btn {
     background: var(--card); border: 1px solid var(--border); color: var(--text);
     border-radius: 8px; padding: 7px 10px;
@@ -657,6 +686,22 @@ table.data tr.over-row td:first-child { font-weight: 800; font-size: 15px; }
 }
 .footer-bar b { font-size: 18px; }
 
+/* v36 (Pho Dec 10 — entry Paste on the entry tab, like 3D's one board):
+ *  small white-outline Paste button inside the blue footer-bar, beside
+ *  Total / ကွက်. nowrap + no shrink so the bar stays one row at 360px. */
+.entry-paste-btn {
+    background: rgba(255,255,255,.18);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,.55);
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
 /* ===== 🔄 အကန်ဒိုင် (OUTGOING) — red identity so it's never confused with incoming ===== */
 .out-badge {
     background: #dc2626;
@@ -667,46 +712,9 @@ table.data tr.over-row td:first-child { font-weight: 800; font-size: 15px; }
     font-weight: 800;
     letter-spacing: .5px;
 }
-.akan-table .pos-table thead th {
-    background: rgba(127,29,29,.55);
-    color: #fca5a5;
-}
-.pos-table .cell-out {
-    color: #fca5a5;
-    font-weight: 700;
-    white-space: nowrap;
-}
-.pos-table .out-amt {
-    color: #f87171;
-}
-.footer-bar.akan-footer {
-    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
-    box-shadow: 0 6px 16px rgba(220,38,38,.4);
-}
+/* v35: akan rows on the merged entry board — orange name + ⬆️ (Agent Offline pattern). */
+.pos-table td.akan-name { color: #fb923c; font-weight: 700; }
 
-/* ===== 🔄 အကန်ဒိုင် 3-layer (Agent spec): fixed topbar / scrolling records / fixed-bottom keypad ===== */
-#tab-akandain.active { display: flex; flex-direction: column; }
-#tab-akandain { min-height: calc(100vh - 210px); min-height: calc(100dvh - 210px); }
-#tab-akandain .table-container {
-    flex: 1 1 auto;
-    min-height: 120px;
-    max-height: none;
-}
-#akanKeypad[hidden] { display: none; }
-/* Fixed bottom overlay: toggled by ⌨️, stuck dead to the phone's bottom edge.
-   Pure overlay layer — never moves, never pushes content; closing hides it completely. */
-#akanKeypad {
-    position: fixed;
-    left: 0; right: 0; bottom: 0;
-    z-index: 900;
-    margin: 0;
-    border-radius: 16px 16px 0 0;
-    border-bottom: none;
-    box-shadow: 0 -10px 32px rgba(0,0,0,.55);
-    max-height: 74vh; max-height: 74dvh;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-}
 
 /* Weekly summary: clean grid, sticky narrow name column */
 table.wtable { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
