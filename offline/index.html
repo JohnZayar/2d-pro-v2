@@ -130,7 +130,33 @@ if ('serviceWorker' in navigator) {
             <div id="entryPlayerPanel" class="entry-player-panel" style="display:none"></div>
           </div>
           <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
-          <button class="top-btn btn-save-top" id="entrySaveTopBtn" type="button" onclick="saveEntryBatch()">💾 Save</button>
+          <button class="top-btn btn-save-top" id="entrySaveTopBtn" type="button" onclick="saveEntryBatch()" disabled>💾 Save</button>
+        </div>
+
+        <!-- v46 (Pho Dec 10 11:29 — "ကီးဘုတ်မှာရိုက်လိုက်တာကိုဘုတ်မှာပြရမှာ
+             မပြပဲ တန်းSaveသွားတယ်": what he types should show on the board,
+             but the staged rows were invisible — the textarea's flex-grow
+             pushed this table below the fold, behind the fixed keypad).
+             The table now sits DIRECTLY UNDER the person bar (the Agent
+             Offline position), BEFORE the textarea — staged rows are
+             visible the moment ထည့်မည် is tapped, no scrolling. The top
+             board still holds BOTH the staged table (above) AND the
+             textarea (below). Save stores staged rows + the textarea's
+             valid lines in ONE batch. -->
+        <div class="entry-staged-wrap">
+          <table class="entry-staged-table">
+            <thead>
+              <tr>
+                <th style="width:30%;">ထိုးသား</th>
+                <th style="width:30%;">ဂဏန်း</th>
+                <th style="width:30%;">ပမာဏ</th>
+                <th style="width:10%;text-align:center;">×</th>
+              </tr>
+            </thead>
+            <tbody id="entryStagedBody">
+              <tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>
+            </tbody>
+          </table>
         </div>
 
         <div class="entry-board-wrap">
@@ -146,29 +172,7 @@ if ('serviceWorker' in navigator) {
 
         <div class="footer-bar entry-bottom-row">
           <button id="entryPasteBtn" class="entry-paste-btn" type="button" onclick="entryPaste()" title="ကူးထားတာကို ထည့်မည်">📋 Paste</button>
-          <button id="entrySaveBottomBtn" class="btn gold entry-save-bottom" type="button" onclick="saveEntryBatch()">သိမ်းမည်</button>
-        </div>
-
-        <!-- v44 (Pho Dec 10 10:30–10:45 — the 3D keyboard copy was WRONG for
-             2D; the model is the 2D Agent Offline quick-entry board):
-             the top board holds BOTH the textarea (above) AND this staged
-             table — "အပေါ်ဘုတ်က တခုပဲထားလို့ရတယ်မှတ်လား" (not either/or).
-             ထည့်မည် stages rows here (one row per parsed number); Save
-             stores them + the textarea's valid lines in ONE batch. -->
-        <div class="entry-staged-wrap">
-          <table class="entry-staged-table">
-            <thead>
-              <tr>
-                <th style="width:30%;">ထိုးသား</th>
-                <th style="width:30%;">ဂဏန်း</th>
-                <th style="width:30%;">ပမာဏ</th>
-                <th style="width:10%;text-align:center;">×</th>
-              </tr>
-            </thead>
-            <tbody id="entryStagedBody">
-              <tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>
-            </tbody>
-          </table>
+          <button id="entrySaveBottomBtn" class="btn gold entry-save-bottom" type="button" onclick="saveEntryBatch()" disabled>သိမ်းမည်</button>
         </div>
 
       </section>
@@ -319,7 +323,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v45</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v46</b></div>
       </section>
     </main>
   </div>
@@ -480,6 +484,6 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off26"></script>
+<script type="module" src="app.js?v=off27"></script>
 </body>
 </html>
