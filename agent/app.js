@@ -1619,16 +1619,177 @@ window.printVoucher = function printVoucher() {
     window.print();
 };
 
+/* v170 — Share as a receipt IMAGE (Pho Dec 9 13:20: same standard as
+   Agent Offline v1.0.17 / Football Ledger v2.64 — the plain-text share
+   to Viber/Telegram looks messy, it must look neat like a printed
+   voucher). The image mirrors the PRINT receipt (printVoucher): white
+   background, black text, bordered receipt, header + player + session,
+   one line per number with its amount, Total. Formula groups are
+   expanded into per-number rows in pair order (sortVoucherGroup),
+   exactly like the Master-style voucher expansion — same numbers,
+   amounts and Total as the shared text, only the presentation changes.
+   Fallback chain: image share -> text share (shareTextBest) -> copy
+   fallback. If the canvas or the image share fails anywhere, Share
+   still sends text. A cancelled share sheet returns without falling
+   through. Web-only: no DeviceBridge — this app runs in Chrome as a
+   PWA, navigator.share exists here. */
+function buildVoucherReceiptModel() {
+    const v = lastVoucher;
+    if (!v || !v.players.length) return null;
+    const sections = v.players.map((p) => {
+        return {
+            head: p.label,
+            groups: p.batches.map((b) => {
+                const byF = {}; const fOrder = [];
+                b.items.forEach((r) => {
+                    const ft = (r.formula_text || '').trim();
+                    const key = ft || `__s__${r.id}`;
+                    if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+                    byF[key].push(r);
+                });
+                const rows = [];
+                fOrder.forEach((key) => {
+                    const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                    grp.forEach((r) => rows.push({ num: String(r.number), amt: formatMoney(r.amount) }));
+                });
+                return { label: b.label, rows, total: formatMoney(b.totalAmt) };
+            }),
+        };
+    });
+    return {
+        title: '🧾 ဘောက်ချာ',
+        sub: v.dateLabel + ' · ' + v.sessionName,
+        sections,
+        total: formatMoney(v.totalAmt),
+    };
+}
+
+/** Draw a receipt model on a canvas and return a PNG data URL, or null
+ *  when the canvas is unavailable or rendering fails — the caller then
+ *  falls back to the text share. Narrow receipt-strip proportions:
+ *  600px wide, height grows with the lines. (Verbatim from Agent
+ *  Offline v1.0.15 drawReceiptImage.) */
+function drawReceiptImage(model) {
+    try {
+        if (!model || typeof document === 'undefined') return null;
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const W = 600, PAD = 30, LW = W - PAD * 2;
+        const fontTitle = 'bold 36px sans-serif';
+        const fontSub = '26px sans-serif';
+        const fontHead = 'bold 31px sans-serif';
+        const fontLabel = '27px sans-serif';
+        const fontRow = '30px monospace';
+        const fontTotal = 'bold 33px sans-serif';
+        const left = (text, y, font) => { ctx.font = font; ctx.textAlign = 'left'; ctx.fillText(text, PAD, y); };
+        const right = (text, y, font) => { ctx.font = font; ctx.textAlign = 'right'; ctx.fillText(text, PAD + LW, y); };
+        const center = (text, y, font) => { ctx.font = font; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, y); };
+        const sep = (y) => {
+            ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+            if (ctx.setLineDash) ctx.setLineDash([8, 6]);
+            ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(PAD + LW, y); ctx.stroke();
+            if (ctx.setLineDash) ctx.setLineDash([]);
+        };
+        const lines = [];
+        const add = (h, fn) => lines.push({ h, fn });
+        // Player names are user-typed and unbounded — shrink the head font
+        // to fit the strip instead of clipping a long name off the edge.
+        const fitFont = (font, text, maxW) => {
+            if (!ctx.measureText) return font;
+            let f = font;
+            const m = f.match(/(\d+)px/);
+            let size = m ? parseInt(m[1], 10) : 30;
+            ctx.font = f;
+            while (size > 18 && ctx.measureText(text).width > maxW) {
+                size -= 2;
+                f = font.replace(/(\d+)px/, size + 'px');
+                ctx.font = f;
+            }
+            return f;
+        };
+        add(48, (y) => center(model.title, y + 37, fontTitle));
+        if (model.sub) add(36, (y) => center(model.sub, y + 28, fontSub));
+        add(16, (y) => sep(y + 8));
+        model.sections.forEach((sec, si) => {
+            if (si > 0) add(16, (y) => sep(y + 8));
+            if (sec.head) add(42, (y) => left(sec.head, y + 32, fitFont(fontHead, sec.head, LW)));
+            sec.groups.forEach((g) => {
+                if (g.label) add(36, (y) => left(g.label, y + 28, fontLabel));
+                g.rows.forEach((r) => add(38, (y) => { left(r.num, y + 30, fontRow); right(r.amt, y + 30, fontRow); }));
+                if (g.total) add(46, (y) => { sep(y + 6); left('Total', y + 36, fontTotal); right(g.total, y + 36, fontTotal); });
+            });
+        });
+        if (model.total) {
+            add(18, (y) => sep(y + 9));
+            add(48, (y) => { left('စုစုပေါင်း', y + 37, fontTotal); right(model.total, y + 37, fontTotal); });
+        }
+        const H = PAD * 2 + lines.reduce((s, l) => s + l.h, 0);
+        canvas.width = W; canvas.height = H;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, W - 12, H - 12);
+        ctx.fillStyle = '#000';
+        let y = PAD;
+        lines.forEach((l) => { l.fn(y); y += l.h; });
+        const url = canvas.toDataURL('image/png');
+        return (typeof url === 'string' && url.indexOf('data:image/png') === 0 && url.length > 100) ? url : null;
+    } catch (e) { return null; }
+}
+
+function dataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: 'image/png' });
+}
+
+/** Text share (Web Share API, Chrome) with copy fallback. A cancelled
+ *  share sheet returns 'cancelled' without falling through to copy —
+ *  the user chose not to share. */
+async function shareTextBest(text, title) {
+    if (navigator.share) {
+        try { await navigator.share({ title, text }); return 'web'; } catch (e) { return 'cancelled'; }
+    }
+    const ok = await copyTextToClipboard(text);
+    showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
+    return 'copy';
+}
+
+/** Share a receipt PNG: (a) Web Share with files (Chrome/Android) ->
+ *  (b) the text share (shareTextBest). A cancelled Web Share sheet
+ *  returns 'cancelled' without falling through to text — the user
+ *  chose not to share. */
+async function shareImageBest(dataUrl, fileName, text, title) {
+    try {
+        if (navigator.share && navigator.canShare) {
+            const FileCtor = (typeof File !== 'undefined') ? File : (typeof window !== 'undefined' ? window.File : undefined);
+            if (FileCtor) {
+                const file = new FileCtor([dataUrlToBlob(dataUrl)], fileName, { type: 'image/png' });
+                if (navigator.canShare({ files: [file] })) {
+                    try { await navigator.share({ files: [file], title }); return 'web-image'; }
+                    catch (e) { return 'cancelled'; }
+                }
+            }
+        }
+    } catch (e) { /* File construction failed — fall through to text share */ }
+    return await shareTextBest(text, title);
+}
+
 window.shareVoucher = async function shareVoucher() {
     const text = buildVoucherText();
     if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
-    if (navigator.share) {
-        try { await navigator.share({ title: '🧾 ဘောက်ချာ', text }); } catch (e) { /* cancelled */ }
-    } else {
-        const ok = await copyTextToClipboard(text);
-        showToast(ok ? '✅ ကူးပြီးပြီ (share မရလို့)' : '❌ မျှဝေမရပါ');
-    }
+    // v170: image first, text as fallback (never a dead button).
+    const model = buildVoucherReceiptModel();
+    const dataUrl = model ? drawReceiptImage(model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', text, '🧾 ဘောက်ချာ'); return; }
+    await shareTextBest(text, '🧾 ဘောက်ချာ');
 };
+window.buildVoucherReceiptModel = buildVoucherReceiptModel; // harness + console
+window.drawReceiptImage = drawReceiptImage; // harness + console
+window.shareImageBest = shareImageBest; // harness + console
+window.shareTextBest = shareTextBest; // harness + console
 
 /* ================= Batch detail (per-batch edit/delete) ================= */
 
