@@ -63,7 +63,17 @@ html, body {
 .btn.red { background: linear-gradient(135deg, #ef4444, #dc2626); }
 .btn.gray { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
 .btn.small { padding: 8px 12px; font-size: 13px; }
+.btn.gold { background: linear-gradient(135deg, #fbbf24, #d97706); color: #1a1a1a; }
 .btn:disabled { opacity: .5; cursor: default; }
+
+/* v230: over-limit share confirm bar (gold, same screen as the over table) */
+.over-confirm {
+    margin-top: 12px; padding: 12px; border-radius: 10px;
+    background: linear-gradient(135deg, rgba(245,158,11,.18), rgba(217,119,6,.12));
+    border: 1px solid #d97706;
+}
+.over-confirm[hidden] { display: none; }
+.over-confirm-text { font-weight: 700; margin-bottom: 10px; }
 
 /* ---------- Header ---------- */
 header.topbar {
@@ -772,3 +782,53 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .vx-chip.win { color: #f5c542; font-weight: 700; }
 .v-table tr.vx-row td { background: rgba(127, 127, 127, 0.08); }
 .v-table tr.vx-row td { text-align: left; }
+
+/* v231: over-list chunking + မျှ divide (Pho Dec 11, fix points 1-3).
+   Small toggle pills only — tap selects, tap again deselects. */
+.chunk-row { display: flex; gap: 6px; }
+.chunk-pill, .divide-pill, .mini-pill {
+    min-width: 40px; padding: 5px 10px; font-size: 13px; font-weight: 700;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); cursor: pointer;
+}
+.chunk-pill.on, .divide-pill.on, .mini-pill.on {
+    background: linear-gradient(135deg, #fbbf24, #d97706);
+    border-color: #d97706; color: #1a1a1a;
+}
+.mini-pill { min-width: 0; padding: 2px 9px; font-size: 12px; }
+.mini-share { padding: 5px 10px; font-size: 12px; }
+.over-chunk-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 10px 4px; font-weight: 700;
+}
+.over-divide-row td { background: rgba(245, 158, 11, .06); }
+.over-divide-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-weight: 700; }
+.over-parts { display: flex; gap: 8px; }
+.over-part {
+    flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 8px; text-align: center;
+}
+.over-part-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+.over-part-val { font-weight: 700; margin: 2px 0 6px; }
+
+/* v231: custom person picker panel (Pho Dec 10 picker-color rule).
+   Native option colors do NOT render on his phone, so the open list is
+   an HTML panel: bettors first, akan last in orange with (အကန်) suffix. */
+.entry-player-fieldwrap { position: relative; flex: 1; min-width: 0; }
+#entryPlayerField, #boardTargetField {
+    width: 100%; text-align: left; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; cursor: pointer;
+}
+.player-panel {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50;
+    border: 1px solid #334155; border-radius: 8px; max-height: 240px;
+    overflow-y: auto; background: #0f172a; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.player-panel[hidden] { display: none; }
+.player-panel-row {
+    padding: 10px 12px; border-bottom: 1px solid #1e293b; cursor: pointer;
+}
+.player-panel-row:last-child { border-bottom: none; }
+.player-panel-row.akan { color: #fb923c; }
+.player-panel-row.new { font-weight: 700; color: #fbbf24; }
+.player-panel-row.picked { background: #1e3a5f; font-weight: 700; }
