@@ -57,6 +57,17 @@
  * A segment WITH its own digit set (starts with a digit) stays separate.
  *
  * Nov 3 2026 (v23): dot-before-R tolerance - see parseLine note below.
+ *
+ * Dec 11 2026 (v25, Pho): alias ညီကို = ညီအစ်ကို; ® = r reverse marker;
+ * "Xပါ<amt>အပူးပါ" / "Xပါ<amt>အပူးထည့်ပါ" = 20 numbers (XX twice, rest
+ * once — plain Xပါ stays 19); two complete bets joined by "=" split into
+ * two bets ("39r5000=34r2500" → 39,93 @5000 + 34,43 @2500) while
+ * "55=5000" and "60=64=68r1000" keep their old readings.
+ * Also Dec 11 (v25): "<formula><straightAmt>=<reverseAmt>" = formula
+ * numbers @straightAmt + digit-swapped numbers @reverseAmt
+ * ("5ထိပ်3500=1500" → 50–59 @3500 + 05,15,…,95 @1500); "*" separates
+ * numbers like "-" ("22*5000" → 22 @5000); အပူးယူ joins အပူးပါ /
+ * အပူးထည့်ပါ as the Xပါ double-counted suffix.
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -79,7 +90,8 @@ export function convertMyanmarNumbers(str) {
 
 /** Normalize reverse markers to 'r'. */
 function _normR(s) {
-    return s.replace(/အာ/g, 'r').replace(/ရ/g, 'r').replace(/@/g, 'r');
+    // Pho Dec 11 (v25): ® is typed as the reverse marker on phone keyboards.
+    return s.replace(/အာ/g, 'r').replace(/ရ/g, 'r').replace(/@/g, 'r').replace(/®/g, 'r');
 }
 
 /**
@@ -107,7 +119,7 @@ function applyCustomRules(text) {
 }
 /** Build the number-list split regex: base seps only (custom handled via replacement). */
 function sepRegex() {
-    return /[\s,.\-\/]+/;
+    return /[\s,.\-\/\*]+/;
 }
 
 /**
@@ -116,7 +128,7 @@ function sepRegex() {
  */
 export function expandFormula(fullNoText) {
     const generatedNums = [];
-    let cleanText = _normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC')).replace(/နတ်ခတ်/g, 'နက္ခတ်'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်
+    let cleanText = _normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC')).replace(/နတ်ခတ်/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 17: ဘရိတ်/ပွင့်/Bk — Nဘရိတ် = pairs where (d1+d2)%10 == N (10 numbers per digit)
     // e.g. 1ဘရိတ် → 01 10 29 92 38 83 47 74 56 65; 123bk → 30 numbers
@@ -369,7 +381,7 @@ export function expandReverseFormula(formulaText) {
     } else if (/^\d{2}$/.test(ct)) {
         const sw = ct[1] + ct[0];
         if (sw !== ct) rev.push(sw);
-    } else if (/^\d-\d-\d/.test(ct) || /^[\d\.,\-\/\s]+$/.test(ct)) {
+    } else if (/^\d-\d-\d/.test(ct) || /^[\d\.,\-\/\s\*]+$/.test(ct)) {
         ct.split(sepRegex()).forEach((p) => {
             if (/^\d{2}$/.test(p)) {
                 const sw = p[1] + p[0];
@@ -425,7 +437,7 @@ function splitCombinedFormula(line) {
         }
         // Pho Oct 26 Fix 3: strip a trailing separator left by the cut before the
         // next keyword ("6-ထိပ်-500-" → "6-ထိပ်-500") so the amount survives.
-        part = part.replace(/[\s\-,\/\.]+$/, '');
+        part = part.replace(/[\s\-,\/\.\*]+$/, '');
         if (part) parts.push(part);
     }
     return parts.length > 1 ? parts : [line];
@@ -445,10 +457,11 @@ export function parseLine(line) {
     cleanLine = cleanLine
         .replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
-        .replace(/နတ်ခတ်/g, 'နက္ခတ်'); // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
+        .replace(/နတ်ခတ်/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
+        .replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 26 Fix 3: a trailing separator at line end is never meaningful.
-    cleanLine = cleanLine.replace(/[\s\-,\/\.]+$/, '');
+    cleanLine = cleanLine.replace(/[\s\-,\/\.\*]+$/, '');
 
     // Pho: ရ before a formula keyword is ignored (e.g. "567ရခွေပူး" → "567ခွေပူး")
     // (ရ as reverse marker only applies after a complete number, not mid-formula)
@@ -519,7 +532,7 @@ export function parseLine(line) {
                 const amtM = lastP.match(/(\d+)\s*$/);
                 const inheritAmt = amtM ? amtM[1] : '';
                 for (const part of sParts) {
-                    let pp = part.replace(/[\s\-,\.]+$/, '');
+                    let pp = part.replace(/[\s\-,\.\*]+$/, '');
                     if (/^\d+$/.test(pp) && (inheritKw || inheritAmt)) {
                         pp = pp + '-' + (inheritKw ? inheritKw + '-' : '') + inheritAmt;
                     }
@@ -537,6 +550,65 @@ export function parseLine(line) {
                 }
                 return results;
             }
+        }
+    }
+
+    // Pho Dec 11 (v25): two COMPLETE bets joined by "=" are two bets
+    // ("39r5000=34r2500" → 39,93 @5000 + 34,43 @2500). Split only when the
+    // left side already carries its amount (a trailing 3+ digit amount, or
+    // the အပူးပါ tail below) AND both sides parse to real bets with amounts.
+    // "55=5000" (left has no amount) and "60=64=68r1000" (2-digit tails are
+    // numbers, never money) keep their old readings below.
+    if (convertedLine.includes('=')) {
+        const isRealBet = (its) => its.length > 0 && its.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0);
+        for (let idx = convertedLine.indexOf('='); idx !== -1; idx = convertedLine.indexOf('=', idx + 1)) {
+            const left = convertedLine.slice(0, idx).trim();
+            const right = convertedLine.slice(idx + 1).trim();
+            if (!left || !right || /^\d+$/.test(right)) continue;
+            if (!/(?:\d{3,}|အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/.test(left)) continue;
+            const leftItems = parseLine(left);
+            if (!isRealBet(leftItems)) continue;
+            const rightItems = parseLine(right);
+            if (!isRealBet(rightItems)) continue;
+            return [...leftItems, ...rightItems];
+        }
+    }
+
+    // Pho Dec 11 (v25): "Xပါ<amt>အပူးပါ" / "အပူးထည့်ပါ" / "အပူးယူ" = 20 numbers
+    // — the အပါ set with the double XX counted TWICE (plain Xပါ stays 19,
+    // XX once). Same interleaved order as the plain အပါ expansion, just
+    // without the dedup. Must run before splitCombinedFormula, which used
+    // to cut this into "Xပါ<amt>" + a second amount-0 set (39 numbers).
+    const paPoo = convertedLine.match(/^(\d)\s*(?:အပါ|ပါ)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    if (paPoo) {
+        const d = paPoo[1];
+        const amt = parseInt(paPoo[2], 10);
+        for (let i = 0; i <= 9; i++) {
+            results.push({ number: `${d}${i}`, amount: amt });
+            results.push({ number: `${i}${d}`, amount: amt });
+        }
+        return results;
+    }
+
+    // Pho Dec 11 (v25): "<formula><straightAmt>=<reverseAmt>" — formula
+    // numbers @straightAmt + digit-swapped numbers @reverseAmt, same order
+    // ("5ထိပ်3500=1500" → 50–59 @3500 + 05,15,…,95 @1500;
+    // "0*3*4*ထိပ်2000=1000" → ထိပ်{0,3,4} 30 @2000 + reverse 30 @1000).
+    // Right side is a BARE amount — distinct from the two-bet "=" split
+    // above, where the right side is a full bet. Formula keyword required
+    // (so "55=5000" is untouched), no "=" inside the formula part, and
+    // combined-formula lines keep their old path.
+    const srM = convertedLine.match(/^(.+?[^\d])(\d{3,})\s*=\s*(\d{3,})$/);
+    if (srM && !srM[1].includes('=')
+        && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(srM[1])
+        && splitCombinedFormula(convertedLine).length === 1) {
+        const straight = expandFormula(srM[1].trim());
+        if (straight.length > 0 && straight.every((n) => /^\d{2}$/.test(n))) {
+            const straightAmt = parseInt(srM[2], 10);
+            const reverseAmt = parseInt(srM[3], 10);
+            straight.forEach((n) => results.push({ number: n, amount: straightAmt }));
+            straight.forEach((n) => results.push({ number: n[1] + n[0], amount: reverseAmt }));
+            return results;
         }
     }
 
@@ -674,7 +746,7 @@ export function parseLine(line) {
                 // ("10-30-50-17-37-57-1500r500" → mains @1500 + reverses @500;
                 // "76-20000r15000" → 76 @20000 + 67 @15000).
                 // A 2-digit tail stays a number ("12-34r500" unchanged).
-                const peel = formulaPart.match(/^(.*)[\s,\-\/]+(\d{3,})$/);
+                const peel = formulaPart.match(/^(.*)[\s,\-\/\*]+(\d{3,})$/);
                 if (peel && peel[1].trim()) {
                     const mains = expandFormula(peel[1].trim());
                     const mainAmt = parseInt(peel[2], 10);
@@ -688,7 +760,7 @@ export function parseLine(line) {
                 // Even-length runs keep the old pair reading ("1234r500" → pairs),
                 // and separated lists ("12-34r500") are untouched — a run with an
                 // internal separator is never treated as one digit string.
-                const core = formulaPart.replace(/^[\s,\-\/\.]+|[\s,\-\/\.]+$/g, '');
+                const core = formulaPart.replace(/^[\s,\-\/\.\*]+|[\s,\-\/\.\*]+$/g, '');
                 if (/^\d{3,}$/.test(core) && core.length % 2 === 1) {
                     const uniq = Array.from(new Set(core.split('')));
                     const perms = [];
