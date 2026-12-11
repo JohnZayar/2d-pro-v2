@@ -2197,6 +2197,9 @@ window.openEntryBoard = function openEntryBoard() {
 let _ledgerPerson = '__all'; // '__all' or voucherPersonKey
 
 async function renderLedger() {
+    // v233: refresh people first — names registered after boot (e.g. via
+    // the Telegram bot) must not fall back to ကိုယ်တိုင် in labels.
+    await loadAgents();
     const head = $('ledgerHead');
     const grid = $('ledgerGrid');
     const s = state.sessions.find((x) => x.id === state.activeSessionId);
@@ -2529,6 +2532,7 @@ async function openDaily(sessionId) {
             loadAgentLinksAndUsers(),
             direct.withRetry(() => direct.directList('lottery_records', state.tenantPbId, { filter: `session = "${sessionId}"`, sort: 'created' })),
             _getWins(sessionId),
+            loadAgents(), // v233: fresh people for labels (see renderLedger)
         ]);
     } catch (e) {
         showToast('❌ ' + (e.message || e));
@@ -2647,6 +2651,7 @@ function newestWinRow(rows) {
 }
 
 async function renderHomeDaily() {
+    await loadAgents(); // v233: fresh people for labels (see renderLedger)
     await loadArchivedSessionIds();
     const dateInput = $('homeDailyDate');
     if (!_homeDailyDate) {
@@ -2772,6 +2777,7 @@ function shortTimeType(tt) {
 }
 
 async function renderWeekly() {
+    await loadAgents(); // v233: fresh people for labels (see renderLedger)
     await loadArchivedSessionIds();
     const box = $('weeklyContent');
     const offset = state.weeklyOffset || 0;
@@ -3576,6 +3582,7 @@ function voucherExpandRow(grp, winNums) {
 }
 
 async function renderVouchers() {
+    await loadAgents(); // v233: fresh people for labels (see renderLedger)
     const sessSel = $('voucherSession');
     if (!state.voucherSessionId || !state.sessions.find((s) => s.id === state.voucherSessionId)) {
         state.voucherSessionId = state.activeSessionId;
