@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Pro v2</title>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -275,8 +275,9 @@ window.addEventListener('load', () => {
             <label>အကန်ဒိုင်</label>
             <select id="overBookieSelect"><option value="">-- အကန်ဒိုင်ရွေးရန် --</option></select>
           </div>
-          <!-- v231: over-list chunking (Pho Dec 11, fix point 1) — small toggle
-               pills; tap again deselects (whole list = one part). Default 10. -->
+          <!-- v232: over-list chunking (Pho Dec 11) + မျှ divide per CHUNK
+               (corrected Dec 11 11:56: a chunk is divided, not one row) —
+               small toggle pills; tap again deselects. Default 10. -->
           <div class="field mt">
             <label>အပိုင်းခွဲ</label>
             <div class="chunk-row">
@@ -357,7 +358,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v231</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v232</b></div>
       </section>
     </main>
   </div>
@@ -535,6 +536,6 @@ window.addEventListener('load', () => {
 
 
 </div>
-<script type="module" src="app.js?v=v231"></script>
+<script type="module" src="app.js?v=v232"></script>
 </body>
 </html>
