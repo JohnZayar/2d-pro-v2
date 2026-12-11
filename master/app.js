@@ -3269,6 +3269,7 @@ async function openRemaining() {
 /* ================= ⚖️ ကြီးငယ် (BIG / SMALL) ================= */
 
 async function openBigSmall(sessionId) {
+    await loadAgents(); // v235: fresh people for labels (see renderLedger)
     const s = state.sessions.find((x) => x.id === sessionId);
     // Server-direct: records come from the server, not local DB.
     // On a failed read, toast and return (modal never opens, so nothing blanks).
@@ -3292,19 +3293,24 @@ async function openBigSmall(sessionId) {
         <div class="muted small" style="margin-bottom:8px">${label}</div>
         <div class="field"><label>လူရွေးရန်</label>
             <select id="bigsmallPerson">
-                ${order.map((k, i) => `<option value="${escHtml(k)}"${i === 0 ? ' selected' : ''}>${escHtml(voucherPersonLabel(k))}</option>`).join('')}
+                <option value="__all" selected>အားလုံး</option>
+                ${order.map((k) => `<option value="${escHtml(k)}">${escHtml(voucherPersonLabel(k))}</option>`).join('')}
             </select>
         </div>
         <div id="bigsmallList"></div>`);
     const renderBigSmall = () => {
         const sel = $('bigsmallPerson').value;
-        const prs = recs.filter((r) => voucherPersonKey(r) === sel);
+        // v235: အားလုံး = ledger remaining (bettors − akan deducted), same
+        // netting as calcOverlimit — already-hedged amounts must not show
+        // again or they get hedged twice (Pho Dec 11).
+        const isAll = sel === '__all';
+        const prs = isAll ? recs : recs.filter((r) => voucherPersonKey(r) === sel);
         // aggregate per number, sort big -> small
         const agg = {};
         for (const r of prs) {
             const n = String(r.number).padStart(2, '0');
             const amt = Number(r.amount) || 0;
-            agg[n] = (agg[n] || 0) + amt;
+            agg[n] = (agg[n] || 0) + (isAll && r.record_type === 'akan' ? -amt : amt);
         }
         const rows = Object.keys(agg)
             .filter((n) => agg[n] !== 0)
