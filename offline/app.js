@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Master Offline v48
+ * app.js — 2D Master Offline v49
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync. Activation key + PIN replaces login.
  * Forked from 2D Master Pro v2 (online) — that app is untouched.
@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js';
+import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=49';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
