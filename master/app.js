@@ -1191,8 +1191,6 @@ async function renderSessions() {
                 <button class="btn small gray" data-act="ledger" data-id="${s.id}">📊 လယ်ဂျာ</button>
                 <button class="btn small gray" data-act="win" data-id="${s.id}">🏆 ပေါက်သီး</button>
                 <button class="btn small gray" data-act="daily" data-id="${s.id}">📑 Daily</button>
-                <button class="btn small gray" data-act="copy" data-id="${s.id}">📋 Copy</button>
-                <button class="btn small gray" data-act="remain" data-id="${s.id}">🔢 ကျန်ဂဏန်း</button>
                 <button class="btn small gray" data-act="vouchers" data-id="${s.id}">🧾 ဘောက်ချာများ</button>
                 <button class="btn small gray" data-act="overlimit" data-id="${s.id}">🔴 အကျွံ</button>
                 <button class="btn small gray" data-act="bigsmall" data-id="${s.id}">⚖️ ကြီးငယ်</button>
@@ -4008,12 +4006,17 @@ async function calcOverlimit(sessionId) {
     return { limit, over };
 }
 
-/* ================= v231 — over-list chunking + မျှ divide =================
- * Pho Dec 11, fix points 1-3: chunk the over list into 10/20/30-row parts
- * with per-chunk Share, and split one row's amount into 2-3 equal parts
- * (မျှ). All controls are small toggle pills — tap again deselects. */
+/* ================= v232 — over-list chunking + မျှ divide per CHUNK =================
+ * Pho Dec 11: chunk the over list into 10/20/30-row parts with per-chunk
+ * Share (v231). CORRECTED Dec 11 11:56: မျှ divides a CHUNK (a voucher/
+ * part), not one row and not the whole sheet — '၂၀ကွက်ခွဲ မျှ မယ် /
+ * ၂၀ကွက်ခွဲ မျှမလိုရင်မဖွင့်ဘူး'. Each chunk card carries ONE small မျှ
+ * control, CLOSED by default; opening it shows [2]/[3] pills for that
+ * chunk only and displays the chunk as No1/No2(/No3) sub-vouchers with
+ * divided amounts. All controls are small toggle pills — tap again
+ * deselects. */
 let overChunkSize = 10;      // default 10 (approved mockup); null = whole list, one part
-let overDivides = {};        // number -> part count (2 or 3) for the မျှ split panel
+let overChunkDivides = {};   // chunk index -> part count (2 or 3) for the မျှ split
 
 /** Split a list into chunks of N rows (null size = one chunk, whole list). Pure. */
 function chunkOverRows(over, size) {
@@ -4035,71 +4038,85 @@ function splitAmount(amount, parts) {
     return out;
 }
 
-/** Chunked over tables HTML (reads overChunkSize/overDivides). Each chunk
- *  is its own card with an အပိုင်း N header + small Share pill. */
+/** Chunked over tables HTML (reads overChunkSize/overChunkDivides). Each
+ *  chunk is its own card with an အပိုင်း N header, ONE small မျှ control
+ *  (closed by default), and a small Share pill. A divided chunk shows its
+ *  No1/No2(/No3) sub-vouchers instead of the plain rows table; other
+ *  chunks are unaffected. */
 function renderOverChunksHtml(over) {
     const chunks = chunkOverRows(over, overChunkSize);
     return chunks.map((ch, ci) => {
-        const rows = ch.map((o) => overRowHtml(o)).join('');
-        return '<div class="card"><div class="over-chunk-head"><span>အပိုင်း ' + (ci + 1) + '</span>' +
-            '<button class="btn small gold mini-share" type="button" onclick="shareOverChunk(' + ci + ')">📤 Share</button></div>' +
-            '<table class="data"><tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' + rows + '</table></div>';
+        const div = overChunkDivides[ci] || 0;
+        let head = '<div class="over-chunk-head"><span>အပိုင်း ' + (ci + 1) + '</span><span class="over-chunk-ctl">' +
+            '<button class="mini-pill' + (div ? ' on' : '') + '" type="button" onclick="toggleOverChunkDivide(' + ci + ')">မျှ</button>';
+        if (div) {
+            head += [2, 3].map((p) =>
+                '<button class="divide-pill' + (p === div ? ' on' : '') + '" type="button" onclick="setOverChunkDivideParts(' + ci + ', ' + p + ')">' + p + '</button>').join('');
+        }
+        head += '</span>';
+        if (!div) {
+            head += '<button class="btn small gold mini-share" type="button" onclick="shareOverChunk(' + ci + ')">📤 Share</button>';
+        }
+        head += '</div>';
+        if (!div) {
+            const rows = ch.map((o) => overRowHtml(o)).join('');
+            return '<div class="card">' + head +
+                '<table class="data"><tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' + rows + '</table></div>';
+        }
+        // Divided chunk: N sub-vouchers, each with this chunk's numbers at
+        // divided amounts (zero-amount rows skipped, as in the share text),
+        // each with its own Share pill — one part at a time (Pho: တခုစီလေ).
+        const subs = [];
+        for (let m = 0; m < div; m++) {
+            const rows = ch.map((o) => {
+                const amt = splitAmount(o.excess, div)[m];
+                if (!(amt > 0)) return '';
+                return '<tr><td>' + escHtml(o.number) + '</td><td><b>' + formatMoney(amt) + '</b></td></tr>';
+            }).join('');
+            subs.push('<div class="over-sub"><div class="over-chunk-head"><span>အပိုင်း ' + (ci + 1) + ' No' + (m + 1) + '</span>' +
+                '<button class="btn small gold mini-share" type="button" onclick="shareOverChunkPart(' + ci + ', ' + m + ')">📤 Share</button></div>' +
+                '<table class="data"><tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' + rows + '</table></div>');
+        }
+        return '<div class="card">' + head + subs.join('') + '</div>';
     }).join('');
 }
 
 function overRowHtml(o) {
-    const n = escHtml(o.number);
-    let html = '<tr class="over-row"><td>' + n +
-        ' <button class="mini-pill" type="button" onclick="toggleOverDivide(\'' + n + '\')">မျှ</button></td>' +
+    return '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
         '<td><b>' + formatMoney(o.excess) + '</b></td></tr>';
-    const parts = overDivides[o.number];
-    if (parts) html += overDivideRowHtml(o, parts);
-    return html;
 }
 
-function overDivideRowHtml(o, parts) {
-    const amounts = splitAmount(o.excess, parts);
-    const pills = [2, 3].map((p) =>
-        '<button class="divide-pill' + (p === parts ? ' on' : '') + '" type="button" onclick="setOverDivideParts(\'' + escHtml(o.number) + '\', ' + p + ')">' + p + '</button>').join('');
-    const partsHtml = amounts.map((amt, i) => {
-        if (!(amt > 0)) return '';
-        return '<div class="over-part"><div class="over-part-label">No' + (i + 1) + '</div>' +
-            '<div class="over-part-val">' + escHtml(o.number) + ' ' + formatMoney(amt) + '</div>' +
-            '<button class="btn small gold mini-share" type="button" onclick="shareOverPart(\'' + escHtml(o.number) + '\', ' + amt + ')">📤 Share</button></div>';
-    }).join('');
-    return '<tr class="over-divide-row"><td colspan="2"><div class="over-divide">' +
-        '<div class="over-divide-head"><span>မျှ</span>' + pills + '</div>' +
-        '<div class="over-parts">' + partsHtml + '</div></div></td></tr>';
-}
-
-/** Chunk-size toggle: tap selects, tap again deselects (whole list, one part). */
+/** Chunk-size toggle: tap selects, tap again deselects (whole list, one part).
+ *  A new chunk layout makes per-chunk divides stale — close them all. */
 function toggleOverChunkSize(size) {
     overChunkSize = (overChunkSize === size) ? null : size;
+    overChunkDivides = {};
     document.querySelectorAll('.chunk-pill').forEach((b) => {
         b.classList.toggle('on', Number(b.textContent) === overChunkSize);
     });
     renderOverlimit();
 }
 
-/** မျှ toggle on a row: first open defaults to 2 parts (Pho's example);
- *  tapping the open row again closes the split. */
-function toggleOverDivide(number) {
-    if (overDivides[number]) delete overDivides[number];
-    else overDivides[number] = 2;
+/** မျှ toggle on a chunk card: first open defaults to 2 parts (Pho's
+ *  example); tapping the open chunk again closes the split. */
+function toggleOverChunkDivide(ci) {
+    if (overChunkDivides[ci]) delete overChunkDivides[ci];
+    else overChunkDivides[ci] = 2;
     renderOverlimit();
 }
 
-/** မျှ part-count toggle: tap the selected count again to close the split. */
-function setOverDivideParts(number, parts) {
-    if (overDivides[number] === parts) delete overDivides[number];
-    else overDivides[number] = parts;
+/** မျှ part-count toggle for one chunk: tap the selected count again to
+ *  close the split. */
+function setOverChunkDivideParts(ci, parts) {
+    if (overChunkDivides[ci] === parts) delete overChunkDivides[ci];
+    else overChunkDivides[ci] = parts;
     renderOverlimit();
 }
 window.chunkOverRows = chunkOverRows; // harness + console
 window.splitAmount = splitAmount; // harness + console
 window.toggleOverChunkSize = toggleOverChunkSize; // harness + console
-window.toggleOverDivide = toggleOverDivide; // harness + console
-window.setOverDivideParts = setOverDivideParts; // harness + console
+window.toggleOverChunkDivide = toggleOverChunkDivide; // harness + console
+window.setOverChunkDivideParts = setOverChunkDivideParts; // harness + console
 window.renderOverChunksHtml = renderOverChunksHtml; // harness + console
 
 async function renderOverlimit() {
@@ -4171,10 +4188,13 @@ async function copyOverlimit() {
 let overShareStaged = null;   // { bookie, sessionId, items: [{number, amount}] } or null
 let overDeductInFlight = false; // double-tap guard for the ✅ deduct button
 
-/** Share text (2D): bookie / date + session type / `number excess` lines.
- *  NO Total line, NO 'ဒိုင်ကန်ရန်'. Pure — harness-tested. */
-function buildOverShareText(bookie, session, over) {
+/** Share text (2D): bookie / date + session type / [part label] /
+ *  `number excess` lines. NO Total line, NO 'ဒိုင်ကန်ရန်'. Pure — harness-tested.
+ *  The part label (e.g. 'အပိုင်း ၁ No1') is added only for sub-voucher
+ *  shares, so parts from different chunks can't be confused. */
+function buildOverShareText(bookie, session, over, partLabel) {
     const lines = [bookie, (session.date || '') + ' ' + (session.timeType || '')];
+    if (partLabel) lines.push(partLabel);
     for (const o of over) lines.push(o.number + ' ' + o.excess);
     return lines.join('\n');
 }
@@ -4189,16 +4209,17 @@ function hideOverConfirmBar() {
 }
 
 /** Discard staged deduct items (cancel / leave screen / change bookie).
- *  Also clears any open မျှ splits — they belong to the current over list. */
+ *  Also clears any open chunk မျှ splits — they belong to the current over list. */
 function discardOverShare() {
     overShareStaged = null;
-    overDivides = {};
+    overChunkDivides = {};
     hideOverConfirmBar();
 }
 
-/** Core share: share the given rows (a chunk, a မျှ part, or the whole list)
- *  with the v230 format, then stage exactly those rows for the confirm bar. */
-async function shareOverRows(rows) {
+/** Core share: share the given rows (a chunk, a မျှ sub-voucher, or the
+ *  whole list) with the v230 format, then stage exactly those rows for
+ *  the confirm bar. */
+async function shareOverRows(rows, partLabel) {
     // v231: the over screen's own bookie selector only (no other fallback).
     const bookie = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim() || null;
     if (!bookie) { showToast('❌ ဒိုင် နာမည် ရွေးပါ'); return; }
@@ -4206,7 +4227,7 @@ async function shareOverRows(rows) {
     if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
     if (!rows || !rows.length) { showToast('အကျွံ မရှိပါ'); return; }
     const s = state.sessions.find((x) => x.id === sid);
-    const text = buildOverShareText(bookie, s || {}, rows);
+    const text = buildOverShareText(bookie, s || {}, rows, partLabel);
     if (!navigator.share) { showToast('❌ ဒီဘရောင်ဇာမှာ Share မရပါ'); return; }
     try {
         await navigator.share({ title: 'အကျွံ', text });
@@ -4255,11 +4276,14 @@ async function shareOverChunk(idx) {
     await shareOverRows(chunk);
 }
 
-/** v231: share ONE မျှ part. The part amount must still be within the row's
- *  current excess — a stale part (after a deduct) is refused, never guessed. */
-async function shareOverPart(number, amount) {
+/** v232: share ONE sub-voucher (one part of one divided chunk). The part
+ *  amounts come from a fresh recompute, so they are current; a chunk that
+ *  is not divided, a missing chunk, or a stale row is refused, never guessed. */
+async function shareOverChunkPart(ci, partIdx) {
     const sid = state.activeSessionId;
     if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    const parts = overChunkDivides[ci];
+    if (!parts) { showToast('❌ မျှ မဖွင့်ရသေးပါ'); return; }
     let over;
     try {
         ({ over } = await calcOverlimit(sid));
@@ -4267,16 +4291,28 @@ async function shareOverPart(number, amount) {
         showToast('❌ ' + (e.message || e));
         return;
     }
-    const row = over.find((o) => String(o.number) === String(number));
-    if (!row || (Number(row.excess) || 0) < (Number(amount) || 0)) {
+    const chunk = chunkOverRows(over, overChunkSize)[ci];
+    if (!chunk || !chunk.length) {
         showToast('❌ အကျွံ ပြောင်းသွားပြီ — ပြန်စစ်ပါ');
         return;
     }
-    await shareOverRows([{ number: String(number), excess: Number(amount) || 0 }]);
+    const label = 'အပိုင်း ' + (ci + 1) + ' No' + (partIdx + 1);
+    const rows = [];
+    for (const o of chunk) {
+        const amt = splitAmount(o.excess, parts)[partIdx];
+        if (!(amt > 0)) continue;
+        if ((Number(o.excess) || 0) < amt) {
+            showToast('❌ အကျွံ ပြောင်းသွားပြီ — ပြန်စစ်ပါ');
+            return;
+        }
+        rows.push({ number: String(o.number), excess: amt });
+    }
+    if (!rows.length) { showToast('အကျွံ မရှိပါ'); return; }
+    await shareOverRows(rows, label);
 }
 window.shareOverRows = shareOverRows; // harness + console
 window.shareOverChunk = shareOverChunk; // harness + console
-window.shareOverPart = shareOverPart; // harness + console
+window.shareOverChunkPart = shareOverChunkPart; // harness + console
 
 /** ✅ နှုတ်မယ်: save one akan record per staged over row (ONE batch),
  *  in chunks of 5 like saveEntryBatch, with savedIds rollback on failure. */
@@ -4319,6 +4355,9 @@ async function confirmOverDeduct() {
             }
         }
         overShareStaged = null;
+        // The list changed — chunk indexes may shift, so close any open
+        // chunk မျှ splits; the user re-opens one if still needed.
+        overChunkDivides = {};
         hideOverConfirmBar();
         showToast('✅ လည်ဂျာက နှုတ်ပြီးပြီ');
         await loadSessions();
