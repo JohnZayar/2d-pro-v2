@@ -837,3 +837,18 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .btn-back { background: #374151; color: #d1d5db; }
 .btn-paste { background: #374151; color: #d1d5db; }
 .board-btns .btn-save { background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff; box-shadow: 0 4px 12px rgba(2,132,199,.4); }
+
+/* v56 — အကျွံ chunk pills + chunk cards (Master online pattern) */
+.over-chunk-pills { display: flex; gap: 8px; margin: 0 0 10px; }
+.chunk-pill, .mini-pill, .divide-pill {
+    border: 1px solid var(--border); background: var(--card2, #222d44);
+    color: var(--muted); border-radius: 999px; padding: 6px 16px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.chunk-pill.on, .mini-pill.on, .divide-pill.on { background: #c9a227; color: #17181c; border-color: #c9a227; }
+.mini-pill, .divide-pill { padding: 4px 12px; font-size: 13px; }
+.over-chunk { margin-bottom: 14px; }
+.over-chunk-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 700; }
+.over-chunk-ctl { display: inline-flex; gap: 6px; margin-left: auto; }
+.over-sub { margin-bottom: 10px; }
+.mini-share { padding: 6px 14px; }
