@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=58';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=59';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1029,6 +1029,15 @@ function sessionLimit(s) {
     return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
+function lastSessionLimit() {
+    // v59 (Pho Dec 12): new session carries forward the most recently
+    // updated session's Limit (state.sessions sorted _updated desc) —
+    // never auto 50000. 0 stays 0; 0 when none ever entered.
+    const s0 = (state.sessions || [])[0];
+    const v = s0 ? Number(s0.limit) || 0 : 0;
+    return v > 0 ? v : 0;
+}
+
 async function openLimitDialog() {
     const s = state.sessions.find((x) => x.id === state.activeSessionId);
     $('limitInput').value = sessionLimit(s);
@@ -1154,7 +1163,7 @@ async function saveSession() {
     const dt = new Date(Number(y), Number(m) - 1, Number(d));
     const name = `${dateStr} ${MM_DAYS[dt.getDay()]} (${timeType})`;
     const s = await createRecord('sessions', {
-        name, date: dateStr, timeType, is_open: true, limit: 50000,
+        name, date: dateStr, timeType, is_open: true, limit: lastSessionLimit(),
     });
     closeModal('modal-session');
     setActiveSession(s.id);
