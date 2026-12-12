@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=53';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=54';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1079,15 +1079,12 @@ async function renderSessions() {
                 <button class="btn small gray" data-act="ledger" data-id="${s.id}">📊 လယ်ဂျာ</button>
                 <button class="btn small gray" data-act="win" data-id="${s.id}">🏆 ပေါက်သီး</button>
                 <button class="btn small gray" data-act="daily" data-id="${s.id}">📑 Daily</button>
-                <button class="btn small gray" data-act="copy" data-id="${s.id}">📋 Copy</button>
-                <button class="btn small gray" data-act="remain" data-id="${s.id}">🔢 ကျန်ဂဏန်း</button>
                 <button class="btn small gray" data-act="vouchers" data-id="${s.id}">🧾 ဘောက်ချာများ</button>
                 <button class="btn small gray" data-act="overlimit" data-id="${s.id}">🔴 အကျွံ</button>
                 <button class="btn small gray" data-act="bigsmall" data-id="${s.id}">⚖️ ကြီးငယ်</button>
                 <button class="btn small gray" data-act="blocked" data-id="${s.id}">🚫 ဒိုင်ပိတ်</button>
-                <button class="btn small gray" data-act="alltotal" data-id="${s.id}">💰 ALL Total</button>
                 <button class="btn small ${s.closed ? 'gray' : 'red'}" data-act="toggleclose" data-id="${s.id}">${s.closed ? '🔓 ဖွင့်' : '🔴 ပိတ်'}</button>
-                <button class="btn small red" data-act="delall" data-id="${s.id}">× ဖိုင်လုံး</button>
+                <button class="btn small gray" data-act="delall" data-id="${s.id}">× ဖိုင်လုံး</button>
             </div>
         </div>`;
     }
