@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.23
+ * app.js — 2D Agent Offline v1.0.24
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -34,7 +34,7 @@
  */
 
 import * as db from './lib/db.js?v=23';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=24';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=25';
 import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=23';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.23';
+const APP_VERSION = '1.0.24';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -2549,8 +2549,8 @@ const updateBoardPreview = debounce(() => {
     const isHedge = !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
     let html = '';
     let totCount = 0, totMoney = 0;
-    for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
+    for (const _g of boardLineGroups(text)) { // v27: R-line / list continuation groups
+        const line = _g.text;
         const ok = boardLineOk(line);
         let extra = '';
         if (ok) {
@@ -2561,7 +2561,7 @@ const updateBoardPreview = debounce(() => {
                 extra = ` <span class="muted">(${parsed.length}) ${isHedge ? '⬆️ ' : ''}${formatMoney(total)}</span>`;
             } catch (e) {}
         }
-        html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line)}${extra}</span></div>`;
+        html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line.replace(/\n/g, ' / '))}${extra}</span></div>`;
     }
     if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${isHedge ? '⬆️ ' : ''}${formatMoney(totMoney)}</span></div>`;
     box.hidden = false;
@@ -2598,8 +2598,8 @@ window.saveBoard = async function saveBoard() {
         if (!playerName) { saveInFlight = false; showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
         const okItems = [];
         const badLines = [];
-        for (const line of text.split('\n')) {
-            if (!line.trim()) continue;
+        for (const _g of boardLineGroups(text)) { // v27 groups
+            const line = _g.text;
             if (!boardLineOk(line)) { badLines.push(line); continue; }
             let parsed = [];
             try { parsed = parseLine(line); } catch (e) { parsed = []; }
