@@ -128,6 +128,26 @@ function bindUI() {
         } catch (e) { showBoardPasteHint(); }
     });
     $('boardText').addEventListener('input', () => { hideBoardPasteHint(); renderBoardLineCheck(); });
+    // v236 (Pho Dec 12): phone keyboard only on DOUBLE-tap of the board
+    // box — a single tap must not raise it. inputmode=none suppresses
+    // the keyboard (long-press Paste still works); double-tap removes
+    // it and refocuses; blur restores it for the next open.
+    let boardLastTap = 0, boardKbArmed = false;
+    $('boardText').addEventListener('click', () => {
+        const now = Date.now();
+        if (now - boardLastTap < 400) {
+            const ta = $('boardText');
+            boardKbArmed = true;
+            ta.removeAttribute('inputmode');
+            ta.blur();
+            setTimeout(() => { ta.focus(); boardKbArmed = false; }, 50);
+        }
+        boardLastTap = now;
+    });
+    $('boardText').addEventListener('blur', () => {
+        if (boardKbArmed) { boardKbArmed = false; return; }
+        $('boardText').setAttribute('inputmode', 'none');
+    });
     $('boardSave').addEventListener('click', saveBoard);
     on('boardClearAll', 'click', clearBoard);
     document.querySelectorAll('[data-close]').forEach((b) => {
@@ -304,7 +324,7 @@ async function createBuyerAccount() {
             '<div style="background:#052e16;border:1px solid #16a34a;border-radius:8px;padding:10px;margin-top:8px">' +
             '<div style="color:#4ade80;font-weight:bold">✅ Buyer account ရပြီ</div>' +
             '<div class="mt">Email: <b>' + escHtml(email) + '</b></div>' +
-            '<div>Temp password: <b style="font-size:16px;letter-spacing:1px">' + escHtml(tmp) + '</b></div>' +
+            '<div>Temp password: <b style="font-size:17px;letter-spacing:1px">' + escHtml(tmp) + '</b></div>' +
             '<div class="small muted mt">Buyer ကို ပို့ပေးပါ — သူ Settings မှာ password ချိန်းရမယ်</div>' +
             '</div>';
         emailEl.value = '';
@@ -409,8 +429,8 @@ async function renderBuyerList() {
                 '<td>' + escHtml(b.name || '') + '</td>' +
                 '<td><button class="btn small gray" onclick="editAgentLimit(\'' + (tenantId || '') + '\',' + limit + ')">' + limit + ' ✏️</button></td>' +
                 '<td>' + (disabled ? '<span style="color:#ef4444">🔴 ပိတ်</span>' : '<span style="color:#4ade80">🟢 ဖွင့်</span>') + (trialTxt ? '<br><span>' + trialTxt + '</span>' : '') + '</td>' +
-                '<td style="white-space:nowrap"><button class="btn small ' + (disabled ? 'gray' : 'red') + '" style="padding:4px 8px;font-size:12px" onclick="toggleBuyerDisabled(\'' + b.id + '\',' + (!disabled) + ')">' + (disabled ? 'ဖွင့်' : 'ပိတ်') + '</button>' +
-                '<button class="btn small" style="padding:4px 8px;font-size:12px;background:#374151;color:#fca5a5;border:1px solid #4b5563;margin-left:4px" onclick="deleteBuyerAccount(\'' + b.id + '\',\'' + escHtml(b.email).replace(/'/g, "\\'") + '\')">×</button><button class="btn small gray" style="padding:4px 8px;font-size:12px;margin-left:4px" onclick="setBuyerTrial(\'' + b.id + '\')">စမ်း ၇ ရက်</button>' + (tu ? '<button class="btn small gray" style="padding:4px 8px;font-size:12px;margin-left:4px" onclick="clearBuyerTrial(\'' + b.id + '\')">paid ဖြစ်</button>' : '') + '</td>' +
+                '<td style="white-space:nowrap"><button class="btn small ' + (disabled ? 'gray' : 'red') + '" style="padding:4px 8px;font-size:13px" onclick="toggleBuyerDisabled(\'' + b.id + '\',' + (!disabled) + ')">' + (disabled ? 'ဖွင့်' : 'ပိတ်') + '</button>' +
+                '<button class="btn small" style="padding:4px 8px;font-size:13px;background:#374151;color:#fca5a5;border:1px solid #4b5563;margin-left:4px" onclick="deleteBuyerAccount(\'' + b.id + '\',\'' + escHtml(b.email).replace(/'/g, "\\'") + '\')">×</button><button class="btn small gray" style="padding:4px 8px;font-size:13px;margin-left:4px" onclick="setBuyerTrial(\'' + b.id + '\')">စမ်း ၇ ရက်</button>' + (tu ? '<button class="btn small gray" style="padding:4px 8px;font-size:13px;margin-left:4px" onclick="clearBuyerTrial(\'' + b.id + '\')">paid ဖြစ်</button>' : '') + '</td>' +
                 '</tr>';
         }
         html += '</tbody></table></div>';
@@ -1418,7 +1438,7 @@ async function openBoard(sessionId) {
     openModal('modal-board');
     // v229: NO auto-paste — clipboard is read ONLY when the user taps the
     // Paste button (boardPaste). Never auto-read, never auto-insert.
-    setTimeout(() => $('boardText').focus(), 300);
+    $('boardText').setAttribute('inputmode', 'none'); // v236: keyboard only on double-tap, no autofocus
 }
 
 /** Strict per-line check: parse must succeed AND every number must be 2-digit. Never guesses. */
@@ -1446,7 +1466,7 @@ function showBoardPasteHint() {
     if (!hint) {
         hint = document.createElement('div');
         hint.id = 'boardPasteHint';
-        hint.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;';
+        hint.style.cssText = 'font-size:13px;color:var(--muted);margin-top:6px;';
         if (ta && ta.parentNode) ta.parentNode.insertBefore(hint, ta.nextSibling);
     }
     hint.textContent = 'ဒီနေရာမှာ ဖိထားပြီး Paste နှိပ်ပါ';
@@ -2938,10 +2958,10 @@ async function renderWeekly() {
     const MM_DAY = ['တနင်္လာ', 'အင်္ဂါ', 'ဗုဒ္ဓဟူး', 'ကြာသပတေး', 'သောကြာ'];
     let html = '<table class="wtable"><tr><th>အမည်</th>';
     days.forEach((d, i) => {
-        html += `<th>${MM_DAY[i]} နံနက်<br><span style="font-size:11px">${signMoney(dayTotals[i].am)}</span></th>`;
-        html += `<th>${MM_DAY[i]} ညနေ<br><span style="font-size:11px">${signMoney(dayTotals[i].pm)}</span></th>`;
+        html += `<th>${MM_DAY[i]} နံနက်<br><span style="font-size:12px">${signMoney(dayTotals[i].am)}</span></th>`;
+        html += `<th>${MM_DAY[i]} ညနေ<br><span style="font-size:12px">${signMoney(dayTotals[i].pm)}</span></th>`;
     });
-    html += `<th>Total<br><span style="font-size:11px">${signMoney(grandTotal)}</span></th></tr>`;
+    html += `<th>Total<br><span style="font-size:12px">${signMoney(grandTotal)}</span></th></tr>`;
 
     rows.forEach((r, ri) => {
         const nameHtml = (r.e.isAkan ? '⬆️ ' : '') + escHtml(r.e.label);
@@ -4502,10 +4522,10 @@ async function renderAgentList() {
             const disabled = !!agent.disabled;
             html += '<tr>' +
                 '<td>' + escHtml(agent.name || `Agent ${n}`) + '</td>' +
-                '<td><button class="btn small" style="padding:4px 8px;font-size:12px;background:#1e3a5f;color:#7dd3fc;border:1px solid #2d5a8f" onclick="regenerateAgentCode(\'' + agent.id + '\',' + n + ',\'' + tenantId + '\',\'' + escHtml(agent.name || `Agent ${n}`).replace(/'/g, "\\'") + '\')">🔑 Code အသစ်</button></td>' +
+                '<td><button class="btn small" style="padding:4px 8px;font-size:13px;background:#1e3a5f;color:#7dd3fc;border:1px solid #2d5a8f" onclick="regenerateAgentCode(\'' + agent.id + '\',' + n + ',\'' + tenantId + '\',\'' + escHtml(agent.name || `Agent ${n}`).replace(/'/g, "\\'") + '\')">🔑 Code အသစ်</button></td>' +
                 '<td>' + (disabled ? '<span style="color:#ef4444">🔴 ပိတ်</span>' : '<span style="color:#4ade80">🟢 ဖွင့်</span>') + '</td>' +
-                '<td style="white-space:nowrap"><button class="btn small ' + (disabled ? 'gray' : 'red') + '" style="padding:4px 8px;font-size:12px" onclick="toggleAgentDisabled(\'' + agent.id + '\',' + (!disabled) + ')">' + (disabled ? 'ဖွင့်' : 'ပိတ်') + '</button>' +
-                '<button class="btn small" style="padding:4px 8px;font-size:12px;background:#374151;color:#fca5a5;border:1px solid #4b5563;margin-left:4px" onclick="deleteAgentAccount(\'' + agent.id + '\',\'' + escHtml(agent.name || `Agent ${n}`).replace(/'/g, "\\'") + '\')">×</button></td>' +
+                '<td style="white-space:nowrap"><button class="btn small ' + (disabled ? 'gray' : 'red') + '" style="padding:4px 8px;font-size:13px" onclick="toggleAgentDisabled(\'' + agent.id + '\',' + (!disabled) + ')">' + (disabled ? 'ဖွင့်' : 'ပိတ်') + '</button>' +
+                '<button class="btn small" style="padding:4px 8px;font-size:13px;background:#374151;color:#fca5a5;border:1px solid #4b5563;margin-left:4px" onclick="deleteAgentAccount(\'' + agent.id + '\',\'' + escHtml(agent.name || `Agent ${n}`).replace(/'/g, "\\'") + '\')">×</button></td>' +
                 '</tr>';
         }
         html += '</tbody></table></div>';
