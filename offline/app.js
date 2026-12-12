@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=55';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=56';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -354,6 +354,9 @@ function bindUI() {
         panel.style.display = 'none';
     });
     // v30 — confirm bar on the over screen (null-safe: stale HTML may lack it).
+    on('overChunk10', 'click', () => toggleOverChunkSize(10));
+    on('overChunk20', 'click', () => toggleOverChunkSize(20));
+    on('overChunk30', 'click', () => toggleOverChunkSize(30));
     on('overConfirmYes', 'click', confirmOverDeduct);
     on('overConfirmNo', 'click', discardOverConfirm);
     // Server URL UI removed (hardcoded to https://2d.skylinkvpn.stream)
@@ -3133,7 +3136,13 @@ async function openBigSmall(sessionId) {
                 ${order.map((k) => `<option value="${escHtml(k)}">${escHtml(voucherPersonLabel(k))}</option>`).join('')}
             </select>
         </div>
+        <div class="over-btnrow" style="margin:0 0 10px">
+            <button class="btn gold" id="bigsmallCopy" type="button">Copy</button>
+            <button class="btn gold" id="bigsmallShare" type="button">Share</button>
+        </div>
         <div id="bigsmallList"></div>`);
+    let bsRows = [];
+    let bsPerson = 'အားလုံး';
     const renderBigSmall = () => {
         const sel = $('bigsmallPerson').value;
         // v50: အားလုံး = ledger remaining (bettors − akan deducted), same
@@ -3152,12 +3161,28 @@ async function openBigSmall(sessionId) {
             .filter((n) => agg[n] !== 0)
             .map((n) => ({ n, a: agg[n] }))
             .sort((x, y) => y.a - x.a); // by AMOUNT desc: largest to smallest
+        bsRows = rows;
+        bsPerson = isAll ? 'အားလုံး' : voucherPersonLabel(sel);
         $('bigsmallList').innerHTML = rows.length
             ? rows.map((r) =>
                 `<div class="voucher-row"><span class="v-no">${r.n}</span><span class="v-amt">${formatMoney(r.a)}</span></div>`).join('')
             : '<div class="muted small">စာရင်း မရှိသေးပါ</div>';
     };
     $('bigsmallPerson').addEventListener('change', renderBigSmall);
+    // v56 (Pho Dec 12): Copy/Share the shown list as-is (All = net remaining,
+    // per-person = stake). Paper format: header + 'number = amount' lines.
+    const bsText = () => [label ? (s ? sessionLabel(s) : '') : '', bsPerson]
+        .filter(Boolean)
+        .concat(bsRows.map((r) => r.n + ' = ' + r.a)).join('\n');
+    on('bigsmallCopy', 'click', async () => {
+        if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
+        const ok = await copyTextHelper(bsText());
+        showToast(ok ? '✅ ကြီးငယ် ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+    });
+    on('bigsmallShare', 'click', async () => {
+        if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
+        await shareTextBest(bsText(), '⚖️ ကြီးငယ်');
+    });
     renderBigSmall();
 }
 
@@ -3925,6 +3950,98 @@ async function calcOverlimit(sessionId) {
     return { limit, over };
 }
 
+
+/* ================= v56 — အကျွံ chunking 10/20/30 + မျှ (Pho Dec 12) =================
+ * Ported from Master online v232: pills are small reversible toggles
+ * (tap again = whole list), default 10. Each chunk card has ONE မျှ
+ * control, CLOSED by default; opening shows [2]/[3] and the chunk as
+ * No1/No2(/No3) sub-vouchers with divided amounts. Share is per chunk /
+ * per sub-voucher; ✅ deducts ONLY what was shared. */
+let overChunkSize = 10;
+let overChunkDivides = {};
+
+function chunkOverRows(over, size) {
+    if (!size || size <= 0) return [over.slice()];
+    const out = [];
+    for (let i = 0; i < over.length; i += size) out.push(over.slice(i, i + size));
+    return out.length ? out : [[]];
+}
+
+/** Split amount into parts; remainder 1s to earliest parts; sums exact. */
+function splitAmount(amount, parts) {
+    const amt = Math.max(0, Math.floor(Number(amount) || 0));
+    const n = Math.max(1, Math.floor(Number(parts) || 1));
+    const base = Math.floor(amt / n);
+    const rem = amt - base * n;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(base + (i < rem ? 1 : 0));
+    return out;
+}
+
+function overGridHtml(rows) {
+    return '<table class="over-grid"><tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' +
+        rows.map((o) => '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
+            '<td class="over-excess"><b>' + formatMoney(o.excess) + '</b></td></tr>').join('') +
+        '</table>';
+}
+
+function renderOverChunksHtml(over) {
+    const chunks = chunkOverRows(over, overChunkSize);
+    return chunks.map((ch, ci) => {
+        const div = overChunkDivides[ci] || 0;
+        const start = overChunkSize ? ci * overChunkSize + 1 : 1;
+        const end = start + ch.length - 1;
+        let head = '<div class="over-chunk-head"><span>အစောင် ' + (ci + 1) +
+            ' · ' + start + '–' + end + '</span><span class="over-chunk-ctl">' +
+            '<button class="mini-pill' + (div ? ' on' : '') + '" type="button" onclick="toggleOverChunkDivide(' + ci + ')">မျှ</button>';
+        if (div) {
+            head += [2, 3].map((p) =>
+                '<button class="divide-pill' + (p === div ? ' on' : '') + '" type="button" onclick="setOverChunkDivideParts(' + ci + ', ' + p + ')">' + p + '</button>').join('');
+        }
+        head += '</span>';
+        if (!div) {
+            head += '<button class="btn small gold mini-share" type="button" onclick="shareOverChunk(' + ci + ')">📤 Share</button>';
+        }
+        head += '</div>';
+        if (!div) return '<div class="over-chunk">' + head + overGridHtml(ch) + '</div>';
+        const subs = [];
+        for (let m = 0; m < div; m++) {
+            const rows = ch.map((o) => ({ number: o.number, excess: splitAmount(o.excess, div)[m] }))
+                .filter((o) => o.excess > 0);
+            subs.push('<div class="over-sub"><div class="over-chunk-head"><span>အစောင် ' + (ci + 1) +
+                ' No' + (m + 1) + '</span>' +
+                '<button class="btn small gold mini-share" type="button" onclick="shareOverChunkPart(' + ci + ', ' + m + ')">📤 Share</button></div>' +
+                overGridHtml(rows) + '</div>');
+        }
+        return '<div class="over-chunk">' + head + subs.join('') + '</div>';
+    }).join('');
+}
+
+function toggleOverChunkSize(size) {
+    overChunkSize = (overChunkSize === size) ? null : size;
+    overChunkDivides = {};
+    document.querySelectorAll('.chunk-pill').forEach((b) => {
+        b.classList.toggle('on', Number(b.textContent) === overChunkSize);
+    });
+    renderOverlimit();
+}
+function toggleOverChunkDivide(ci) {
+    if (overChunkDivides[ci]) delete overChunkDivides[ci];
+    else overChunkDivides[ci] = 2;
+    renderOverlimit();
+}
+function setOverChunkDivideParts(ci, parts) {
+    if (overChunkDivides[ci] === parts) delete overChunkDivides[ci];
+    else overChunkDivides[ci] = parts;
+    renderOverlimit();
+}
+window.chunkOverRows = chunkOverRows;
+window.splitAmount = splitAmount;
+window.toggleOverChunkSize = toggleOverChunkSize;
+window.toggleOverChunkDivide = toggleOverChunkDivide;
+window.setOverChunkDivideParts = setOverChunkDivideParts;
+window.renderOverChunksHtml = renderOverChunksHtml;
+
 async function renderOverlimit() {
     // v34 (Pho Dec 10): NO session picker on this screen — the over list
     // ALWAYS follows the active session (picked where the session was
@@ -3950,17 +4067,15 @@ async function renderOverlimit() {
         return;
     }
 
-    // v31 (Pho Dec 9 21:59) — the total column is gone from the over table:
-    // number + excess only.
-    // v34 (Pho Dec 10: like the 3D offline over screen) — bordered grid,
-    // number left, excess right red; no card wrapper, no note under the table.
-    box.innerHTML = '<table class="over-grid">' +
-        '<tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' +
-        over.map((o) =>
-            '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
-            '<td class="over-excess"><b>' + formatMoney(o.excess) + '</b></td></tr>'
-        ).join('') +
-        '</table>';
+    // v56: chunked cards (10/20/30, default 10). Whole-list Copy below
+    // stays undivided; whole-list Share shows only when chunking is off
+    // (deselected = one whole chunk, shared per-chunk instead).
+    box.innerHTML = renderOverChunksHtml(over);
+    const wholeShare = $('overToAkanBtn');
+    if (wholeShare) wholeShare.style.display = overChunkSize ? 'none' : '';
+    document.querySelectorAll('.chunk-pill').forEach((b) => {
+        b.classList.toggle('on', Number(b.textContent) === overChunkSize);
+    });
 
     state.lastOverText = over.map((o) => o.number + ' ' + o.excess).join('\n');
 }
@@ -3979,11 +4094,12 @@ async function copyOverlimit() {
  *  GONE — it goes directly to the bookie, no unnecessary words
  *  ("ဒီမှာလဲဒါရိုက်ဒိုင်ကိုပို့မှာမို့ မလိုတာတွေမထည့်ပါနဲ့"); the date
  *  line stays (Pho did not mark it), the name line stays. */
-function buildOverShareText(bookie, sess, over) {
+function buildOverShareText(bookie, sess, over, partLabel) {
     const datePart = (sess && sess.date) || '';
     const tt = (sess && sess.timeType) ? ' (' + sess.timeType + ')' : '';
     const lines = [bookie];
     if (datePart) lines.push(datePart + tt);
+    if (partLabel) lines.push(partLabel);
     over.forEach((o) => lines.push(o.number + ' ' + o.excess));
     return lines.join('\n');
 }
@@ -4006,35 +4122,69 @@ function hideOverConfirmBar() {
  *  THIS SCREEN whether to deduct (option B). Sharing alone saves nothing —
  *  the old flow staged rows for a manual Save that was easy to forget
  *  (hedged outside, ledger still counts it). */
-async function sendOverToAkan() {
+async function shareOverRows(rows, partLabel) {
     const bookie = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim() || null;
     if (!bookie) { showToast('❌ ဒိုင် နာမည် ရွေးပါ'); return; }
     const sid = state.activeSessionId;
-    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
-    // Fresh recompute — the double-send guard: rows already hedged (saved
-    // akan records net out) vanish from `over`, so a second send finds
-    // nothing to stage. No separate "already saved" skip: after a hedge,
-    // totals can grow again and the SAME number+amount can recur as
-    // genuinely-new excess — skipping it would leave Pho over-limit with
-    // no way to send it.
-    const { over } = await calcOverlimit(sid);
-    if (!over.length) { showToast('အကျွံ မရှိပါ'); return; }
-    over.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
+    if (!sid || !rows || !rows.length) { showToast('အကျွံ မရှိပါ'); return; }
+    const sess = state.sessions.find((x) => x.id === sid);
+    const text = buildOverShareText(bookie, sess, rows, partLabel);
+    const res = await shareTextBest(text, '🔄 အကန်ဒိုင်');
+    // Cancelled share stages nothing (bridge cannot report cancel — the
+    // confirm bar's ✕ covers that path, as before).
+    if (res === 'cancelled') { showToast('❌ မျှဝေမရပါ — မပို့ရသေးပါ'); return; }
+    rows.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
     const items = akanPending.filter((e) =>
         (e.player_name || '') === bookie &&
-        over.some((o) =>
+        rows.some((o) =>
             String(o.number).padStart(2, '0') === String(e.number).padStart(2, '0') &&
             (Number(o.excess) || 0) === (Number(e.amount) || 0)));
     if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
-    const sess = state.sessions.find((x) => x.id === sid);
-    const text = buildOverShareText(bookie, sess, over);
     const total = items.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    await shareTextBest(text, '🔄 အကန်ဒိုင်');
     overConfirm = { sessionId: sid, bookie, items, total };
     const sub = $('overConfirmSub');
-    if (sub) sub.textContent = bookie + ' · ' + formatMoney(total) + ' · ' + items.length + ' ကွက်';
+    if (sub) sub.textContent = bookie + (partLabel ? ' · ' + partLabel : '') +
+        ' · ' + formatMoney(total) + ' · ' + items.length + ' ကွက်';
     showOverConfirmBar();
 }
+
+async function sendOverToAkan() {
+    const sid = state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    // Fresh recompute — double-send guard: already-hedged rows vanish.
+    const { over } = await calcOverlimit(sid);
+    if (!over.length) { showToast('အကျွံ မရှိပါ'); return; }
+    await shareOverRows(over);
+}
+
+/** v56: share ONE chunk (fresh recompute so rows are current). */
+async function shareOverChunk(idx) {
+    const sid = state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    const { over } = await calcOverlimit(sid);
+    const chunk = chunkOverRows(over, overChunkSize)[idx];
+    if (!chunk || !chunk.length) { showToast('အကျွံ မရှိပါ'); return; }
+    await shareOverRows(chunk, overChunkSize ? 'အစောင် ' + (idx + 1) : null);
+}
+
+/** v56: share ONE မျှ sub-voucher of one chunk (fresh recompute). */
+async function shareOverChunkPart(ci, partIdx) {
+    const sid = state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    const parts = overChunkDivides[ci];
+    if (!parts) { showToast('❌ မျှ မဖွင့်ရသေးပါ'); return; }
+    const { over } = await calcOverlimit(sid);
+    const chunk = chunkOverRows(over, overChunkSize)[ci];
+    if (!chunk || !chunk.length) { showToast('❌ အကျွံ ပြောင်းသွားပြီ — ပြန်စစ်ပါ'); return; }
+    const rows = chunk
+        .map((o) => ({ number: String(o.number), excess: splitAmount(o.excess, parts)[partIdx] }))
+        .filter((o) => o.excess > 0);
+    if (!rows.length) { showToast('အကျွံ မရှိပါ'); return; }
+    await shareOverRows(rows, 'အစောင် ' + (ci + 1) + ' No' + (partIdx + 1));
+}
+window.shareOverRows = shareOverRows;
+window.shareOverChunk = shareOverChunk;
+window.shareOverChunkPart = shareOverChunkPart;
 
 /** v30 — ✅ deduct: save exactly this send's staged items in the session
  *  the send was shared for — v34: that is ALWAYS the active session now
@@ -4044,8 +4194,29 @@ async function confirmOverDeduct() {
     if (!overConfirm) return;
     const btn = $('overConfirmYes');
     if (btn) btn.disabled = true;
-    const { sessionId, bookie, items, total } = overConfirm;
-    const r = await saveAkanEntries(items, sessionId);
+    const { sessionId, bookie, items } = overConfirm;
+    // v56: fresh recompute — deduct ONLY the shared chunk/sub-voucher,
+    // capped at the current excess per number (data may have moved
+    // between Share and ✅; never deduct more than now over).
+    const { over: freshOver } = await calcOverlimit(sessionId);
+    const fresh = {};
+    freshOver.forEach((o) => { fresh[o.number] = o.excess; });
+    const capped = [];
+    for (const e of items) {
+        const num = String(e.number).padStart(2, '0');
+        const amt = Math.min(Number(e.amount) || 0, fresh[num] || 0);
+        if (amt > 0) { capped.push({ ...e, number: num, amount: amt }); fresh[num] -= amt; }
+    }
+    if (!capped.length) {
+        akanPending = akanPending.filter((e) => !items.includes(e));
+        overConfirm = null;
+        hideOverConfirmBar();
+        await renderOverlimit();
+        showToast('အကျွံ မရှိတော့ပါ — နှုတ်စရာ မရှိ');
+        return;
+    }
+    const total = capped.reduce((s, e) => s + e.amount, 0);
+    const r = await saveAkanEntries(capped, sessionId);
     if (btn) btn.disabled = false;
     if (!r.ok) return; // toast already shown (locked / error); bar stays up, retry by tapping again
     akanPending = akanPending.filter((e) => !items.includes(e));
