@@ -81,6 +81,17 @@
  * boardLineGroups(): a bare "R. 100" line is the previous line's
  * reverse amount, and an amount-less number list continues into the
  * next line's "70. R. 250" (အာ250 each).
+ * Dec 12 2026 (v28, Pho slips): dot-run before an amount is a separator
+ * ("01/09/03.....2000R 500" = 01,09,03 @2000 + reverses @500;
+ * "67 ......4000 R 1000" = 67 @4000 + 76 @1000); "*" splits complete bets
+ * ("30@2000*40@1000*43@500" = 6 numbers / 7,000; "22*5000" stays 22 @5000);
+ * range + R amount marker ("50မှ59ထိR500" = 10 @500); standalone ဒဲ့ is
+ * only the straight marker ("85 ဒဲ့R500" = 85 @500).
+ * Dec 12 2026 (v28 addendum, Pho slip): "_" is a separator ("11_1000" =
+ * 11 @1000); a complete formula bet + "-<number>-<amount>" adds that
+ * number as its own bet ("7-ပါ-2000-77-2000" = 7ပါ 19 @2000 + 77 @2000,
+ * 20 numbers / 40,000 — was green-wrong 57); "d" is the ဒဲ့ straight
+ * marker ("80 87d2500r500" = 80,87 @2500 + 08,78 @500, 4 / 6,000).
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -567,6 +578,10 @@ export function parseLine(line) {
     // Do this BEFORE _normR converts ရ → r
     let preLine = convertMyanmarNumbers(cleanLine).replace(/ရ(?=\s*ခွေ|ခွေ|ပူး|ပါ|ပတ်|ထိပ်|နောက်|နက္ခတ်|စုံ)/g, '');
     let convertedLine = _normWordAmounts(_normKhwe(_normR(preLine))); // Pho Dec 12 (v27): သောင်း/ထောင်/စီ + ခွေ variants
+    // Pho Dec 12 (v28 addendum): "_" is a separator ("11_1000" = 11 @1000,
+    // "66_500" = 66 @500 — was invalid with number "11_"; "အပူး_ 500"
+    // already worked and keeps working).
+    convertedLine = convertedLine.replace(/_/g, ' ');
     // Pho Nov 3 (v23): dot-before-R tolerance - a dot/space run between a
     // number and a following R/r marker (and between the marker and its
     // amount) is ignored, so '45. R. 500' parses exactly like '45R500'
@@ -576,6 +591,74 @@ export function parseLine(line) {
     convertedLine = convertedLine
         .replace(/(\d)[\s.]+r(?=[\s.]*\d)/gi, '$1r')
         .replace(/r[\s.]+(\d)/gi, 'r$1');
+    // Pho Dec 12 (v28): standalone ဒဲ့ is only the straight marker, it
+    // carries no numbers ("85 ဒဲ့R500" = 85 @500, "85 ဒဲ့ 500" = 85 @500 —
+    // was invalid with a ဒဲ့@500 item). Space-led only; jammed "85ဒဲ့500"
+    // stays invalid (safe red, never guessed).
+    convertedLine = convertedLine
+        .replace(/\s+ဒဲ့\s*[rR]\s*(\d+)$/, ' =$1')
+        .replace(/\s+ဒဲ့(?=[\s=rR\d]|$)/g, '');
+    // Pho Dec 12 (v28): a dot-run (2+ dots, spaces allowed) between a plain
+    // number list and its amount is a separator — the amount after the dots
+    // is the STRAIGHT amount and an R amount after it is the reverse amount
+    // ("01/09/03.....2000R 500" = 01,09,03 @2000 + 10,90,30 @500;
+    // "67 ......4000 R 1000" = 67 @4000 + 76 @1000). Was green-wrong: the
+    // straight amount was split into numbers (2000 -> 20,00) all @R amount.
+    // Plain 2-digit lists only; single dots keep old meanings ("55.66" =
+    // 55@66, "01.09.03.2000" = 3 @2000), formula heads are untouched.
+    const dotRun = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*(?:\.\s*){2,}(\d{3,})(?:\s*[rR]\s*(\d+))?$/);
+    if (dotRun) {
+        const listGroups = dotRun[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
+        if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
+            const mainAmt = parseInt(dotRun[2], 10);
+            const rAmt = dotRun[3] ? parseInt(dotRun[3], 10) : null;
+            listGroups.forEach((n) => {
+                results.push({ number: n, amount: mainAmt });
+                if (rAmt) {
+                    const rv = n[1] + n[0];
+                    if (rv !== n) results.push({ number: rv, amount: rAmt });
+                }
+            });
+            return results;
+        }
+    }
+    // Pho Dec 12 (v28 addendum): "d" is the ဒဲ့ straight marker —
+    // a plain number list + d<straightAmt>r<reverseAmt>
+    // ("80 87d2500r500" = 80,87 @2500 + 08,78 @500, 4 numbers / 6,000;
+    // was 2 numbers, reverses lost). Straight-only form also works
+    // ("80 87d2500" = 2 @2500, "87d2500" = 87 @2500 — was number "87d").
+    const dMark = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*[dD]\s*(\d{3,})(?:\s*[rR]\s*(\d+))?$/);
+    if (dMark) {
+        const listGroups = dMark[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
+        if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
+            const mainAmt = parseInt(dMark[2], 10);
+            const rAmt = dMark[3] ? parseInt(dMark[3], 10) : null;
+            listGroups.forEach((n) => {
+                results.push({ number: n, amount: mainAmt });
+                if (rAmt) {
+                    const rv = n[1] + n[0];
+                    if (rv !== n) results.push({ number: rv, amount: rAmt });
+                }
+            });
+            return results;
+        }
+    }
+    // Pho Dec 12 (v28 addendum): a complete formula bet followed by
+    // "-<2-digit number>-<amount>" adds that number as its own bet
+    // ("7-ပါ-2000-77-2000" = 7ပါ 19 @2000 + 77 @2000, 20 numbers / 40,000
+    // — was green-wrong 57: the tail digits joined the ပါ digit set).
+    // Head must carry a formula keyword AND parse to a real bet on its
+    // own, so plain lists ("12-34-5000", "55-5000-66-3000") never split.
+    const extraNum = convertedLine.match(/^(.+?[\d])\s*[-\s]\s*(\d{2})\s*[-=\s]\s*(\d{3,})$/);
+    if (extraNum && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ဘ|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(extraNum[1])) {
+        const headItems = parseLine(extraNum[1].trim());
+        if (headItems.length > 0
+            && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0)) {
+            results.push(...headItems);
+            results.push({ number: extraNum[2], amount: parseInt(extraNum[3], 10) });
+            return results;
+        }
+    }
     // Pho Oct 27 (v17): "/" separates entries/groups — split FIRST, then parse
     // Nov 6 v20b: this block moved BEFORE the combined-formula split — a slash line
     // with 2+ keywords was corrupted by splitCombinedFormula first (it kept "/01238"
@@ -652,6 +735,25 @@ export function parseLine(line) {
         }
     }
 
+    // Pho Dec 12 (v28): "*" splits COMPLETE bets
+    // ("30@2000*40@1000*43@500" = 30,03 @2000 + 40,04 @1000 + 43,34 @500,
+    // 6 numbers / 7,000 — was green-wrong 12 @500). Split only when EVERY
+    // part is a real bet with amounts >= 100, so "22*5000" (22 @5000 only,
+    // Pho Dec 11: * is a separator), "55*66*5000" (55,66 @5000) and
+    // "0*3*4*ထိပ်2000=1000" keep their old readings below.
+    if (convertedLine.includes('*')) {
+        const starParts = convertedLine.split('*').map((p) => p.trim()).filter((p) => p.length > 0);
+        if (starParts.length >= 2) {
+            const partItems = starParts.map((p) => parseLine(p));
+            const allReal = partItems.every((its) => its.length > 0
+                && its.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) >= 100));
+            if (allReal) {
+                for (const its of partItems) results.push(...its);
+                return results;
+            }
+        }
+    }
+
     // Pho Dec 11 (v25): two COMPLETE bets joined by "=" are two bets
     // ("39r5000=34r2500" → 39,93 @5000 + 34,43 @2500). Split only when the
     // left side already carries its amount (a trailing 3+ digit amount, or
@@ -692,7 +794,10 @@ export function parseLine(line) {
     // Pho Dec 12: range "50မှ59ထိ1000" = 50-59 (10 numbers);
     // "05မှ95ထိ1000" = 05,15,...,95. One differing digit runs 0-9.
     // A range whose both digits differ does not exist -> invalid.
-    const rangeM = convertedLine.match(/^(\d{2})\s*မှ\s*(\d{2})\s*ထိ\s*[=\s\-]*(\d{3,})$/);
+    // Pho Dec 12 (v28): range + R<amount> = R is only the amount marker,
+    // like formula+R ("50မှ59ထိR500" = 50-59 @500, 10 numbers — was
+    // green-wrong 4 numbers: 50,05,59,95).
+    const rangeM = convertedLine.match(/^(\d{2})\s*မှ\s*(\d{2})\s*ထိ\s*[=\s\-]*[rR]?\s*(\d{3,})$/);
     if (rangeM) {
         const [, a, b] = rangeM;
         const amt = parseInt(rangeM[3], 10);
