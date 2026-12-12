@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=57';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=58';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1023,7 +1023,10 @@ function openGeneric(title, html) {
 /* ================= LIMIT DIALOG (per-session) ================= */
 
 function sessionLimit(s) {
-    return Number(s && s.limit) || 50000;
+    // v58 (Pho Dec 12): Limit 0 is valid — keep 0 per number, hedge all.
+    // (Was `|| 50000`, which silently turned a typed 0 into 50000.)
+    const v = Number(s && s.limit);
+    return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 async function openLimitDialog() {
@@ -1034,7 +1037,10 @@ async function openLimitDialog() {
 window.openLimitDialog = openLimitDialog;
 
 async function saveLimit() {
-    const v = Number($('limitInput').value) || 50000;
+    const raw = String($('limitInput').value).trim();
+    const s0 = state.sessions.find((x) => x.id === state.activeSessionId);
+    // Blank keeps the current Limit (no silent clobber); typed 0 saves 0.
+    const v = raw === '' ? sessionLimit(s0) : Math.max(0, Number(raw) || 0);
     const s = state.sessions.find((x) => x.id === state.activeSessionId);
     if (s) {
         s.limit = v;
