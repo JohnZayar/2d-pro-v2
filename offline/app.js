@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=54';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=55';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -2333,7 +2333,21 @@ function openAgentModal(id, quick) {
     const a = id ? state.agents.find((x) => x.id === id) : null;
     $('agentModalTitle').textContent = a ? 'လူ ပြင်မယ်' : 'လူအသစ်';
     $('agName').value = a ? a.name : '';
-    $('agType').value = a ? (a.person_type || 'agent') : 'agent';
+    // v55 (Pho Dec 12: ပိုနေတာတွေ ဖြုတ်): Agent type option removed —
+    // new people are ထိုးသား (default) or အကန်ဒိုင် only. An EXISTING
+    // agent-type person keeps a temporary Agent option while editing so
+    // their type displays and saves unchanged.
+    const agTypeEl = $('agType');
+    const curType = a ? (a.person_type || 'agent') : 'player';
+    const staleOpt = agTypeEl.querySelector('option[value="agent"]');
+    if (curType === 'agent' && !staleOpt) {
+        const o = document.createElement('option');
+        o.value = 'agent'; o.textContent = 'Agent';
+        agTypeEl.insertBefore(o, agTypeEl.firstChild);
+    } else if (curType !== 'agent' && staleOpt) {
+        staleOpt.remove();
+    }
+    agTypeEl.value = curType;
     $('agPhone').value = a ? (a.phone || '') : '';
     $('agComm').value = a ? (a.commission || 0) : 0;
     $('agPayout').value = a ? (a.payout_rate || 80) : 80;
