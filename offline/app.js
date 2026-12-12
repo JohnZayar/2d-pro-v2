@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine } from './lib/parser.js?v=51';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=52';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1225,8 +1225,8 @@ async function readClipboardOnTap() {
 function parseBoardLines(text) {
     const okItems = [];
     const badLines = [];
-    for (const line of String(text || '').split('\n')) {
-        if (!line.trim()) continue;
+    for (const _g of boardLineGroups(String(text || ''))) { // v27 groups
+        const line = _g.text;
         if (!boardLineOk(line)) { badLines.push(line); continue; }
         let parsed = [];
         try { parsed = parseLine(line); } catch (e) { parsed = []; }
@@ -1997,8 +1997,8 @@ function updateBoardPreview() {
     const isHedge = !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
     let html = '';
     let totCount = 0, totMoney = 0;
-    for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
+    for (const _g of boardLineGroups(text)) { // v27 groups
+        const line = _g.text;
         const ok = boardLineOk(line);
         let extra = '';
         if (ok) {
@@ -2010,7 +2010,7 @@ function updateBoardPreview() {
                 extra = ' <span class="bd">(' + parsed.length + ') ' + (isHedge ? '⬆️ ' : '') + formatMoney(total) + '</span>';
             } catch (e) {}
         }
-        html += '<div class="bline ' + (ok ? 'ok' : 'bad') + '"><span class="mk">' + (ok ? '✅' : '❌') + '</span><span class="tx">' + escHtml(line) + extra + '</span></div>';
+        html += '<div class="bline ' + (ok ? 'ok' : 'bad') + '"><span class="mk">' + (ok ? '✅' : '❌') + '</span><span class="tx">' + escHtml(line.replace(/\n/g, ' / ')) + extra + '</span></div>';
     }
     if (totCount) html += '<div class="bline total"><span class="tx">စုစုပေါင်း: ' + totCount + ' ကွက် · ' + (isHedge ? '⬆️ ' : '') + formatMoney(totMoney) + '</span></div>';
     box.style.display = '';
