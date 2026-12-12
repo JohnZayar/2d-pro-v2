@@ -74,6 +74,13 @@
  * 10ဘရိတ် = 0ဘရိတ် (10 numbers, digit-sum mod 10); XမှYထိ range = 10;
  * ခွေ<amt>အပူးပါ = ခွေပူး; non-existent forms are INVALID, never silently
  * reinterpreted: "56r5000=2000", "5ပါ5000r2000", "987.369.150" (3D numbers).
+ * Dec 12 2026 (v27, Pho real slip): သောင်း/ထောင် amounts (1သောင်း=10000,
+ * 5ထောင်=5000), စီ amount suffix (250စီ=250 each), ခွေ spelling variants
+ * (ေခွ/ခှေ = ခွေ, so 1469ခွေr1000 = 12 perms); an amount-less number
+ * list alone is INVALID (never @23); multi-line groups via
+ * boardLineGroups(): a bare "R. 100" line is the previous line's
+ * reverse amount, and an amount-less number list continues into the
+ * next line's "70. R. 250" (အာ250 each).
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -98,6 +105,24 @@ export function convertMyanmarNumbers(str) {
 function _normR(s) {
     // Pho Dec 11 (v25): ® is typed as the reverse marker on phone keyboards.
     return s.replace(/အာ/g, 'r').replace(/ရ/g, 'r').replace(/@/g, 'r').replace(/®/g, 'r');
+}
+
+/** Pho Dec 12 (v27): word amounts — Nသောင်း = N x 10000 (1သောင်း=10000,
+ * 5သောင်း=50000), Nထောင် = N x 1000 (5ထောင်=5000); စီ after an amount =
+ * "each" (250စီ = 250). Runs on ASCII-digit text, before amount parsing,
+ * so word amounts work everywhere a numeric amount works. */
+function _normWordAmounts(s) {
+    return s
+        .replace(/(\d+(?:\.\d+)?)\s*သောင်း/g, (m0, n) => String(Math.round(parseFloat(n) * 10000)))
+        .replace(/(\d+(?:\.\d+)?)\s*ထောင်/g, (m0, n) => String(Math.round(parseFloat(n) * 1000)))
+        .replace(/(\d+)\s*စီ/g, '$1');
+}
+
+/** Pho Dec 12 (v27): ခွေ spelling variants on slips — "ေခွ" (e-vowel typed
+ * before the consonant, often with ZWNJ) and "ခှေ" both mean ခွေ
+ * ("1469ခွေr1000" = အခွေ အပူးမပါ, 12 perms @1000). */
+function _normKhwe(s) {
+    return s.replace(/\u200c?ေခွ/g, 'ခွေ').replace(/ခှေ/g, 'ခွေ');
 }
 
 /**
@@ -134,7 +159,7 @@ function sepRegex() {
  */
 export function expandFormula(fullNoText) {
     const generatedNums = [];
-    let cleanText = _normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC')).replace(/နတ်ခတ်/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
+    let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/နတ်ခတ်/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 17: ဘရိတ်/ပွင့်/Bk — Nဘရိတ် = pairs where (d1+d2)%10 == N (10 numbers per digit)
     // e.g. 1ဘရိတ် → 01 10 29 92 38 83 47 74 56 65; 123bk → 30 numbers
@@ -472,6 +497,60 @@ export function parseLine(line) {
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
 
+    // Pho Dec 12 (v27): a logical line may span physical lines (boardLineGroups
+    // joins them with '\n'):
+    //  (a) "85. 35. 46. 49. ဒဲ့ 500\nR. 100" — a bare R-amount line is the
+    //      previous line's reverse amount (straight @500 + reverses @100).
+    //  (b) "90.92.96.46.20.23.\n70. R. 250" — an amount-less number list
+    //      continues into the next line; all numbers + reverses @250 (အာ250စီ).
+    if (cleanLine.includes('\n')) {
+        const phys = cleanLine.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+        if (phys.length >= 2) {
+            const lastNorm = _normWordAmounts(_normR(convertMyanmarNumbers(phys[phys.length - 1])));
+            const bareR = lastNorm.match(/^[rR][\s.]*([\d]+)$/);
+            const headText = phys.slice(0, -1).join('\n');
+            if (bareR) {
+                const headItems = parseLine(headText);
+                const rAmt = parseInt(bareR[1], 10);
+                const headOk = headItems.length > 0
+                    && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0);
+                if (headOk && rAmt > 0) {
+                    results.push(...headItems);
+                    headItems.forEach((it) => {
+                        const rv = it.number[1] + it.number[0];
+                        if (rv !== it.number) results.push({ number: rv, amount: rAmt });
+                    });
+                    return results;
+                }
+                return results; // bare R line with no valid head: invalid, never guess
+            }
+            // Continuation: head is an amount-less number list, tail carries
+            // more numbers + R amount. Join the number lists, one R amount.
+            const headNorm = _normR(convertMyanmarNumbers(headText)).replace(/[\s,\.\-\/*]+$/, '');
+            const headGroups = headNorm.split(/[\s,\.\-\/*]+/).filter((g) => g.length > 0);
+            const headIsList = headGroups.length >= 2 && headGroups.every((g) => /^\d{2}$/.test(g));
+            const tailNorm = _normWordAmounts(_normR(convertMyanmarNumbers(phys[phys.length - 1])));
+            const tailM = tailNorm.match(/^([\d\s,\.\-\/*]*?)[rR][\s.]*(\d+)$/);
+            if (headIsList && tailM) {
+                const tailGroups = tailM[1].split(/[\s,\.\-\/*]+/).filter((g) => g.length > 0);
+                if (tailGroups.every((g) => /^\d{2}$/.test(g))) {
+                    const amt = parseInt(tailM[2], 10);
+                    if (amt > 0) {
+                        [...headGroups, ...tailGroups].forEach((numStr) => {
+                            results.push({ number: numStr, amount: amt });
+                            const rv = numStr[1] + numStr[0];
+                            if (rv !== numStr) results.push({ number: rv, amount: amt });
+                        });
+                        return results;
+                    }
+                }
+            }
+            // Fallback: parse each physical line on its own.
+            for (const p of phys) results.push(...parseLine(p));
+            return results;
+        }
+    }
+
     // Pho Oct 18: aliases — (ထိပ်=ရှေ့=အရှေ့), (နောက်=ပိတ်=အပိတ်=အနောက်)
     // Normalize to canonical forms so all writing methods work
     cleanLine = cleanLine
@@ -487,7 +566,7 @@ export function parseLine(line) {
     // (ရ as reverse marker only applies after a complete number, not mid-formula)
     // Do this BEFORE _normR converts ရ → r
     let preLine = convertMyanmarNumbers(cleanLine).replace(/ရ(?=\s*ခွေ|ခွေ|ပူး|ပါ|ပတ်|ထိပ်|နောက်|နက္ခတ်|စုံ)/g, '');
-    let convertedLine = _normR(preLine);
+    let convertedLine = _normWordAmounts(_normKhwe(_normR(preLine))); // Pho Dec 12 (v27): သောင်း/ထောင်/စီ + ခွေ variants
     // Pho Nov 3 (v23): dot-before-R tolerance - a dot/space run between a
     // number and a following R/r marker (and between the marker and its
     // amount) is ignored, so '45. R. 500' parses exactly like '45R500'
@@ -692,6 +771,15 @@ export function parseLine(line) {
         }
     }
 
+    // Pho Dec 12 (v27): an amount-less number list alone is INVALID —
+    // a 2-digit group is a number, never money (amounts are always 3+
+    // digits). "90.92.96.46.20.23." must not become 5 numbers @23; it only
+    // enters via multi-line continuation (boardLineGroups + parseLine above).
+    if (/^[\d\s,.\-\/*]+$/.test(convertedLine)) {
+        const listGroups = convertedLine.split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
+        if (listGroups.length >= 3 && listGroups.every((g) => /^\d{2}$/.test(g))) return results;
+    }
+
     // Pho Dec 12: "987.369.150" is 3D numbers, no 2D formula -> INVALID.
     // In a digits+separators line, a 3+ digit group anywhere but the final
     // amount position must not be split into 2-digit numbers.
@@ -788,8 +876,12 @@ export function parseLine(line) {
     }
 
     // 2) "formula=amt" with optional trailing r  e.g. "12=500", "12r=500"
+    // Pho Dec 12 (v27): the right side must be a BARE amount. "63=60r1000"
+    // is a two-number list with r amount (63,36,60,06 @1000, rule 5) —
+    // stripping non-digits here read it as 63 @601000 (green-but-wrong,
+    // also inside "30r2500=63=60r1000" = two bets, 6 numbers / 9,000).
     const parts = convertedLine.split(/=/);
-    if (parts.length === 2) {
+    if (parts.length === 2 && /^\s*\d+\s*$/.test(parts[1])) {
         let leftPart = parts[0].trim();
         const mainAmt = parseInt(parts[1].replace(/[^\d]/g, ''), 10);
         const hasR = leftPart.toLowerCase().endsWith('r');
@@ -849,7 +941,15 @@ export function parseLine(line) {
         const formulaPart = m[1].trim();
         const amt = parseInt(m[2], 10);
         const exp = expandFormula(formulaPart);
-        const isPlainNums = !/ထိပ်|နောက်|ပတ်|ပါ|ဘရိတ်|ရိတ်|ခွေ|ပူး|ပါဝါ|နက္ခတ်|စုံ|ညီအစ်ကို|bk/i.test(formulaPart);
+        // Pho Dec 12 (v27): formula + R<amount> = R is ONLY the amount
+        // marker ("1ဘရိတ်=R500" = 10 @500, "2ဘရိတ်R500" = 10 @500 — the
+        // set already includes both orders, never reverse-doubled). The
+        // keyword test must catch every formula keyword, incl. မမ/မကပ်/
+        // ပွင့် and ဘရိတ်/ဘရ် after _normR mangles ရ -> r ("ဘrိတ်"/"ဘr်",
+        // caught by bare ဘ). Plain number lists keep the reverse meaning
+        // ("54r5000" = 54+45). Straight+reverse amounts are rule 4, untouched
+        // ("5ထိပ်5000r2000" = 20).
+        const isPlainNums = !/ထိပ်|နောက်|ပတ်|ပါ|ဘရိတ်|ရိတ်|ပွင့်|ဘ|ခွေ|ပူး|ပါဝါ|နက္ခတ်|စုံ|မမ|မကပ်|ညီအစ်ကို|bk/i.test(formulaPart);
         if (exp.length > 0 && amt > 0) {
             if (isPlainNums && !isBareDigit(formulaPart)) {
                 // Pho Oct 26 Fix 2 (v17: extended to 5+ digit groups):
@@ -941,15 +1041,62 @@ export function parseLine(line) {
 }
 
 /**
+ * Group physical board lines into logical lines (Pho Dec 12, v27).
+ * A bare "R. 100" line belongs to the previous line (its reverse amount);
+ * an amount-less number list ("90.92.96.46.20.23.") continues into the
+ * next line when that line carries numbers + an R amount ("70. R. 250").
+ * Blank lines break groups. Returns [{ text, lineIdxs }] where text joins
+ * the physical lines with '\n' (parseLine understands the joined form)
+ * and lineIdxs are the original 0-based line indexes.
+ */
+export function boardLineGroups(text) {
+    const lines = (text || '').split('\n');
+    const groups = [];
+    const norm = (l) => _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim()))));
+    const isBareR = (l) => /^[rR][\s.]*\d+$/.test(norm(l));
+    const isAmountlessList = (l) => {
+        const n = norm(l).replace(/[\s,.\-\/*]+$/, '');
+        if (!/^[\d\s,.\-\/*]+$/.test(n)) return false;
+        const g = n.split(/[\s,.\-\/*]+/).filter((x) => x.length > 0);
+        return g.length >= 2 && g.every((x) => /^\d{2}$/.test(x));
+    };
+    const isTailR = (l) => {
+        const m = norm(l).match(/^([\d\s,.\-\/*]*?)[rR][\s.]*(\d+)$/);
+        if (!m) return false;
+        const g = m[1].split(/[\s,.\-\/*]+/).filter((x) => x.length > 0);
+        return g.every((x) => /^\d{2}$/.test(x));
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line.trim()) continue;
+        const prev = groups[groups.length - 1];
+        const prevAdjacent = prev && prev.lineIdxs[prev.lineIdxs.length - 1] === i - 1;
+        if (prevAdjacent && isBareR(line)) {
+            prev.text += '\n' + line.trim();
+            prev.lineIdxs.push(i);
+            continue;
+        }
+        if (prevAdjacent && prev.amountless && isTailR(line)) {
+            prev.text += '\n' + line.trim();
+            prev.lineIdxs.push(i);
+            prev.amountless = false;
+            continue;
+        }
+        groups.push({ text: line.trim(), lineIdxs: [i], amountless: isAmountlessList(line) });
+    }
+    return groups.map(({ text: t, lineIdxs }) => ({ text: t, lineIdxs }));
+}
+
+/**
  * Parse a whole board textarea into [{ number, amount }, ...].
  * Invalid/empty lines are skipped.
  */
 export function parseBoard(text) {
     const out = [];
-    (text || '').split('\n').forEach((line) => {
-        const parsed = parseLine(line);
+    for (const g of boardLineGroups(text)) {
+        const parsed = parseLine(g.text);
         for (const p of parsed) out.push(p);
-    });
+    }
     return out;
 }
 
@@ -959,30 +1106,29 @@ export function parseBoard(text) {
  */
 export function parseBoardWithSource(text) {
     const out = [];
-    (text || '').split('\n').forEach((line) => {
-        const trimmed = (line || '').trim();
-        if (!trimmed) return;
-        const parsed = parseLine(line);
-        for (const p of parsed) out.push({ ...p, formula_text: trimmed });
-    });
+    for (const g of boardLineGroups(text)) {
+        const parsed = parseLine(g.text);
+        for (const p of parsed) out.push({ ...p, formula_text: g.text });
+    }
     return out;
 }
 
 /**
  * Parse with per-line report: { items, invalidLines: [lineText...] }.
  * Useful for the v218.11-style UX: save valid lines, keep invalid visible.
+ * Multi-line groups (R-line / continuation) report as one logical line:
+ * items carry line_idx = first physical line and line_idxs = all of them.
  */
 export function parseBoardReport(text) {
     const items = [];
     const invalidLines = [];
-    (text || '').split('\n').forEach((line, lineIdx) => {
-        if (!line.trim()) return;
-        const parsed = parseLine(line);
+    for (const g of boardLineGroups(text)) {
+        const parsed = parseLine(g.text);
         if (parsed.length > 0) {
-            for (const p of parsed) items.push({ ...p, formula_text: line.trim(), line_idx: lineIdx });
+            for (const p of parsed) items.push({ ...p, formula_text: g.text, line_idx: g.lineIdxs[0], line_idxs: g.lineIdxs });
         } else {
-            invalidLines.push(line);
+            invalidLines.push(g.text);
         }
-    });
+    }
     return { items, invalidLines };
 }
