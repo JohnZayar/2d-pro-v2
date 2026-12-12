@@ -631,6 +631,20 @@ export function parseLine(line) {
             return results;
         }
     }
+    // Pho Dec 12 (v29): an even-length digit string (4+ digits) with a
+    // straight amount is consecutive 2-digit pairs typed jammed together
+    // ("126538=5000" = 12,65,38 @5000 — keyboard ဒဲ့ box; was invalid,
+    // while "126538r5000" already worked). Space amount same
+    // ("126538 5000"). Odd-length strings stay invalid/safe
+    // ("12345=5000"), jammed no-amount strings untouched ("555000").
+    const pairStr = convertedLine.match(/^(\d{4,})\s*(?:=|\s)\s*(\d+)$/);
+    if (pairStr && pairStr[1].length % 2 === 0) {
+        const amt = parseInt(pairStr[2], 10);
+        for (let i = 0; i < pairStr[1].length; i += 2) {
+            results.push({ number: pairStr[1].slice(i, i + 2), amount: amt });
+        }
+        return results;
+    }
     // Pho Dec 12 (v28 addendum): a complete formula bet followed by
     // "-<2-digit number>-<amount>" adds that number as its own bet
     // ("7-ပါ-2000-77-2000" = 7ပါ 19 @2000 + 77 @2000, 20 numbers / 40,000
