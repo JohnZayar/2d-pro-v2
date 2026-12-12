@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Pro v2</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script>
 // Pho Oct 18: if app.js fails to load (bad connection), show offline screen instead of white page
 window.addEventListener('load', () => {
@@ -335,7 +335,7 @@ window.addEventListener('load', () => {
         </div>
 
         <div class="board-textarea-wrap">
-            <textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ:&#10;12=500&#10;34r 1000&#10;6ထိပ် 7000&#10;ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea>
+            <textarea id="boardTextarea" class="board-textarea" inputmode="none" placeholder="ဥပမာ:&#10;12=500&#10;34r 1000&#10;6ထိပ် 7000&#10;ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea>
         </div>
 
         <div id="boardPreview" class="board-preview" hidden></div>
@@ -426,7 +426,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v171</b>
+            <b>v172</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -434,7 +434,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=v171"></script>
+<script type="module" src="app.js?v=v172"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
