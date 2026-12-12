@@ -1437,7 +1437,7 @@ window.renderRecordsView = async function renderRecordsView() {
         p.batches.forEach((b) => {
             const bFirst = b.items[0];
             const bAcked = bFirst && isBatchAcked(bFirst.agent_name, p.key, b.no);
-            const bOkBadge = bAcked ? ' <span style="color:#4ade80;font-size:12px">✅ Ok</span>' : '';
+            const bOkBadge = bAcked ? ' <span style="color:#4ade80;font-size:13px">✅ Ok</span>' : '';
             if (bAcked) hasOk = true;
             html += '<div class="v-batch">' +
                 '<div class="v-batch-no" onclick="openBatchDetail(\'' + escHtml(p.key) + '\',' + b.no + ')" title="အသေးစိတ် ကြည့်ရန် (ပြင်/ဖျက်)">' + escHtml(b.label) + bOkBadge + '</div>' +
@@ -1925,7 +1925,7 @@ window.openBoard = function openBoard() {
     $('boardPreview').hidden = true;
     const ta = $('boardTextarea');
     ta.value = '';
-    setTimeout(() => ta.focus(), 100);
+    ta.setAttribute('inputmode', 'none'); // v172: keyboard only on double-tap, no autofocus
 };
 
 async function populateBoardPlayer() {
@@ -2120,7 +2120,7 @@ function showBoardPasteHint() {
     if (!hint) {
         hint = document.createElement('div');
         hint.id = 'boardPasteHint';
-        hint.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;';
+        hint.style.cssText = 'font-size:13px;color:var(--muted);margin-top:6px;';
         const wrap = document.querySelector('.board-textarea-wrap');
         if (wrap) wrap.appendChild(hint);
         else if (ta && ta.parentNode) ta.parentNode.appendChild(hint);
@@ -2179,6 +2179,29 @@ const updateBoardPreview = debounce(() => {
 document.addEventListener('input', (e) => {
     if (e.target && e.target.id === 'boardTextarea') { hideBoardPasteHint(); updateBoardPreview(); }
 });
+// v172 (Pho Dec 12): phone keyboard only on DOUBLE-tap of the board
+// box — a single tap must not raise it. inputmode=none suppresses
+// the keyboard (long-press Paste still works); double-tap removes
+// it and refocuses; blur restores it for the next open.
+(function () {
+    const ta = $('boardTextarea');
+    if (!ta) return;
+    let lastTap = 0, kbArmed = false;
+    ta.addEventListener('click', () => {
+        const now = Date.now();
+        if (now - lastTap < 400) {
+            kbArmed = true;
+            ta.removeAttribute('inputmode');
+            ta.blur();
+            setTimeout(() => { ta.focus(); kbArmed = false; }, 50);
+        }
+        lastTap = now;
+    });
+    ta.addEventListener('blur', () => {
+        if (kbArmed) { kbArmed = false; return; }
+        ta.setAttribute('inputmode', 'none');
+    });
+})();
 
 
 
@@ -2611,7 +2634,7 @@ async function renderPlayerGroups(recs, emptyMsg) {
             const bAmt = byBatch[b].reduce((s, r) => s + netAmt(r), 0);
             const firstR = byBatch[b][0];
             const acked = firstR && isAcked(firstR);
-            const okBadge = acked ? ' <span style="color:#4ade80;font-size:12px">✅ Ok</span>' : '';
+            const okBadge = acked ? ' <span style="color:#4ade80;font-size:13px">✅ Ok</span>' : '';
             html += '<div class="v-batch">' +
                 '<div class="v-batch-no">' + escHtml(batchLabel(b)) + okBadge + '</div>' +
                 '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
@@ -2622,7 +2645,7 @@ async function renderPlayerGroups(recs, emptyMsg) {
                 '</div>';
         });
         // Summary: ထိုးငွေပေါင်း | အပေါက် | Total
-        html += '<div class="player-summary" style="display:flex;gap:8px;margin:8px 0;font-size:14px">' +
+        html += '<div class="player-summary" style="display:flex;gap:8px;margin:8px 0;font-size:15px">' +
             '<span>ထိုးငွေ: <b>' + formatMoney(pBet) + '</b></span>' +
             '<span>အပေါက်: <b>' + formatMoney(pWinRaw) + '</b></span>' +
             '<span>Total: <b style="color:' + (pTotal >= 0 ? '#22c55e' : '#ef4444') + '">' + formatMoney(pTotal) + '</b></span>' +
