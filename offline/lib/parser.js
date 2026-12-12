@@ -68,6 +68,12 @@
  * ("5ထိပ်3500=1500" → 50–59 @3500 + 05,15,…,95 @1500); "*" separates
  * numbers like "-" ("22*5000" → 22 @5000); အပူးယူ joins အပူးပါ /
  * အပူးထည့်ပါ as the Xပါ double-counted suffix.
+ * Dec 12 2026 (v26, Pho green-but-wrong audit): space-separated multiple
+ * bets on one line split into independent bets; duplicates NEVER merged
+ * (75 43 89 57 08 66 အာ 500 = 11 numbers, customer-reported);
+ * 10ဘရိတ် = 0ဘရိတ် (10 numbers, digit-sum mod 10); XမှYထိ range = 10;
+ * ခွေ<amt>အပူးပါ = ခွေပူး; non-existent forms are INVALID, never silently
+ * reinterpreted: "56r5000=2000", "5ပါ5000r2000", "987.369.150" (3D numbers).
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -135,7 +141,13 @@ export function expandFormula(fullNoText) {
     if (cleanText.includes('ဘရိတ်') || cleanText.includes('ပွင့်') || /[bB][kK]/.test(cleanText)) {
         const beforeKw = cleanText.split(/ဘရိတ်|ပွင့်|[bB][kK]/)[0];
         const dStr = beforeKw.replace(/[^\d]/g, '');
-        const targets = dStr ? Array.from(new Set(dStr.split(''))).map(Number) : [1];
+        // Pho Dec 12: 0ဘရိတ် = 10ဘရိတ်, 1ဘရိတ် = 11ဘရိတ်, 2ဘရိတ် = 12ဘရိတ် —
+        // a contiguous 1-2 digit break number is ONE target (digit-sum mod 10,
+        // always 10 numbers), never two separate breaks. Separated digit lists
+        // ("3-8-bk") and 3+ digit runs ("123bk") keep the multi-target reading.
+        const targets = /^\d{1,2}$/.test(beforeKw.trim())
+            ? [parseInt(beforeKw.trim(), 10) % 10]
+            : (dStr ? Array.from(new Set(dStr.split(''))).map(Number) : [1]);
         const setNums = new Set();
         for (const target of targets) {
             for (let d1 = 0; d1 <= 9; d1++) {
@@ -175,8 +187,16 @@ export function expandFormula(fullNoText) {
         // BK = ဘရိတ် (digit-sum). Multi-digit: 570BK -> 5BK + 7BK + 0BK
         let bkDigits = cleanText.replace(/ဘရိတ်|ရိတ်|bk/gi, '').replace(/[^\d]/g, '');
         if (bkDigits.length === 0) bkDigits = '2';
+        // Pho Dec 12: contiguous 1-2 digit break number = ONE target mod 10
+        // (10ဘရိတ် = 0ဘရိတ်). Note _normR turned ရ into r, so ဘရိတ် lands
+        // in this branch with the keyword mangled — strip rိတ် too and check
+        // the remaining text is exactly the break number.
+        const bkRest = cleanText.replace(/ဘရိတ်|ဘrိတ်|ရိတ်|rိတ်|ဘ|bk/gi, '').trim();
+        const bkTargets = /^\d{1,2}$/.test(bkRest)
+            ? [String(parseInt(bkRest, 10) % 10)]
+            : bkDigits.split('');
         const bkSeen = new Set();
-        bkDigits.split('').forEach((dd) => {
+        bkTargets.forEach((dd) => {
             const bTarget = parseInt(dd, 10);
             for (let i = 0; i <= 9; i++) {
                 for (let j = 0; j <= 9; j++) {
@@ -590,6 +610,96 @@ export function parseLine(line) {
         return results;
     }
 
+    // Pho Dec 12: range "50မှ59ထိ1000" = 50-59 (10 numbers);
+    // "05မှ95ထိ1000" = 05,15,...,95. One differing digit runs 0-9.
+    // A range whose both digits differ does not exist -> invalid.
+    const rangeM = convertedLine.match(/^(\d{2})\s*မှ\s*(\d{2})\s*ထိ\s*[=\s\-]*(\d{3,})$/);
+    if (rangeM) {
+        const [, a, b] = rangeM;
+        const amt = parseInt(rangeM[3], 10);
+        if (a[0] === b[0] && a[1] !== b[1]) {
+            for (let i = 0; i <= 9; i++) results.push({ number: a[0] + i, amount: amt });
+            return results;
+        }
+        if (a[1] === b[1] && a[0] !== b[0]) {
+            for (let i = 0; i <= 9; i++) results.push({ number: i + a[1], amount: amt });
+            return results;
+        }
+        return results; // both digits differ (or identical): no such form
+    }
+
+    // Pho Dec 12: "7654ခွေ5000အပူးပါ" = ခွေပူး (perms + doubles, 16 numbers).
+    // Must run before splitCombinedFormula, which cut it into pieces (89 numbers).
+    const khwePoo = convertedLine.match(/^([\d][\d.,\-\/*]*)\s*(?:အခွေ|ခွေ)\s*[=\s\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    if (khwePoo) {
+        const uniq = Array.from(new Set(khwePoo[1].replace(/[^\d]/g, '').split('')));
+        const amt = parseInt(khwePoo[2], 10);
+        if (uniq.length >= 2) {
+            for (const x of uniq) for (const y of uniq) {
+                if (x !== y) results.push({ number: x + y, amount: amt });
+            }
+            for (const x of uniq) results.push({ number: x + x, amount: amt });
+            return results;
+        }
+        return results;
+    }
+
+    // Pho Dec 12: non-existent forms are INVALID — never silently reinterpret.
+    // "56r5000=2000" (complete r-bet = bare amount) does not exist.
+    if (/r\d{3,}\s*=\s*\d+$/.test(convertedLine)) return results;
+    // "5ပါ5000r2000" / "အပူး5000r2000": အပါ/အပူး have no r-amount form
+    // (ထိပ်/နောက် do: "5ထိပ်5000r2000" stays valid via rule 4).
+    if (!/ခွေ/.test(convertedLine) && /(?:အပါ|ပါ|ပတ်|အပူး|ပူး)\s*\d{3,}\s*r\s*\d+$/i.test(convertedLine)) return results;
+
+    // Pho Dec 12: multiple space-separated bets on one line are independent
+    // bets ("39r5000 34r2500", "55 5000 66 3000", "5ထိပ်5000 6နောက်3000").
+    // Split only into a full partition where EVERY group is a real bet with
+    // amounts >= 100 (2-digit tails stay numbers, so number lists like
+    // "75 43 89 57 08 66 r 500" and "55 66 5000" never split). A group
+    // starting with a bare digit-set keyword (နောက်400) belongs to the
+    // previous group (leading digits apply) — never split there.
+    if (convertedLine.includes(' ')) {
+        const tokens = convertedLine.split(/\s+/).filter((t) => t.length > 0);
+        const bareKwStart = /^(ထိပ်|နောက်|အပါ|ပါ|ပတ်|အခွေ|ခွေ|ဘရိတ်|ပွင့်|စုံကပ်|မကပ်)/;
+        if (tokens.length >= 2 && !tokens.slice(1).some((t) => bareKwStart.test(t))) {
+            const groupItems = (g) => {
+                const its = parseLine(g);
+                return (its.length > 0 && its.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) >= 100)) ? its : null;
+            };
+            const memo = new Map();
+            const partition = (i) => {
+                if (i === tokens.length) return [];
+                if (memo.has(i)) return memo.get(i);
+                let found = null;
+                for (let j = i + 1; j <= tokens.length && !found; j++) {
+                    if (i === 0 && j === tokens.length) continue; // whole line: no recursion
+                    const its = groupItems(tokens.slice(i, j).join(' '));
+                    if (!its) continue;
+                    if (j === tokens.length) { if (i > 0) found = [its]; }
+                    else {
+                        const rest = partition(j);
+                        if (rest) found = [its, ...rest];
+                    }
+                }
+                memo.set(i, found);
+                return found;
+            };
+            const groups = partition(0);
+            if (groups && groups.length >= 2) {
+                for (const g of groups) results.push(...g);
+                return results;
+            }
+        }
+    }
+
+    // Pho Dec 12: "987.369.150" is 3D numbers, no 2D formula -> INVALID.
+    // In a digits+separators line, a 3+ digit group anywhere but the final
+    // amount position must not be split into 2-digit numbers.
+    if (/^[\d\s,.\-\/*=]+$/.test(convertedLine)) {
+        const groups = convertedLine.split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
+        if (groups.slice(0, -1).some((g) => g.length >= 3)) return results;
+    }
+
     // Pho Dec 11 (v25): "<formula><straightAmt>=<reverseAmt>" — formula
     // numbers @straightAmt + digit-swapped numbers @reverseAmt, same order
     // ("5ထိပ်3500=1500" → 50–59 @3500 + 05,15,…,95 @1500;
@@ -647,13 +757,14 @@ export function parseLine(line) {
             results.push({ number: numStr, amount: mainAmt });
             if (numStr.length === 2) {
                 const revNum = numStr[1] + numStr[0];
-                // Batch fix (Nov 3, FIX B): do not re-add a reverse that is
-                // already in the expansion itself when main and reverse share
-                // one amount (the @ case). A bare-digit list expands to
-                // contains-sets that already hold both orders, so re-adding
-                // the reverse doubled every number. Different-amount reverses
-                // (e.g. "=500r200" splits) are preserved as before.
-                if (revNum !== numStr && !(mainAmt === rAmt && nums.includes(revNum))) results.push({ number: revNum, amount: rAmt });
+                // Pho Dec 12 (customer-reported): duplicates are NEVER merged.
+                // A reverse that already appears in the written list is a
+                // separate bet ("75 43 89 57 08 66 အာ 500" = 11 numbers, not 9;
+                // "56=78=90=65=r5000" = 8, not 6). Only a double's own reverse
+                // (66 -> 66) is not re-added. Bare single digit + r/@ never
+                // reaches here (အပါ set via isBareDigit), so no contains-set
+                // doubling. (Supersedes Nov 3 FIX B dedup.)
+                if (revNum !== numStr) results.push({ number: revNum, amount: rAmt });
             }
         });
     };
