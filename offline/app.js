@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=56';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=57';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
