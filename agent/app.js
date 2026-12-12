@@ -14,7 +14,7 @@
 
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine } from '../shared/parser.js?v=26';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=27';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -2157,8 +2157,8 @@ const updateBoardPreview = debounce(() => {
     if (!text.trim()) { box.hidden = true; return; }
     let html = '';
     let totCount = 0, totMoney = 0;
-    for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
+    for (const _g of boardLineGroups(text)) { // v27: R-line / list continuation groups
+        const line = _g.text;
         const ok = boardLineOk(line);
         let extra = '';
         if (ok) {
@@ -2169,7 +2169,7 @@ const updateBoardPreview = debounce(() => {
                 extra = ` <span class="muted">(${parsed.length}) ${formatMoney(total)}</span>`;
             } catch (e) {}
         }
-        html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line)}${extra}</span></div>`;
+        html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line.replace(/\n/g, ' / '))}${extra}</span></div>`;
     }
     if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
     box.hidden = false;
@@ -2255,8 +2255,8 @@ window.saveBoard = async function saveBoard() {
         // on the board for fixing — never guess-entered.
         const okItems = [];
         const badLines = [];
-        for (const line of text.split('\n')) {
-            if (!line.trim()) continue;
+        for (const _g of boardLineGroups(text)) { // v27 groups
+            const line = _g.text;
             if (!boardLineOk(line)) { badLines.push(line); continue; }
             let parsed = [];
             try { parsed = parseLine(line); } catch (e) { parsed = []; }
