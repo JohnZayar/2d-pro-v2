@@ -1340,3 +1340,31 @@ table.wtable .w-akan-name { color: #fb923c; font-weight: 700; }
 #boardModal .board-btns button {
     min-height: 44px; padding-top: 9px; padding-bottom: 9px;
 }
+
+/* Board RED-BOX v1.0.41 (Pho Dec 14 23:16 orange box): Digital
+   board as big as the red box = grows to ALL leftover height;
+   check board below ~2 rows + Total; warning ONE concise line
+   BELOW check board (never middle, never clipped 2nd line);
+   buttons small at very bottom. Save stays top-right. */
+#boardModal .board-card { gap: 6px; }
+#boardModal .board-textarea-wrap {
+    order: 2; flex: 1 1 auto; min-height: 160px;
+    overflow: hidden; margin: 0;
+}
+#boardModal .board-preview {
+    order: 3; flex: 0 1 auto; min-height: 56px; margin: 0;
+    max-height: 16vh; max-height: 16svh; max-height: min(16svh, 128px);
+}
+#boardModal #scanStatus {
+    order: 4; flex: 0 0 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box; margin: 0 !important; padding: 0 2px;
+    font-size: 13px !important; line-height: 1.5;
+    max-height: 1.6em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#boardModal #scanStatus[hidden] { display: none; }
+#boardModal #scanChoice { order: 5; }
+#boardModal .board-btns { order: 6; flex: 0 0 auto; margin: 0; }
+#boardModal .board-btns button {
+    min-height: 40px; padding-top: 7px; padding-bottom: 7px;
+}
