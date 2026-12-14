@@ -239,6 +239,34 @@ window.addEventListener('load', () => {
     min-height: 44px; padding-top: 9px; padding-bottom: 9px;
 }
 
+/* Board RED-BOX v191 (Pho Dec 14 23:16 orange box): Digital
+   board as big as the red box = grows to ALL leftover height;
+   check board below ~2 rows + Total; warning ONE concise line
+   BELOW check board (never middle, never clipped 2nd line);
+   buttons small at very bottom. Save stays top-right. */
+#boardModal .board-card { gap: 6px; }
+#boardModal .board-textarea-wrap {
+    order: 2; flex: 1 1 auto; min-height: 160px;
+    overflow: hidden; margin: 0;
+}
+#boardModal .board-preview {
+    order: 3; flex: 0 1 auto; min-height: 56px; margin: 0;
+    max-height: 16vh; max-height: 16svh; max-height: min(16svh, 128px);
+}
+#boardModal #boardScanInfo {
+    order: 4; flex: 0 0 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box; margin: 0 !important; padding: 0 2px;
+    font-size: 13px !important; line-height: 1.5;
+    max-height: 1.6em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#boardModal #boardScanInfo[hidden] { display: none; }
+#boardModal #boardScanChooser { order: 5; }
+#boardModal .board-btns { order: 6; flex: 0 0 auto; margin: 0; }
+#boardModal .board-btns button {
+    min-height: 40px; padding-top: 7px; padding-bottom: 7px;
+}
+
 </style>
 </head>
 <body>
@@ -659,7 +687,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v190</b>
+            <b>v191</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -671,7 +699,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v190"></script>
+<script type="module" src="app.js?v=v191"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
