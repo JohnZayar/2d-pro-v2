@@ -4979,7 +4979,7 @@ async function nuclearWipe() {
 })();
 
 /* ================= 📷 Scan (v242, DESIGN.md Dec 14) =================
-   Chooser -> camera/gallery -> compress max 1600px JPEG -> POST /scan ->
+   Chooser -> camera/gallery -> compress max 1280px JPEG (low-memory scaled decode) -> POST /scan ->
    lines APPEND to board textarea (editable) + written-total cross-check.
    NEVER auto-saves: user checks/edits, taps save himself. */
 /* on() null-safe helper already defined above (version-skew guard). */
@@ -4997,39 +4997,63 @@ function scanSetBusy(busy) {
     if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '⏳ Scan…' : '📷 Scan'; }
 }
 async function scanCompressToB64(file) {
-    // Primary: decode + canvas scale to max 1600px, JPEG q0.85.
+    // Low-memory (Dec 14): scaled decode first — never hold a full-res
+    // bitmap + canvas + dataURL at once (camera photos OOM low-RAM phones).
+    // On failure throw (tagged scanCompress) — NEVER base64 the original file.
+    var bmp = null, img = null, url = null, canvas = null;
     try {
-        let bmp = null, img = null, url = null;
-        if (typeof createImageBitmap === 'function') {
-            try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; }
+      if (typeof createImageBitmap === 'function') {
+        try { bmp = await createImageBitmap(file, { resizeWidth: 1280, resizeQuality: 'medium' }); }
+        catch (e) { bmp = null; }
+        if (!bmp) { try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; } }
+      }
+      if (!bmp) {
+        url = URL.createObjectURL(file);
+        img = new Image();
+        await new Promise(function (res, rej) { img.onload = res; img.onerror = rej; img.src = url; });
+      }
+      var src = bmp || img;
+      var w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
+      if (!w0 || !h0) throw new Error('no size');
+      var scale = Math.min(1, 1280 / Math.max(w0, h0));
+      canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w0 * scale));
+      canvas.height = Math.max(1, Math.round(h0 * scale));
+      canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+      if (bmp && bmp.close) bmp.close(); bmp = null;
+      if (img) { img.src = ''; img = null; }
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      var b64 = null;
+      if (typeof canvas.toBlob === 'function') {
+        var blob = await new Promise(function (res) {
+          try { canvas.toBlob(res, 'image/jpeg', 0.8); } catch (e) { res(null); }
+        });
+        if (blob) {
+          b64 = await new Promise(function (res, rej) {
+            var fr = new FileReader();
+            fr.onload = function () {
+              var s = String(fr.result || ''), i = s.indexOf(',');
+              if (i >= 0) res(s.slice(i + 1)); else rej(new Error('no jpeg'));
+            };
+            fr.onerror = function () { rej(new Error('read')); };
+            fr.readAsDataURL(blob);
+          });
         }
-        if (!bmp) {
-            url = URL.createObjectURL(file);
-            img = new Image();
-            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-        }
-        const src = bmp || img;
-        const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
-        if (!w0 || !h0) throw new Error('no size');
-        const scale = Math.min(1, 1600 / Math.max(w0, h0));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(w0 * scale));
-        canvas.height = Math.max(1, Math.round(h0 * scale));
-        canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
-        if (url) URL.revokeObjectURL(url);
-        if (bmp && bmp.close) bmp.close();
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      }
+      if (!b64) {
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
         if (!dataUrl || dataUrl.indexOf(',') < 0) throw new Error('no jpeg');
-        return dataUrl.split(',')[1];
+        b64 = dataUrl.split(',')[1];
+      }
+      return b64;
     } catch (e) {
-        // Fallback (decode/canvas unavailable): send original bytes as-is.
-        const buf = await file.arrayBuffer();
-        let bin = '';
-        const bytes = new Uint8Array(buf);
-        for (let i = 0; i < bytes.length; i += 0x8000) {
-            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-        }
-        return btoa(bin);
+      if (e && typeof e === 'object') e.scanCompress = true;
+      throw e;
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e) {} }
+      if (img) { try { img.src = ''; } catch (e) {} }
+      if (url) { try { URL.revokeObjectURL(url); } catch (e) {} }
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
     }
 }
 async function boardScanFile(file) {
@@ -5089,7 +5113,7 @@ async function boardScanFile(file) {
         if (unc.length) msg += ' · ⚠️ မသေချာ: ' + unc.join(', ');
         showScanInfo('⚠️ မူရင်းနဲ့စစ်ပြီးမှ Save ပါ။ '+msg);
     } catch (e) {
-        showScanInfo('❌ ပုံဖတ်မရပါ — ပြန်ကြိုးစားပါ');
+        showScanInfo(e && e.scanCompress ? '❌ ပုံကြီးလွန်းတယ် — Photo ကနေ ရွေးပါ' : '❌ ပုံဖတ်မရပါ — ပြန်ကြိုးစားပါ');
     } finally {
         scanSetBusy(false);
     }
