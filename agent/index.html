@@ -76,6 +76,61 @@ window.addEventListener('load', () => {
 #boardModal .board-preview{flex:0 1 auto;min-height:24vh;min-height:24dvh;max-height:40vh;max-height:40dvh;overflow-y:auto}
 #boardModal .board-btns{grid-template-columns:repeat(3,1fr)}
 #boardModal #boardScanInfo{flex:0 1 auto;min-height:0;max-height:14vh;max-height:14dvh;overflow-y:auto}
+/* Board overlap fix v188 (Pho Dec 14 22:07 — preview row half-hidden
+   under Total, status cut off at bottom): blue board+preview shrinks and
+   scrolls INSIDE, yellow Total+buttons always visible, green status
+   fully visible at the bottom inside the card. Total is no longer
+   sticky over the rows: rows live in .brows (only preview scroller),
+   Total is a fixed sibling below it. The 24dvh preview floor is gone —
+   textarea/preview/status all shrink (min-height:0) so their sum can
+   never push the status past the card bottom. */
+#boardModal { box-sizing: border-box; }
+#boardModal .board-card {
+    box-sizing: border-box; width: 100%; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+    height: calc(100vh - 12px); height: calc(100dvh - 12px); height: calc(100svh - 12px);
+    max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); max-height: calc(100svh - 12px);
+    gap: 8px; padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+#boardModal .board-card > * { min-height: 0; min-width: 0; }
+#boardModal .board-title, #boardModal .board-player-row { flex: 0 0 auto; }
+#boardModal .board-player-row { position: relative; z-index: 6; }
+#boardModal .board-textarea-wrap { flex: 1 1 0; min-height: 56px; overflow: hidden; }
+#boardModal .board-scan-textwrap, #boardModal .board-scan-photowrap { min-height: 0; min-width: 0; }
+#boardModal .board-scan-photowrap { max-height: 100%; overflow: auto; }
+#boardModal .board-scan-photo { min-height: 0; }
+#boardModal .board-preview {
+    flex: 0 1 auto; min-height: 0;
+    max-height: 42vh; max-height: 42dvh;
+    display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden; padding: 0;
+}
+#boardModal .board-preview[hidden] { display: none; }
+#boardModal .board-preview .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 8px 12px 4px; -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview > .bline { flex: 0 0 auto; }
+#boardModal .board-preview .bline .tx { flex: 1 1 auto; min-width: 0; }
+#boardModal .board-preview .bline.total {
+    flex: 0 0 auto; position: static; margin: 0;
+    padding: 6px 12px 8px; border-top: 1px dashed #888;
+    background: #0a0f1a;
+}
+#boardModal .board-btns { flex: 0 0 auto; }
+#boardModal #boardScanChooser { flex: 0 0 auto; min-height: 0; min-width: 0; }
+#boardModal #boardScanInfo {
+    flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box;
+    max-height: 18vh; max-height: 18dvh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word;
+    white-space: normal; padding: 2px 2px 0;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal #boardNewPlayerInline { flex: 0 0 auto; min-height: 0; }
+
 </style>
 </head>
 <body>
@@ -496,7 +551,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v187</b>
+            <b>v188</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -508,7 +563,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v187"></script>
+<script type="module" src="app.js?v=v188"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
