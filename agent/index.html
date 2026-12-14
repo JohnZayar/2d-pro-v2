@@ -42,6 +42,25 @@ window.addEventListener('load', () => {
 .scan-cam-close{background:#334155;color:#fff}
 .scan-cam-shot{background:#16a34a;color:#fff}
 .scan-cam-shot:disabled{opacity:.45}
+
+/* Board-big v185 (Pho Dec 14 — board/preview too small, Save below):
+   the Digital Board card fills the screen height as a flex column,
+   textarea takes the free height, preview grows to 40dvh (was capped
+   at 140px) and scrolls inside itself, and the 4 buttons sit on one
+   row (was a 3-column grid, so Save wrapped below). Inline like the
+   Scan CSS above — no style.css upload; no new elements, skew-safe. */
+#boardModal{padding:6px}
+#boardModal .board-card{display:flex;flex-direction:column;height:calc(100vh - 12px);height:calc(100dvh - 12px);max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);overflow:hidden;padding:14px 12px;gap:10px}
+#boardModal .board-title,#boardModal .board-player-row{flex:0 0 auto}
+#boardModal .board-textarea-wrap{flex:1 1 auto;min-height:120px;padding:10px 12px}
+#boardModal .board-textarea{height:100%;min-height:0;resize:none}
+#boardModal .board-scan-photowrap{max-height:none}
+#boardModal .board-preview{flex:0 1 auto;min-height:0;max-height:40vh;max-height:40dvh;overflow-y:auto}
+#boardModal .board-preview .bline{font-size:13px}
+#boardModal .board-preview .bline.total{position:sticky;bottom:-10px;background:#0a0f1a;padding-bottom:2px}
+#boardModal .board-btns{display:grid;flex:0 0 auto;grid-template-columns:repeat(4,1fr);gap:8px}
+#boardModal .board-btns button{padding:13px 2px;font-size:14px;white-space:nowrap}
+#boardModal #boardScanChooser,#boardModal #boardScanInfo{flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -458,7 +477,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v184</b>
+            <b>v185</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -470,7 +489,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v184"></script>
+<script type="module" src="app.js?v=v185"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
