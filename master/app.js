@@ -148,7 +148,7 @@ function bindUI() {
         if (boardKbArmed) { boardKbArmed = false; return; }
         $('boardText').setAttribute('inputmode', 'none');
     });
-    $('boardSave').addEventListener('click', saveBoard);
+    on('boardSave', 'click', saveBoard); // v251: Save beside picker; null-safe on() (skew)
     on('boardClearAll', 'click', clearBoard);
     document.querySelectorAll('[data-close]').forEach((b) => {
         b.addEventListener('click', () => { const m = b.closest('.modal'); if (m && m.id === 'modal-board') clearScanPhoto(); m.classList.remove('open'); });
