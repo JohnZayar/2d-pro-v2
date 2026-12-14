@@ -190,7 +190,7 @@ main { flex: 1; padding: 14px 12px 40px; }
 .btn-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn-grid .btn { flex: 1 1 30%; min-width: 90px; }
 /* Board modal buttons: compact (small) - scoped to #modal-board only, base .btn untouched */
-#modal-board .btn-grid .btn { padding: 8px 6px; font-size: 14px; }
+#modal-board .btn-grid .btn { padding: 8px 6px; font-size: 14px; flex: 1 1 20%; min-width: 70px; }
 
 /* ---------- Session action grid: uniform 3-col boxes ---------- */
 .session-card .btn-grid {
@@ -827,3 +827,10 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .player-panel-row.akan { color: #fb923c; }
 .player-panel-row.new { font-weight: 700; color: #fbbf24; }
 .player-panel-row.picked { background: #1e3a5f; font-weight: 700; }
+
+/* 📷 Scan (DESIGN.md Dec 14) */
+.board-scan-chooser { display: flex; gap: 8px; margin-top: 8px; }
+.board-scan-chooser[hidden] { display: none; }
+.board-scan-chooser button { flex: 1; padding: 10px 6px; border-radius: 10px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; background: #374151; color: #d1d5db; }
+.board-scan-info { margin-top: 8px; font-size: 13px; line-height: 1.6; color: var(--muted, #94a3b8); overflow-wrap: anywhere; }
+.board-scan-info[hidden] { display: none; }
