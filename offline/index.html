@@ -296,7 +296,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v60</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v61</b></div>
       </section>
     </main>
   </div>
@@ -422,8 +422,18 @@ if ('serviceWorker' in navigator) {
       <div class="board-btns">
         <button type="button" class="btn-back" onclick="clearBoard()">အကုန်ဖျက်</button>
         <button type="button" class="btn-paste" onclick="pasteToBoard()">Paste</button>
+        <button type="button" class="btn-paste" id="scanBtn">📷 Scan</button>
         <button type="button" class="btn-save" onclick="saveBoard()">💾 Save</button>
       </div>
+        <div id="scanChoice" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button type="button" class="btn-paste" id="scanCamBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">📷 ကင်မရာ</button>
+          <button type="button" class="btn-paste" id="scanPhotoBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">🖼 Photo</button>
+          <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
+        </div>
+        <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
+        <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="scanFile" accept="image/*" hidden>
+
     </div>
   </div>
 
@@ -496,6 +506,6 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off41"></script>
+<script type="module" src="app.js?v=off42"></script>
 </body>
 </html>
