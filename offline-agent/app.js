@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.27
+ * app.js — 2D Agent Offline v1.0.28
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -3639,3 +3639,119 @@ const saveWinningNumber = window.saveWinningNumber;
 /* NOTE: the single DOMContentLoaded -> init listener lives in chunk 1
  * (guarded `if (typeof document !== 'undefined')`); do NOT add another
  * here — init would run twice and double-register every handler. */
+
+/* ===== 📷 Scan (Dec 14 2026, offline trio): photo -> POST /scan -> lines
+   fill the board EDITABLE + preview + written-total cross-check.
+   NEVER auto-save: user edits, then taps Save/သိမ်းမည် himself.
+   Scan is the ONLY network use in this offline app. ===== */
+(function () {
+  var SCAN_APP = '2d';
+  function scanSay(msg) {
+    var el = document.getElementById('scanStatus');
+    if (el) { el.textContent = msg; el.style.display = msg ? 'block' : 'none'; }
+    try { if (typeof showToast === 'function' && msg) showToast(msg); } catch (e) {}
+  }
+  function scanOffline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
+  var OFFLINE_MSG = '📴 အင်တာနက် မရှိပါ — Scan က internet ရှိမှ ရမယ်။ ကျန်တာ offline အတိုင်း သုံးလို့ရတယ်။';
+  function hideScanChoice() { var c = document.getElementById('scanChoice'); if (c) c.style.display = 'none'; }
+  on('scanBtn', 'click', function () {
+    if (scanOffline()) { scanSay(OFFLINE_MSG); return; }
+    var c = document.getElementById('scanChoice');
+    if (!c) { var sf0 = document.getElementById('scanFile'); if (sf0) sf0.click(); return; }
+    var open = c.style.display !== 'flex';
+    c.style.display = open ? 'flex' : 'none';
+  });
+  on('scanCamBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanCam'); if (sf) sf.click(); });
+  on('scanPhotoBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanFile'); if (sf) sf.click(); });
+  on('scanChoiceClose', 'click', hideScanChoice);
+
+  function scanCompress(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, 1600 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+          var w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+          var h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+          var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          resolve(cv.toDataURL('image/jpeg', 0.85).split(',')[1]);
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image')); };
+      img.src = url;
+    });
+  }
+  function scanNum(v) {
+    if (v == null || v === '') return null;
+    var map = {'၀':'0','၁':'1','၂':'2','၃':'3','၄':'4','၅':'5','၆':'6','၇':'7','၈':'8','၉':'9'};
+    var s = String(v).replace(/[၀-၉]/g, function (c) { return map[c]; }).replace(/[^0-9.]/g, '');
+    var n = Number(s); return isFinite(n) ? n : null;
+  }
+  function scanFmt(n) { var s = String(Math.round(Number(n) || 0)); var out = ''; while (s.length > 3) { out = ',' + s.slice(-3) + out; s = s.slice(0, -3); } return s + out; }
+  function scanParsedTotal(lines) {
+    var count = 0, total = 0, bad = 0;
+    try {
+      boardLineGroups(lines.join('\n')).forEach(function (g) {
+        var parsed = [];
+        try { parsed = parseLine(g.text); } catch (e) { parsed = []; }
+        if (!parsed.length) { bad++; return; }
+        parsed.forEach(function (p) { count++; total += Number(p.amount) || 0; });
+      });
+    } catch (e) {}
+    return { count: count, total: total, bad: bad };
+  }
+  function scanApplyResult(data) {
+    var lines = [];
+    if (data && Array.isArray(data.lines)) lines = data.lines.map(function (x) { return String(x).trim(); }).filter(Boolean);
+    else if (data && typeof data.text === 'string') lines = data.text.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!lines.length) { scanSay('⚠️ Scan မှာ လိုင်း မတွေ့ပါ — ပုံ ပြန်ရိုက်ကြည့်ပါ'); return false; }
+    var ta = document.getElementById('boardTextarea');
+    if (!ta) return false;
+    ta.value = (ta.value && ta.value.trim() ? ta.value.replace(/\n*$/, '\n') : '') + lines.join('\n');
+    updateBoardPreview();
+    var chk = scanParsedTotal(lines);
+    var written = scanNum(data.written_total);
+    var msg = '📷 Scan ပြီးပြီ — ' + chk.count + ' ကွက် · ' + scanFmt(chk.total) + ' ကျပ်။ စစ်ပြီး ပြင်လို့ရတယ်၊ သိမ်းဖို့ Save ကိုယ်တိုင် နှိပ်ပါ။';
+    if (written != null) {
+      msg += (Math.round(written) === Math.round(chk.total))
+        ? ' ✅ ဘောက်ချာစုစုပေါင်း ' + scanFmt(written) + ' နဲ့ ကိုက်တယ်။'
+        : ' ⚠️ ဘောက်ချာစုစုပေါင်း ' + scanFmt(written) + ' နဲ့ မကိုက်ပါ (Scan ' + scanFmt(chk.total) + ') — သေချာ စစ်ပါ။';
+    }
+    if (data.uncertain && data.uncertain.length) msg += ' ⚠️ မသေချာ: ' + data.uncertain.join(', ');
+    msg = '⚠️ မူရင်းနဲ့စစ်ပြီးမှ Save ပါ။ '+msg;
+    if (chk.bad) msg += ' ❌ ' + chk.bad + ' လိုင်း မဝင်ပါ — ပြင်ပါ။';
+    scanSay(msg);
+    return true;
+  }
+  function scanHandleFile(file) {
+    if (!file) return Promise.resolve(false);
+    if (scanOffline()) { scanSay(OFFLINE_MSG); return Promise.resolve(false); }
+    scanSay('📷 Scan လုပ်နေတယ်… ခဏ စောင့်ပါ');
+    return scanCompress(file).then(function (b64) {
+      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 60000) : null;
+      return fetch(window.SCAN_URL || 'https://bot.23ledger.com/scan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_b64: b64, app: SCAN_APP }),
+        signal: ctrl ? ctrl.signal : undefined
+      }).then(function (r) {
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error('scan ' + r.status);
+        return r.json();
+      });
+    }).then(function (data) { return scanApplyResult(data); })
+    .catch(function (e) {
+      scanSay(scanOffline() ? OFFLINE_MSG : '❌ Scan မရပါ — internet စစ်ပြီး ပြန်ကြိုးစားပါ');
+      return false;
+    });
+  }
+  function onScanFileChange() { var f = this.files && this.files[0]; this.value = ''; scanHandleFile(f); }
+  on('scanFile', 'change', onScanFileChange);
+  on('scanCam', 'change', onScanFileChange);
+  window.scanApplyResult = scanApplyResult; // harness + console
+  window.scanHandleFile = scanHandleFile;
+})();
+
