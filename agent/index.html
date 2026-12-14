@@ -179,6 +179,66 @@ window.addEventListener('load', () => {
     min-height: 44px; padding-top: 9px; padding-bottom: 9px;
 }
 
+/* Board PAGE v6 v190 (Pho-approved mockup v6 + digital slightly
+   bigger, Dec 14): full page like 3D entry, NO modal card. Digital
+   board biggest (62svh), status strip below it, check board = green
+   panel below (rows scroll in .brows, Total static at bottom),
+   buttons small at very bottom. Save stays top-right. */
+#boardModal { padding: 0; align-items: stretch; background: var(--bg, #0b0f17); }
+#boardModal .board-card {
+    box-sizing: border-box; width: 100%; max-width: none;
+    height: 100vh; height: 100dvh; height: 100svh;
+    max-height: 100vh; max-height: 100dvh; max-height: 100svh;
+    display: flex; flex-direction: column; overflow: hidden;
+    border: none; border-radius: 0; box-shadow: none;
+    background: var(--bg, #0b0f17);
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+}
+#boardModal .board-card > * { min-height: 0; min-width: 0; }
+#boardModal .board-player-row { position: relative; z-index: 6; flex: 0 0 auto; }
+#boardModal .board-textarea-wrap {
+    order: 2; flex: 1 1 62vh; flex: 1 1 62svh;
+    min-height: 180px; overflow: hidden; margin: 0;
+}
+#boardModal .board-scan-textwrap, #boardModal .board-scan-photowrap {
+    align-self: stretch; min-height: 0; min-width: 0; max-height: 100%;
+}
+#boardModal .board-scan-photowrap { overflow: auto; }
+#boardModal .board-scan-photo { min-height: 0; max-height: 100%; }
+#boardModal #boardScanInfo {
+    order: 3; flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box; margin: 0;
+    max-height: 10vh; max-height: 10svh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word; white-space: normal;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview {
+    order: 4; flex: 0 1 auto; min-height: 60px; margin: 0;
+    max-height: 26vh; max-height: 26svh; max-height: min(26svh, 196px);
+    display: flex; flex-direction: column;
+    overflow: hidden; padding: 0;
+    background: #12241a; border: 1px solid #245c38; border-radius: 12px;
+}
+#boardModal .board-preview[hidden] { display: none; }
+#boardModal .board-preview .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview .bline.total {
+    flex: 0 0 auto; position: static; background: #12241a;
+}
+#boardModal #boardScanChooser {
+    order: 5; flex: 0 1 auto; min-height: 0; min-width: 0;
+    max-height: 12vh; max-height: 12svh; overflow-y: auto;
+}
+#boardModal .board-btns { order: 6; flex: 0 0 auto; margin: 0; }
+#boardModal .board-btns button {
+    min-height: 44px; padding-top: 9px; padding-bottom: 9px;
+}
+
 </style>
 </head>
 <body>
@@ -599,7 +659,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v189</b>
+            <b>v190</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -611,7 +671,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v189"></script>
+<script type="module" src="app.js?v=v190"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
