@@ -3227,13 +3227,14 @@ async function scanCompressToB64(file) {
       if (canvas) { canvas.width = 0; canvas.height = 0; }
     }
 }
-async function boardScanFile(file) {
-    if (!file) return;
-    if (file.type && file.type.indexOf('image/') !== 0) { showScanInfo('❌ ပုံမဟုတ်ပါ'); return; }
+async function boardScanFile(file, presetB64) {
+    // presetB64: in-page camera frame, already canvas max1280 JPEG 0.8.
+    if (!file && !presetB64) return;
+    if (file && file.type && file.type.indexOf('image/') !== 0) { showScanInfo('❌ ပုံမဟုတ်ပါ'); return; }
     scanSetBusy(true);
     showScanInfo('⏳ Scan ဖတ်နေတယ်…');
     try {
-        const image_b64 = await scanCompressToB64(file);
+        const image_b64 = presetB64 || await scanCompressToB64(file);
         const headers = { 'Content-Type': 'application/json' };
         try {
             const tok = (pb && typeof pb.getToken === 'function') ? pb.getToken() : null;
@@ -3290,7 +3291,89 @@ async function boardScanFile(file) {
         scanSetBusy(false);
     }
 }
-if (typeof window !== 'undefined') window.boardScanFile = boardScanFile;
+if (typeof window !== 'undefined') { window.boardScanFile = boardScanFile; window.boardScanB64 = function (b64) { return boardScanFile(null, b64); }; }
+/* In-page camera (Dec 14 2026): 📷 ကင်မရာ opens getUserMedia INSIDE the
+   page — the capture=environment intent launches the camera app and
+   MIUI kills low-memory Chrome behind it, losing the photo (gallery
+   worked). Frame -> canvas max 1280 JPEG 0.8 -> the same scan flow as
+   a picked file. getUserMedia missing/denied, or stale cached HTML
+   without the modal, falls back to the old capture input with a
+   Burmese note. Tracks stop on capture AND on ပိတ်မည်. Null-safe on(). */
+var scanCamStream = null;
+var scanCamBusy = false;
+function scanCamShotBtn(enabled) {
+    var b = document.getElementById('scanCamShot');
+    if (b) b.disabled = !enabled;
+}
+function scanCamStop() {
+    if (scanCamStream) {
+        try { scanCamStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+        scanCamStream = null;
+    }
+    var v = document.getElementById('scanCamVideo');
+    if (v) { try { v.pause(); } catch (e) {} try { v.srcObject = null; } catch (e) {} }
+    var m = document.getElementById('scanCamModal');
+    if (m) { m.hidden = true; m.style.display = 'none'; }
+    scanCamShotBtn(false);
+}
+function scanCamFallback() {
+    scanCamStop();
+    showScanInfo('⚠️ ကင်မရာ တိုက်ရိုက်ဖွင့်မရပါ — ကင်မရာ app နဲ့ ရိုက်ပါ');
+    var inp = document.getElementById('boardScanCameraInput');
+    if (inp) inp.click();
+}
+async function openScanCamera() {
+    if (scanCamBusy || scanCamStream) return;
+    var modal = document.getElementById('scanCamModal');
+    var video = document.getElementById('scanCamVideo');
+    if (!modal || !video || typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') { scanCamFallback(); return; }
+    scanCamBusy = true;
+    var stream = null;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch (e) { stream = null; }
+    scanCamBusy = false;
+    if (!stream) { scanCamFallback(); return; }
+    scanCamStream = stream;
+    scanCamShotBtn(false); // enabled on canplay, once frames really flow
+    modal.hidden = false; modal.style.display = 'flex';
+    try { video.srcObject = stream; } catch (e) {}
+    try { var p = video.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+}
+async function scanCamTakeShot() {
+    var video = document.getElementById('scanCamVideo');
+    var w0 = video ? (video.videoWidth || 0) : 0;
+    var h0 = video ? (video.videoHeight || 0) : 0;
+    if (!video || !w0 || !h0) return; // shot stays disabled until canplay
+    scanCamShotBtn(false);
+    var scale = Math.min(1, 1280 / Math.max(w0, h0));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w0 * scale));
+    canvas.height = Math.max(1, Math.round(h0 * scale));
+    var b64 = null;
+    try {
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (typeof canvas.toBlob === 'function') {
+            var blob = await new Promise(function (res) { try { canvas.toBlob(res, 'image/jpeg', 0.8); } catch (e) { res(null); } });
+            if (blob) b64 = await new Promise(function (res) {
+                var fr = new FileReader();
+                fr.onload = function () { var s = String(fr.result || ''), i = s.indexOf(','); res(i >= 0 ? s.slice(i + 1) : null); };
+                fr.onerror = function () { res(null); };
+                fr.readAsDataURL(blob);
+            });
+        }
+        if (!b64) { var du = canvas.toDataURL('image/jpeg', 0.8); if (du && du.indexOf(',') >= 0) b64 = du.split(',')[1]; }
+    } catch (e) { b64 = null; }
+    canvas.width = 0; canvas.height = 0;
+    scanCamStop(); // tracks off before the scan POST — never held open
+    if (!b64) { showScanInfo('❌ ပုံရိုက်မရပါ — ပြန်ကြိုးစားပါ'); return; }
+    window.boardScanB64(b64);
+}
+on('scanCamVideo', 'canplay', function () { if (scanCamStream) scanCamShotBtn(true); });
+on('scanCamShot', 'click', scanCamTakeShot);
+on('scanCamClose', 'click', scanCamStop);
+if (typeof window !== 'undefined') { window.openScanCamera = openScanCamera; window.scanCamStop = scanCamStop; }
+
 // Null-safe wiring (version-skew guard): stale cached HTML may lack these.
 on('boardScan', 'click', () => {
     const ch = document.getElementById('boardScanChooser');
@@ -3299,8 +3382,7 @@ on('boardScan', 'click', () => {
 on('boardScanCamera', 'click', () => {
     const ch = document.getElementById('boardScanChooser');
     if (ch) { ch.hidden = true; ch.style.display = 'none'; }
-    const inp = document.getElementById('boardScanCameraInput');
-    if (inp) inp.click();
+    openScanCamera(); // in-page; falls back to the capture input itself
 });
 on('boardScanGallery', 'click', () => {
     const ch = document.getElementById('boardScanChooser');
