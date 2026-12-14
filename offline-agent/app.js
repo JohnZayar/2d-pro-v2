@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.27';
+const APP_VERSION = '1.0.32';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -2240,6 +2240,7 @@ window.openBoard = function openBoard() {
     if (bmi) bmi.value = '';
     const bci = $('boardNewCommInput');
     if (bci) bci.value = '';
+    clearScanPhoto();
     $('boardModal').hidden = false;
     $('boardPreview').hidden = true;
     const ta = $('boardTextarea');
@@ -2477,6 +2478,7 @@ window.pickPanelNew = function pickPanelNew(which) {
 };
 
 window.closeBoard = function closeBoard() {
+    clearScanPhoto();
     $('boardModal').hidden = true;
 };
 
@@ -2576,6 +2578,7 @@ window.clearBoard = function clearBoard() {
     if (ta) ta.value = '';
     const box = $('boardPreview');
     if (box) box.hidden = true;
+    clearScanPhoto();
     updateBoardPreview();
 };
 
@@ -3640,6 +3643,54 @@ const saveWinningNumber = window.saveWinningNumber;
  * (guarded `if (typeof document !== 'undefined')`); do NOT add another
  * here — init would run twice and double-register every handler. */
 
+/* Scan original photo RIGHT side: after a successful scan the slip photo
+   (the 1280px compressed JPEG sent to /scan — never the full-res original,
+   low-memory) shows right of the textarea (~55/45) for side-by-side check.
+   Tap photo = enlarge overlay. Cleared on clear/close/open and on full
+   Save success (close path); partial save keeps it for fixing bad lines.
+   Null-safe throughout: stale cached HTML without these elements = no-op. */
+function showScanPhoto(b64) {
+    try {
+        var wrap = document.getElementById('boardScanPhotoWrap');
+        var img = document.getElementById('boardScanPhoto');
+        var split = document.getElementById('boardScanSplit');
+        if (!wrap || !img || !b64) return false;
+        img.src = 'data:image/jpeg;base64,' + b64;
+        wrap.hidden = false; wrap.style.display = 'block'; wrap.scrollTop = 0;
+        if (split) split.classList.add('has-scan-photo');
+        return true;
+    } catch (e) { return false; }
+}
+function clearScanPhoto() {
+    try {
+        var wrap = document.getElementById('boardScanPhotoWrap');
+        var img = document.getElementById('boardScanPhoto');
+        var big = document.getElementById('boardScanPhotoBig');
+        var ov = document.getElementById('boardScanPhotoOverlay');
+        var split = document.getElementById('boardScanSplit');
+        if (img) img.removeAttribute('src');
+        if (big) big.removeAttribute('src');
+        if (wrap) { wrap.hidden = true; wrap.style.display = 'none'; }
+        if (split) split.classList.remove('has-scan-photo');
+        if (ov) { ov.hidden = true; ov.style.display = 'none'; }
+    } catch (e) { /* never block board actions */ }
+}
+function hideScanPhotoOverlay() {
+    var ov = document.getElementById('boardScanPhotoOverlay');
+    if (ov) { ov.hidden = true; ov.style.display = 'none'; }
+}
+if (typeof window !== 'undefined') { window.showScanPhoto = showScanPhoto; window.clearScanPhoto = clearScanPhoto; }
+on('boardScanPhoto', 'click', function () {
+    var img = document.getElementById('boardScanPhoto');
+    var big = document.getElementById('boardScanPhotoBig');
+    var ov = document.getElementById('boardScanPhotoOverlay');
+    if (!img || !big || !ov || !img.getAttribute('src')) return;
+    big.src = img.getAttribute('src');
+    ov.hidden = false; ov.style.display = 'block'; ov.scrollTop = 0;
+});
+on('boardScanPhotoOverlay', 'click', hideScanPhotoOverlay);
+on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); hideScanPhotoOverlay(); });
+
 /* ===== 📷 Scan (Dec 14 2026, offline trio): photo -> POST /scan -> lines
    fill the board EDITABLE + preview + written-total cross-check.
    NEVER auto-save: user edits, then taps Save/သိမ်းမည် himself.
@@ -3744,13 +3795,14 @@ const saveWinningNumber = window.saveWinningNumber;
     } catch (e) {}
     return { count: count, total: total, bad: bad };
   }
-  function scanApplyResult(data) {
+  function scanApplyResult(data, b64) {
     var lines = [];
     if (data && Array.isArray(data.lines)) lines = data.lines.map(function (x) { return String(x).trim(); }).filter(Boolean);
     else if (data && typeof data.text === 'string') lines = data.text.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
     if (!lines.length) { scanSay('⚠️ Scan မှာ လိုင်း မတွေ့ပါ — ပုံ ပြန်ရိုက်ကြည့်ပါ'); return false; }
     var ta = document.getElementById('boardTextarea');
     if (!ta) return false;
+    if (b64) showScanPhoto(b64); // original photo right side for compare
     ta.value = (ta.value && ta.value.trim() ? ta.value.replace(/\n*$/, '\n') : '') + lines.join('\n');
     updateBoardPreview();
     var chk = scanParsedTotal(lines);
@@ -3771,7 +3823,8 @@ const saveWinningNumber = window.saveWinningNumber;
     if (!file) return Promise.resolve(false);
     if (scanOffline()) { scanSay(OFFLINE_MSG); return Promise.resolve(false); }
     scanSay('📷 Scan လုပ်နေတယ်… ခဏ စောင့်ပါ');
-    return scanCompress(file).then(function (b64) {
+    var scanB64 = null;
+    return scanCompress(file).then(function (b64) { scanB64 = b64;
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 60000) : null;
       return fetch(window.SCAN_URL || 'https://bot.23ledger.com/scan', {
@@ -3783,7 +3836,7 @@ const saveWinningNumber = window.saveWinningNumber;
         if (!r.ok) throw new Error('scan ' + r.status);
         return r.json();
       });
-    }).then(function (data) { return scanApplyResult(data); })
+    }).then(function (data) { return scanApplyResult(data, scanB64); })
     .catch(function (e) {
       scanSay(scanOffline() ? OFFLINE_MSG : (e && e.scanCompress ? '❌ ပုံကြီးလွန်းတယ် — Photo ကနေ ရွေးပါ' : '❌ Scan မရပါ — internet စစ်ပြီး ပြန်ကြိုးစားပါ'));
       return false;
