@@ -645,6 +645,44 @@ export function parseLine(line) {
         }
         return results;
     }
+    // Pho Dec 13 (v30): multi-digit အပါ + အပူးယူ/အပူးပါ/အပူးထည့်ပါ —
+    // "5*7ပါ750အပူးယူ" = 5ပါ + 7ပါ, each 20 numbers (XX twice) @750,
+    // 40 numbers / 30,000, overlaps (57,75) kept as duplicates. Was
+    // green-wrong 39 numbers with a 77@0 tail (only the last digit got
+    // the အပူး double, at amount 0). Digit separators *, /, comma, dot,
+    // dash, space, or jammed ("57ပါ...") all list the digits, like the
+    // plain multi-digit အပါ ("2/3/4ပါ3000" = 57). Single digit keeps the
+    // old paPoo reading below (identical result).
+    const multiPaPoo = convertedLine.match(/^([\d][\d\s*\/,\.\-]*?)\s*(?:အပါ|ပါ|ပတ်)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    if (multiPaPoo) {
+        const digits = multiPaPoo[1].replace(/[^\d]/g, '').split('');
+        const amt = parseInt(multiPaPoo[2], 10);
+        if (digits.length >= 2) {
+            for (const d of digits) {
+                for (let i = 0; i <= 9; i++) {
+                    results.push({ number: `${d}${i}`, amount: amt });
+                    results.push({ number: `${i}${d}`, amount: amt });
+                }
+            }
+            return results;
+        }
+    }
+    // Pho Dec 13 (v30): plain number list + =<straightAmt>=<reverseAmt> —
+    // "21*29=3000=1000" = 21,29 ဒဲ့ @3000 + အာ 12,92 @1000 (4 numbers /
+    // 8,000; was invalid). List separators *, /, comma, dot, dash, space
+    // or "=" between the 2-digit numbers ("21=29=3000=1000" same).
+    // Amounts are 3+ digits, so list-only lines ("60=64=68r1000",
+    // "56=78=90=65=5000") keep their old readings; formula heads keep
+    // the srM reading below (keyword required there, digits only here).
+    const listSr = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*=]+\d{2})*)\s*=\s*(\d{3,})\s*=\s*(\d{3,})$/);
+    if (listSr) {
+        const nums = listSr[1].split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
+        const straightAmt = parseInt(listSr[2], 10);
+        const reverseAmt = parseInt(listSr[3], 10);
+        nums.forEach((n) => results.push({ number: n, amount: straightAmt }));
+        nums.forEach((n) => results.push({ number: n[1] + n[0], amount: reverseAmt }));
+        return results;
+    }
     // Pho Dec 12 (v28 addendum): a complete formula bet followed by
     // "-<2-digit number>-<amount>" adds that number as its own bet
     // ("7-ပါ-2000-77-2000" = 7ပါ 19 @2000 + 77 @2000, 20 numbers / 40,000
