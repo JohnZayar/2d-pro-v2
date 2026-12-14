@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Pro v2</title>
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -358,7 +358,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v241</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v242</b></div>
       </section>
     </main>
   </div>
@@ -400,8 +400,16 @@ window.addEventListener('load', () => {
       <div class="btn-grid">
         <button id="boardClearAll" class="btn gray">အကုန်ဖျက်</button>
         <button id="boardPaste" class="btn gray">Paste</button>
+        <button id="boardScan" class="btn gray" type="button">📷 Scan</button>
         <button id="boardSave" class="btn green">သိမ်းမည်</button>
       </div>
+      <div id="boardScanChooser" class="board-scan-chooser" hidden>
+        <button id="boardScanCamera" type="button">📷 ကင်မရာ</button>
+        <button id="boardScanGallery" type="button">🖼 Photo</button>
+      </div>
+      <input id="boardScanCameraInput" type="file" accept="image/*" capture="environment" hidden>
+      <input id="boardScanGalleryInput" type="file" accept="image/*" hidden>
+      <div id="boardScanInfo" class="board-scan-info" hidden></div>
     </div>
   </div>
 
@@ -536,6 +544,6 @@ window.addEventListener('load', () => {
 
 
 </div>
-<script type="module" src="app.js?v=v241"></script>
+<script type="module" src="app.js?v=v242"></script>
 </body>
 </html>
