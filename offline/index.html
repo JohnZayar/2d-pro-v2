@@ -13,6 +13,21 @@ if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 </script>
+<style>
+/* Scan original photo right side: textarea ~55% left, photo ~45% right tall.
+   No photo = normal full-width board. Inline here so online apps need no
+   style.css upload; version-skew safe (hidden by default). */
+.board-scan-split{display:flex;gap:8px;align-items:stretch}
+.board-scan-textwrap{flex:1 1 auto;min-width:0;display:flex}
+.board-scan-textwrap textarea{flex:1 1 auto;width:100%;min-width:0;box-sizing:border-box}
+.board-scan-split.has-scan-photo .board-scan-textwrap{flex:0 0 calc(55% - 4px)}
+.board-scan-photowrap{flex:0 0 calc(45% - 4px);min-width:0;overflow:auto;border:1px solid #334155;border-radius:10px;background:#000;max-height:62vh}
+.board-scan-photo-hint{position:sticky;top:0;z-index:1;background:rgba(15,23,42,.92);color:#fbbf24;font-size:12px;font-weight:700;text-align:center;padding:4px 2px}
+.board-scan-photo{display:block;width:100%;height:auto;min-height:100%;object-fit:contain;cursor:zoom-in}
+.board-scan-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);overflow:auto}
+.board-scan-overlay img{display:block;width:100%;height:auto;object-fit:contain}
+.board-scan-overlay-close{position:fixed;top:10px;right:10px;z-index:10000;width:44px;height:44px;border:none;border-radius:50%;background:rgba(30,41,59,.95);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+</style>
 </head>
 <body>
 <div id="app">
@@ -296,7 +311,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v64</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v65</b></div>
       </section>
     </main>
   </div>
@@ -415,8 +430,7 @@ if ('serviceWorker' in navigator) {
           <button type="button" class="btn gold" onclick="confirmBoardInlinePerson()">ထည့်မည်</button>
         </div>
       </div>
-      <div class="board-textarea-wrap">
-        <textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea>
+      <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
       </div>
       <div id="boardPreview" class="board-preview" style="display:none"></div>
       <div class="board-btns">
@@ -506,6 +520,8 @@ if ('serviceWorker' in navigator) {
 
 
 </div>
-<script type="module" src="app.js?v=off45"></script>
+<!-- Scan original photo enlarge overlay (above scripts, hidden default) -->
+<div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
+<script type="module" src="app.js?v=v65"></script>
 </body>
 </html>
