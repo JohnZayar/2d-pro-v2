@@ -46,6 +46,29 @@ window.addEventListener('load', () => {
 .scan-cam-close{background:#334155;color:#fff}
 .scan-cam-shot{background:#16a34a;color:#fff}
 .scan-cam-shot:disabled{opacity:.45}
+
+/* Board-big v249 (Pho Dec 14 — board/preview too small, Save below):
+   the Digital Board sheet fills the screen height as a flex column,
+   textarea takes the free height, preview grows to 40dvh and scrolls
+   inside itself, and the 4 buttons sit on one row. Inline like the
+   Scan CSS above — no style.css upload; no new elements, skew-safe. */
+#modal-board{align-items:flex-start;padding:0}
+#modal-board .sheet{position:relative;display:flex;flex-direction:column;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;overflow:hidden;padding:14px 12px calc(12px + env(safe-area-inset-bottom))}
+#modal-board .close-x{position:absolute;top:10px;right:10px;z-index:2}
+#modal-board .sheet h2{flex:0 0 auto;margin-bottom:8px}
+#modal-board #boardTargetWrap{flex:0 0 auto}
+#modal-board #boardScanSplit{flex:1 1 auto;min-height:120px;margin-bottom:0}
+#modal-board #boardText{height:100%;min-height:0;resize:none}
+#modal-board .board-scan-photowrap{max-height:none}
+#modal-board #boardLineCheck{flex:0 1 auto;min-height:0;max-height:40vh;max-height:40dvh;overflow-y:auto;background:var(--card,#1a2233);border:1px solid var(--border,#2b3a55);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--muted,#93a1b8);margin:10px 0 0}
+#modal-board #boardLineCheck .bline{display:flex;gap:6px;align-items:baseline;font-size:13px;line-height:1.6}
+#modal-board #boardLineCheck .bline .mk{font-size:10px;flex:0 0 auto}
+#modal-board #boardLineCheck .bline.bad{color:#f87171}
+#modal-board #boardLineCheck .bline .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#modal-board #boardLineCheck .bline.total{font-weight:700;border-top:1px dashed #888;margin-top:4px;padding-top:4px;position:sticky;bottom:-10px;background:var(--card,#1a2233)}
+#modal-board .btn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:0 0 auto;margin-top:10px}
+#modal-board .btn-grid .btn{min-width:0;padding:13px 2px;font-size:14px;white-space:nowrap}
+#modal-board #boardScanChooser,#modal-board #boardScanInfo{flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -383,7 +406,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v248</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v249</b></div>
       </section>
     </main>
   </div>
@@ -573,6 +596,6 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v248"></script>
+<script type="module" src="app.js?v=v249"></script>
 </body>
 </html>
