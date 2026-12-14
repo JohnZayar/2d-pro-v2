@@ -36,6 +36,16 @@ window.addEventListener('load', () => {
 .board-scan-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);overflow:auto}
 .board-scan-overlay img{display:block;width:100%;height:auto;object-fit:contain}
 .board-scan-overlay-close{position:fixed;top:10px;right:10px;z-index:10000;width:44px;height:44px;border:none;border-radius:50%;background:rgba(30,41,59,.95);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+/* In-page Scan camera: getUserMedia viewfinder inside the page (the
+   capture intent lets MIUI kill low-memory Chrome behind the camera
+   app and the photo is lost). Inline, hidden default, skew-safe. */
+.scan-cam-modal{position:fixed;inset:0;z-index:10001;background:#000;display:flex;flex-direction:column}
+.scan-cam-modal video{flex:1 1 auto;min-height:0;width:100%;object-fit:contain;background:#000}
+.scan-cam-bar{flex:0 0 auto;display:flex;gap:10px;padding:14px;background:#0b0f17}
+.scan-cam-bar button{flex:1;padding:16px;border:none;border-radius:12px;font-size:18px;font-weight:700;cursor:pointer}
+.scan-cam-close{background:#334155;color:#fff}
+.scan-cam-shot{background:#16a34a;color:#fff}
+.scan-cam-shot:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -52,7 +62,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.32 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.33 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -547,7 +557,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.32</b>
+            <b id="settingsAppVersion">v1.0.33</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -578,7 +588,9 @@ window.addEventListener('load', () => {
 
 <!-- Scan original photo enlarge overlay (above scripts, hidden default) -->
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
-<script type="module" src="app.js?v=32"></script>
+<!-- In-page Scan camera modal (above scripts, hidden default) -->
+<div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
+<script type="module" src="app.js?v=33"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
