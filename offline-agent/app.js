@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.37';
+const APP_VERSION = '1.0.38';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -2565,7 +2565,9 @@ const updateBoardPreview = debounce(() => {
         }
         html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line.replace(/\n/g, ' / '))}${extra}</span></div>`;
     }
-    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${isHedge ? '⬆️ ' : ''}${formatMoney(totMoney)}</span></div>`;
+    // v1.0.38: rows scroll in .brows, Total fixed below it — never over a row.
+    const totalHtml = totCount ? `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${isHedge ? '⬆️ ' : ''}${formatMoney(totMoney)}</span></div>` : '';
+    html = '<div class="brows">' + html + '</div>' + totalHtml;
     box.hidden = false;
     box.innerHTML = html;
 }, 400);
