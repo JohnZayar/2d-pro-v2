@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.28
+ * app.js — 2D Agent Offline v1.0.29
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -34,7 +34,7 @@
  */
 
 import * as db from './lib/db.js?v=23';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=28';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=29';
 import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=23';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
