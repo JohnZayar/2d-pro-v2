@@ -130,6 +130,54 @@ window.addEventListener('load', () => {
     -webkit-overflow-scrolling: touch;
 }
 #boardModal #boardNewPlayerInline { flex: 0 0 auto; min-height: 0; }
+/* Board zones v3 v189 (Pho-approved mockup v3, Dec 14): Digital
+   board BIG (~55% of board area, textarea + original photo full height),
+   check/preview SMALL below it (4 rows + Total, rows scroll
+   inside .brows, Total fixed sibling below rows — never over a row),
+   status = small strip ABOVE the buttons (flex order; DOM/handlers
+   unchanged), buttons pinned at the very bottom. Save stays top-right.
+   Card is 100svh flex column (previous block); every child shrinkable
+   so nothing overlaps or clips at small heights. */
+#boardModal .board-card > * { min-height: 0; min-width: 0; }
+#boardModal .board-player-row { position: relative; z-index: 6; }
+#boardModal .board-textarea-wrap {
+    order: 2; flex: 1 1 55vh; flex: 1 1 55svh;
+    min-height: 140px; overflow: hidden;
+}
+#boardModal .board-scan-textwrap, #boardModal .board-scan-photowrap {
+    align-self: stretch; min-height: 0; min-width: 0; max-height: 100%;
+}
+#boardModal .board-scan-photowrap { overflow: auto; }
+#boardModal .board-scan-photo { min-height: 0; max-height: 100%; }
+#boardModal .board-preview {
+    order: 3; flex: 0 1 auto; min-height: 60px;
+    max-height: 24vh; max-height: 24svh; max-height: min(24svh, 172px);
+    display: flex; flex-direction: column;
+    overflow: hidden; padding: 0;
+}
+#boardModal .board-preview[hidden] { display: none; }
+#boardModal .board-preview .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview .bline.total { flex: 0 0 auto; position: static; }
+#boardModal #boardScanChooser {
+    order: 4; flex: 0 1 auto; min-height: 0; min-width: 0;
+    max-height: 12vh; max-height: 12svh; overflow-y: auto;
+}
+#boardModal #boardScanInfo {
+    order: 5; flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box;
+    max-height: 10vh; max-height: 10svh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word; white-space: normal;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-btns { order: 6; flex: 0 0 auto; }
+#boardModal .board-btns button {
+    min-height: 44px; padding-top: 9px; padding-bottom: 9px;
+}
 
 </style>
 </head>
@@ -551,7 +599,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v188</b>
+            <b>v189</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -563,7 +611,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v188"></script>
+<script type="module" src="app.js?v=v189"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
