@@ -852,3 +852,35 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .over-chunk-ctl { display: inline-flex; gap: 6px; margin-left: auto; }
 .over-sub { margin-bottom: 10px; }
 .mini-share { padding: 6px 14px; }
+
+/* v68 (Pho Dec 14 — board/preview too small, Save below): the Digital
+   Board sheet fills the whole screen height as a flex column — title +
+   person picker + buttons stay put, the textarea takes the free height
+   and the preview grows to 40dvh (was capped at 140px) and scrolls
+   inside itself. Buttons are 4-in-a-row (was a 3-column grid, so the
+   4th button — Save — wrapped onto its own row below). */
+#boardModal .sheet {
+    position: relative; display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh;
+    overflow: hidden; overflow-y: hidden; padding: 14px 12px calc(12px + env(safe-area-inset-bottom));
+}
+#boardModal .close-x { position: absolute; top: 10px; right: 10px; z-index: 2; }
+#boardModal .sheet h2 { flex: 0 0 auto; margin-bottom: 8px; }
+#boardModal .board-player-row { flex: 0 0 auto; }
+#boardModal .board-textarea-wrap { flex: 1 1 auto; min-height: 120px; }
+#boardModal .board-textarea { height: 100%; min-height: 0; resize: none; }
+#boardModal .board-scan-photowrap { max-height: none; }
+#boardModal .board-preview {
+    flex: 0 1 auto; min-height: 0; margin: 10px 0 0;
+    max-height: 40vh; max-height: 40dvh;
+}
+#boardModal .board-preview .bline { font-size: 13px; }
+#boardModal .board-preview .bline .bd { font-size: 13px; }
+#boardModal .board-preview .bline.total {
+    position: sticky; bottom: -10px; background: var(--card); padding-bottom: 2px;
+}
+#boardModal .board-btns {
+    flex: 0 0 auto; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+}
+#boardModal .board-btns button { padding: 13px 2px; font-size: 14px; white-space: nowrap; }
+#boardModal #scanChoice, #boardModal #scanStatus { flex: 0 0 auto; }
