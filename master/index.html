@@ -245,6 +245,34 @@ window.addEventListener('load', () => {
     min-height: 44px; padding-top: 9px; padding-bottom: 9px;
 }
 
+/* Board RED-BOX v255 (Pho Dec 14 23:16 orange box): Digital
+   board as big as the red box = grows to ALL leftover height;
+   check board below ~2 rows + Total; warning ONE concise line
+   BELOW check board (never middle, never clipped 2nd line);
+   buttons small at very bottom. Save stays top-right. */
+#modal-board .sheet { gap: 6px; }
+#modal-board #boardScanSplit {
+    order: 2; flex: 1 1 auto; min-height: 160px;
+    overflow: hidden; margin: 0;
+}
+#modal-board #boardLineCheck {
+    order: 3; flex: 0 1 auto; min-height: 56px; margin: 0;
+    max-height: 16vh; max-height: 16svh; max-height: min(16svh, 128px);
+}
+#modal-board #boardScanInfo {
+    order: 4; flex: 0 0 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box; margin: 0 !important; padding: 0 2px;
+    font-size: 13px !important; line-height: 1.5;
+    max-height: 1.6em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#modal-board #boardScanInfo[hidden] { display: none; }
+#modal-board #boardScanChooser { order: 5; }
+#modal-board .btn-grid { order: 6; flex: 0 0 auto; margin: 0; }
+#modal-board .btn-grid button {
+    min-height: 40px; padding-top: 7px; padding-bottom: 7px;
+}
+
 </style>
 </head>
 <body>
@@ -582,7 +610,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v254</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v255</b></div>
       </section>
     </main>
   </div>
@@ -774,6 +802,6 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v254"></script>
+<script type="module" src="app.js?v=v255"></script>
 </body>
 </html>
