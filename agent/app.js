@@ -1921,6 +1921,7 @@ window.openBoard = function openBoard() {
     _inlineShow('board', false);
     const bni = $('boardNewNameInput');
     if (bni) bni.value = '';
+    clearScanPhoto();
     $('boardModal').hidden = false;
     $('boardPreview').hidden = true;
     const ta = $('boardTextarea');
@@ -2110,6 +2111,7 @@ document.addEventListener('click', (ev) => {
 });
 
 window.closeBoard = function closeBoard() {
+    clearScanPhoto();
     $('boardModal').hidden = true;
 };
 
@@ -2213,6 +2215,7 @@ window.clearBoard = function clearBoard() {
     if (ta) ta.value = '';
     const box = $('boardPreview');
     if (box) box.hidden = true;
+    clearScanPhoto();
     hideScanInfo();
     updateBoardPreview();
 };
@@ -3112,6 +3115,54 @@ function hideScanInfo() {
     const el = scanInfoEl();
     if (el) { el.hidden = true; el.style.display = 'none'; }
 }
+/* Scan original photo RIGHT side: after a successful scan the slip photo
+   (the 1280px compressed JPEG sent to /scan — never the full-res original,
+   low-memory) shows right of the textarea (~55/45) for side-by-side check.
+   Tap photo = enlarge overlay. Cleared on clear/close/open and on full
+   Save success (close path); partial save keeps it for fixing bad lines.
+   Null-safe throughout: stale cached HTML without these elements = no-op. */
+function showScanPhoto(b64) {
+    try {
+        var wrap = document.getElementById('boardScanPhotoWrap');
+        var img = document.getElementById('boardScanPhoto');
+        var split = document.getElementById('boardScanSplit');
+        if (!wrap || !img || !b64) return false;
+        img.src = 'data:image/jpeg;base64,' + b64;
+        wrap.hidden = false; wrap.style.display = 'block'; wrap.scrollTop = 0;
+        if (split) split.classList.add('has-scan-photo');
+        return true;
+    } catch (e) { return false; }
+}
+function clearScanPhoto() {
+    try {
+        var wrap = document.getElementById('boardScanPhotoWrap');
+        var img = document.getElementById('boardScanPhoto');
+        var big = document.getElementById('boardScanPhotoBig');
+        var ov = document.getElementById('boardScanPhotoOverlay');
+        var split = document.getElementById('boardScanSplit');
+        if (img) img.removeAttribute('src');
+        if (big) big.removeAttribute('src');
+        if (wrap) { wrap.hidden = true; wrap.style.display = 'none'; }
+        if (split) split.classList.remove('has-scan-photo');
+        if (ov) { ov.hidden = true; ov.style.display = 'none'; }
+    } catch (e) { /* never block board actions */ }
+}
+function hideScanPhotoOverlay() {
+    var ov = document.getElementById('boardScanPhotoOverlay');
+    if (ov) { ov.hidden = true; ov.style.display = 'none'; }
+}
+if (typeof window !== 'undefined') { window.showScanPhoto = showScanPhoto; window.clearScanPhoto = clearScanPhoto; }
+on('boardScanPhoto', 'click', function () {
+    var img = document.getElementById('boardScanPhoto');
+    var big = document.getElementById('boardScanPhotoBig');
+    var ov = document.getElementById('boardScanPhotoOverlay');
+    if (!img || !big || !ov || !img.getAttribute('src')) return;
+    big.src = img.getAttribute('src');
+    ov.hidden = false; ov.style.display = 'block'; ov.scrollTop = 0;
+});
+on('boardScanPhotoOverlay', 'click', hideScanPhotoOverlay);
+on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); hideScanPhotoOverlay(); });
+
 function scanSetBusy(busy) {
     const btn = document.getElementById('boardScan');
     if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '⏳ Scan…' : '📷 Scan'; }
@@ -3204,6 +3255,7 @@ async function boardScanFile(file) {
         if (!lines.length) { showScanInfo('❌ စာမတွေ့ပါ — ပြန်ရိုက်ပါ'); return; }
         const ta = document.getElementById('boardTextarea');
         if (!ta) { showScanInfo('❌ Board မတွေ့ပါ'); return; }
+        showScanPhoto(image_b64); // original photo right side for compare
         // Append (never replace, never auto-save) — user edits then saves himself.
         ta.value = (ta.value && ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + lines.join('\n');
         try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
