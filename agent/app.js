@@ -3332,16 +3332,18 @@ async function boardScanFile(file, presetB64) {
         const fmt = (n) => { try { return formatMoney(n); } catch (e) { return String(n); } };
         const wt = (data && data.written_total != null && data.written_total !== '')
             ? Number(data.written_total) : null;
+        // One concise line below check board (Pho Dec 14 23:16).
         let msg;
         if (wt != null && isFinite(wt)) {
-            msg = '📷 စာရွက်စုစုပေါင်း: ' + fmt(wt) + ' · Scan စုစုပေါင်း: ' + fmt(scanTotal)
-                + (parsedAny && wt === scanTotal ? ' ✅ တူတယ်' : ' ⚠️ မတူပါ — စစ်ပါ');
+            msg = (parsedAny && wt === scanTotal)
+                ? '✅ စုစုပေါင်း တူ ' + fmt(wt)
+                : '⚠️ စုစုပေါင်း မတူ ' + fmt(wt) + '≠' + fmt(scanTotal) + ' စစ်ပါ';
         } else {
-            msg = '📷 စာရွက်စုစုပေါင်း မတွေ့ပါ · Scan စုစုပေါင်း: ' + fmt(scanTotal) + ' — စစ်ပါ';
+            msg = '📷 Scan ' + fmt(scanTotal);
         }
         const unc = (data && Array.isArray(data.uncertain)) ? data.uncertain.filter(Boolean) : [];
         if (unc.length) msg += ' · ⚠️ မသေချာ: ' + unc.join(', ');
-        showScanInfo('⚠️ မူရင်းနဲ့စစ်ပြီးမှ Save ပါ။ '+msg);
+        showScanInfo('⚠️ မူရင်းစစ်ပြီး Save ပါ · '+msg);
     } catch (e) {
         showScanInfo(e && e.scanCompress ? '❌ ပုံကြီးလွန်းတယ် — Photo ကနေ ရွေးပါ' : '❌ ပုံဖတ်မရပါ — ပြန်ကြိုးစားပါ');
     } finally {
@@ -3375,7 +3377,7 @@ function scanCamStop() {
 }
 function scanCamFallback() {
     scanCamStop();
-    showScanInfo('⚠️ ကင်မရာ တိုက်ရိုက်ဖွင့်မရပါ — ကင်မရာ app နဲ့ ရိုက်ပါ');
+    showScanInfo('⚠️ ကင်မရာ တိုက်ရိုက်မရပါ — app နဲ့ရိုက်ပါ');
     var inp = document.getElementById('boardScanCameraInput');
     if (inp) inp.click();
 }
