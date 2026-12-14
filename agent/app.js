@@ -2173,7 +2173,9 @@ const updateBoardPreview = debounce(() => {
         }
         html += `<div class="bline ${ok ? 'ok' : 'bad'}"><span class="mk">${ok ? '✅' : '❌'}</span><span class="tx">${escHtml(line.replace(/\n/g, ' / '))}${extra}</span></div>`;
     }
-    if (totCount) html += `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>`;
+    // v188: rows scroll in .brows, Total fixed below it — never over a row.
+    const totalHtml = totCount ? `<div class="bline total"><span class="tx">စုစုပေါင်း: ${totCount} ကွက် · ${formatMoney(totMoney)}</span></div>` : '';
+    html = '<div class="brows">' + html + '</div>' + totalHtml;
     box.hidden = false;
     box.innerHTML = html;
 }, 400);
