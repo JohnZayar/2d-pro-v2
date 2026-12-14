@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.40';
+const APP_VERSION = '1.0.41';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -3705,7 +3705,7 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     try { if (typeof showToast === 'function' && msg) showToast(msg); } catch (e) {}
   }
   function scanOffline() { return typeof navigator !== 'undefined' && navigator.onLine === false; }
-  var OFFLINE_MSG = '📴 အင်တာနက် မရှိပါ — Scan က internet ရှိမှ ရမယ်။ ကျန်တာ offline အတိုင်း သုံးလို့ရတယ်။';
+  var OFFLINE_MSG = '📴 internet မရှိပါ — Scan မရပါ';
   function hideScanChoice() { var c = document.getElementById('scanChoice'); if (c) c.style.display = 'none'; }
   on('scanBtn', 'click', function () {
     if (scanOffline()) { scanSay(OFFLINE_MSG); return; }
@@ -3809,15 +3809,16 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     updateBoardPreview();
     var chk = scanParsedTotal(lines);
     var written = scanNum(data.written_total);
-    var msg = '📷 Scan ပြီးပြီ — ' + chk.count + ' ကွက် · ' + scanFmt(chk.total) + ' ကျပ်။ စစ်ပြီး ပြင်လို့ရတယ်၊ သိမ်းဖို့ Save ကိုယ်တိုင် နှိပ်ပါ။';
+    // One concise line below check board (Pho Dec 14 23:16).
+    var msg = '📷 ' + chk.count + ' ကွက် · ' + scanFmt(chk.total);
     if (written != null) {
       msg += (Math.round(written) === Math.round(chk.total))
-        ? ' ✅ ဘောက်ချာစုစုပေါင်း ' + scanFmt(written) + ' နဲ့ ကိုက်တယ်။'
-        : ' ⚠️ ဘောက်ချာစုစုပေါင်း ' + scanFmt(written) + ' နဲ့ မကိုက်ပါ (Scan ' + scanFmt(chk.total) + ') — သေချာ စစ်ပါ။';
+        ? ' ✅ တူ'
+        : ' ⚠️ မတူ ' + scanFmt(written) + ' စစ်ပါ';
     }
-    if (data.uncertain && data.uncertain.length) msg += ' ⚠️ မသေချာ: ' + data.uncertain.join(', ');
-    msg = '⚠️ မူရင်းနဲ့စစ်ပြီးမှ Save ပါ။ '+msg;
-    if (chk.bad) msg += ' ❌ ' + chk.bad + ' လိုင်း မဝင်ပါ — ပြင်ပါ။';
+    if (data.uncertain && data.uncertain.length) msg += ' · ⚠️ မသေချာ: ' + data.uncertain.join(', ');
+    if (chk.bad) msg += ' · ❌ ' + chk.bad + ' လိုင်း ပြင်ပါ';
+    msg = '⚠️ မူရင်းစစ်ပြီး Save ပါ · '+msg;
     scanSay(msg);
     return true;
   }
@@ -3933,7 +3934,7 @@ function scanCamStop() {
 }
 function scanCamFallback() {
     scanCamStop();
-    scanSay('⚠️ ကင်မရာ တိုက်ရိုက်ဖွင့်မရပါ — ကင်မရာ app နဲ့ ရိုက်ပါ');
+    scanSay('⚠️ ကင်မရာ တိုက်ရိုက်မရပါ — app နဲ့ရိုက်ပါ');
     var inp = document.getElementById('scanCam');
     if (inp) inp.click();
 }
