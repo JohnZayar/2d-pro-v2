@@ -80,6 +80,15 @@
  * number as its own bet ("7-ပါ-2000-77-2000" = 7ပါ 19 @2000 + 77 @2000,
  * 20 numbers / 40,000 — was green-wrong 57); "d" is the ဒဲ့ straight
  * marker ("80 87d2500r500" = 80,87 @2500 + 08,78 @500, 4 / 6,000).
+ * Dec 14 2026 (v33, Pho separators): between numbers ~ ' " • ` ´ join
+ * , . _ / * - (already live); between number and amount ( ) { } [ ] join
+ * space = - / ("45(5000)" = "45{5000}" = "45[5000]" = 45 @5000,
+ * "45(5000r)" = 45r5000). Money guard where a new separator disambiguates:
+ * an amount is a multiple of 50 (150/250/350/450/950 yes; 110/120/130/160/
+ * 360 never money), and 50 itself is money ("213.456-50": 50 = amount;
+ * 3-digit members stay invalid in 2D). "/" between plain numbers is a list
+ * separator ("12,34/56=5000", "12/34r5000"); "/" between entries and "-"
+ * forms keep their canon meanings. Existing forms unchanged otherwise.
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -149,7 +158,7 @@ function applyCustomRules(text) {
 }
 /** Build the number-list split regex: base seps only (custom handled via replacement). */
 function sepRegex() {
-    return /[\s,.\-\/\*]+/;
+    return /[\s,.\-\/\*~'\"•`´]+/;
 }
 
 /**
@@ -425,7 +434,7 @@ export function expandReverseFormula(formulaText) {
     } else if (/^\d{2}$/.test(ct)) {
         const sw = ct[1] + ct[0];
         if (sw !== ct) rev.push(sw);
-    } else if (/^\d-\d-\d/.test(ct) || /^[\d\.,\-\/\s\*]+$/.test(ct)) {
+    } else if (/^\d-\d-\d/.test(ct) || /^[\d\.,\-\/\s\*~'\"•`´]+$/.test(ct)) {
         ct.split(sepRegex()).forEach((p) => {
             if (/^\d{2}$/.test(p)) {
                 const sw = p[1] + p[0];
@@ -525,10 +534,10 @@ function _parseLineRaw(line) {
             }
             // Continuation: head is an amount-less number list, tail carries
             // more numbers + R amount. Join the number lists, one R amount.
-            const headNorm = _normR(convertMyanmarNumbers(headText)).replace(/[\s,\.\-\/*]+$/, '');
+            const headNorm = _normR(convertMyanmarNumbers(headText)).replace(/[~'"•`´]/g, ',').replace(/[\s,\.\-\/*]+$/, '');
             const headGroups = headNorm.split(/[\s,\.\-\/*]+/).filter((g) => g.length > 0);
             const headIsList = headGroups.length >= 2 && headGroups.every((g) => /^\d{2}$/.test(g));
-            const tailNorm = _normWordAmounts(_normR(convertMyanmarNumbers(phys[phys.length - 1])));
+            const tailNorm = _normWordAmounts(_normR(convertMyanmarNumbers(phys[phys.length - 1]))).replace(/[~'"•`´]/g, ',');
             const tailM = tailNorm.match(/^([\d\s,\.\-\/*]*?)[rR][\s.]*(\d+)$/);
             if (headIsList && tailM) {
                 const tailGroups = tailM[1].split(/[\s,\.\-\/*]+/).filter((g) => g.length > 0);
@@ -570,6 +579,39 @@ function _parseLineRaw(line) {
     // "66_500" = 66 @500 — was invalid with number "11_"; "အပူး_ 500"
     // already worked and keeps working).
     convertedLine = convertedLine.replace(/_/g, ' ');
+
+    // Pho Dec 14 (v33): new separators, minimal normalization to existing
+    // equivalents, money-guarded so number vs money never mix. Between
+    // numbers ~ ' " • ` ´ -> "," (member groups are 1-2 digits; a following
+    // money group is the amount). Between number and amount ( ) { } [ ]
+    // -> "=" with a trailing closing bracket dropped ("45(5000)",
+    // "45(5000r)" = 45r5000, "45)5000" = 45 @5000). Money = multiple of 50
+    // (150/250/950 yes; 110/120/130/160/360 never), 50 itself is money.
+    // Anything else with these chars (amount not money, bracket around a
+    // list, 3-digit groups "987~369~150") stays red, never guessed.
+    if (/[~'"•`´\(\)\{\}\[\]]/.test(convertedLine)) {
+        const isMoney = (g) => !!g && (g.length >= 3 || g === '50') && parseInt(g, 10) % 50 === 0;
+        let sepBad = false;
+        const twoMember = convertedLine.trim().match(/^\d{2}[~'"•`´](\d{2})$/);
+        if (twoMember && twoMember[1] !== '50') sepBad = true; // amount-less list, tail is a number
+        convertedLine = convertedLine.replace(/[~'"•`´]/g, (ch, off, str) => {
+            const left = (str.slice(0, off).match(/(\d+)$/) || [])[1] || '';
+            const right = (str.slice(off + 1).match(/^(\d+)/) || [])[1] || '';
+            if (left.length >= 1 && left.length <= 2 && right.length >= 1 && right.length <= 2) return ',';
+            if (left.length >= 1 && left.length <= 2 && isMoney(right)) return ',';
+            sepBad = true; return ch;
+        });
+        if (sepBad) return results;
+        convertedLine = convertedLine.replace(/([\drR])[\)\}\]]+(?!\d)/g, '$1');
+        if (/[\(\)\{\}\[\]]/.test(convertedLine)) {
+            convertedLine = convertedLine.replace(/[\(\)\{\}\[\]]+/g, (run, off, str) => {
+                const right = (str.slice(off + run.length).match(/^(\d+)/) || [])[1] || '';
+                if (str.slice(0, off).trim() && isMoney(right)) return '=';
+                sepBad = true; return run;
+            });
+            if (sepBad) return results;
+        }
+    }
     // Pho Nov 3 (v23): dot-before-R tolerance - a dot/space run between a
     // number and a following R/r marker (and between the marker and its
     // amount) is ignored, so '45. R. 500' parses exactly like '45R500'
@@ -586,13 +628,30 @@ function _parseLineRaw(line) {
     convertedLine = convertedLine
         .replace(/\s+ဒဲ့\s*[rR]\s*(\d+)$/, ' =$1')
         .replace(/\s+ဒဲ့(?=[\s=rR\d]|$)/g, '');
+    // Pho Dec 14 (v33): 1000/1500/2000/1200 are direct money even jammed
+    // onto the last number ("451000" = 45 @1000, "12,34,561500" =
+    // 12,34,56 @1500, "451000r500" = 45 @1000 + 54 @500, "451000r" =
+    // both @1000). Other jammed amounts stay red ("455000", audit canon).
+    const jammedMoney = convertedLine.match(/^((?:\d{2}[\s,.\-\/*=]+)*\d{2})(1000|1500|2000|1200)(?:[rR](\d+)?)?$/);
+    if (jammedMoney) {
+        const nums = jammedMoney[1].split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
+        const amt = parseInt(jammedMoney[2], 10);
+        const hasR = /[rR]/.test(convertedLine.slice(jammedMoney[1].length + jammedMoney[2].length));
+        const rAmt = jammedMoney[3] ? parseInt(jammedMoney[3], 10) : amt;
+        nums.forEach((n) => results.push({ number: n, amount: amt }));
+        if (hasR) nums.forEach((n) => {
+            const rv = n[1] + n[0];
+            if (rv !== n) results.push({ number: rv, amount: rAmt });
+        });
+        return results;
+    }
     // Pho Dec 14 (v32): trailing-r form — "45 5000r" = 45r5000
     // (45,54 @5000). Scan slips write အာ above/after the amount, so the
     // marker lands at line end; _normR already turned အာ/ရ/@/® into r,
     // so "45 5000အာ" is the same form. Plain 2-digit list only, amount
     // 3+ digits; doubles get no reverse copy (44 5000r = 44 @5000, like
     // 44r5000). Jammed "455000r" stays invalid (safe red).
-    const trailR = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)[\s=\-]*(\d{3,})\s*r$/i);
+    const trailR = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)[\s=\-]*(\d{3,}|50)\s*r$/i);
     if (trailR) {
         const listGroups = trailR[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
         if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
@@ -613,7 +672,7 @@ function _parseLineRaw(line) {
     // straight amount was split into numbers (2000 -> 20,00) all @R amount.
     // Plain 2-digit lists only; single dots keep old meanings ("55.66" =
     // 55@66, "01.09.03.2000" = 3 @2000), formula heads are untouched.
-    const dotRun = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*(?:\.\s*){2,}(\d{3,})(?:\s*[rR]\s*(\d+))?$/);
+    const dotRun = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*(?:\.\s*){2,}(\d{3,}|50)(?:\s*[rR]\s*(\d+))?$/);
     if (dotRun) {
         const listGroups = dotRun[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
         if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
@@ -634,7 +693,7 @@ function _parseLineRaw(line) {
     // ("80 87d2500r500" = 80,87 @2500 + 08,78 @500, 4 numbers / 6,000;
     // was 2 numbers, reverses lost). Straight-only form also works
     // ("80 87d2500" = 2 @2500, "87d2500" = 87 @2500 — was number "87d").
-    const dMark = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*[dD]\s*(\d{3,})(?:\s*[rR]\s*(\d+))?$/);
+    const dMark = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)\s*[dD]\s*(\d{3,}|50)(?:\s*[rR]\s*(\d+))?$/);
     if (dMark) {
         const listGroups = dMark[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
         if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
@@ -672,7 +731,7 @@ function _parseLineRaw(line) {
     // dash, space, or jammed ("57ပါ...") all list the digits, like the
     // plain multi-digit အပါ ("2/3/4ပါ3000" = 57). Single digit keeps the
     // old paPoo reading below (identical result).
-    const multiPaPoo = convertedLine.match(/^([\d][\d\s*\/,\.\-]*?)\s*(?:အပါ|ပါ|ပတ်)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
+    const multiPaPoo = convertedLine.match(/^([\d][\d\s*\/,\.\-]*?)\s*(?:အပါ|ပါ|ပတ်)[\s=\-]*(\d{3,}|50)\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (multiPaPoo) {
         const digits = multiPaPoo[1].replace(/[^\d]/g, '').split('');
         const amt = parseInt(multiPaPoo[2], 10);
@@ -693,7 +752,7 @@ function _parseLineRaw(line) {
     // Amounts are 3+ digits, so list-only lines ("60=64=68r1000",
     // "56=78=90=65=5000") keep their old readings; formula heads keep
     // the srM reading below (keyword required there, digits only here).
-    const listSr = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*=]+\d{2})*)\s*=\s*(\d{3,})\s*=\s*(\d{3,})$/);
+    const listSr = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*=]+\d{2})*)\s*=\s*(\d{3,}|50)\s*=\s*(\d{3,}|50)$/);
     if (listSr) {
         const nums = listSr[1].split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
         const straightAmt = parseInt(listSr[2], 10);
@@ -708,7 +767,7 @@ function _parseLineRaw(line) {
     // — was green-wrong 57: the tail digits joined the ပါ digit set).
     // Head must carry a formula keyword AND parse to a real bet on its
     // own, so plain lists ("12-34-5000", "55-5000-66-3000") never split.
-    const extraNum = convertedLine.match(/^(.+?[\d])\s*[-\s]\s*(\d{2})\s*[-=\s]\s*(\d{3,})$/);
+    const extraNum = convertedLine.match(/^(.+?[\d])\s*[-\s]\s*(\d{2})\s*[-=\s]\s*(\d{3,}|50)$/);
     if (extraNum && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ဘ|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(extraNum[1])) {
         const headItems = _parseLineRaw(extraNum[1].trim());
         if (headItems.length > 0
@@ -718,6 +777,36 @@ function _parseLineRaw(line) {
             return results;
         }
     }
+
+    // Pho Dec 14 (v33): "/" between PLAIN numbers is a list separator
+    // ("12,34/56=5000" = 12,34,56 @5000 — was green-wrong 12@34 + 56@5000;
+    // "12/34r5000" = both + reverses — was 12 without its reverse).
+    // Entry-separating "/" is untouched: a segment carrying its own
+    // amount/formula ("48@6000/17-18@2500", "7890/567-ခွေပူး-4000") never
+    // matches the plain-list shape. Single-digit "/" lists before
+    // ဘရိတ်/ခွေ/ခွေပူး read like the comma form ("3/8ဘရိတ်2500" = 20,
+    // was 29; "7/6/5/4ခွေ5000" = 12, was invalid).
+    if (convertedLine.includes('/')) {
+        const slashList = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*=]+\d{2})+?)(?:\s*[rR]\s*(\d+)|\s*[=\-\s\/]\s*(\d{3,}|50))$/);
+        if (slashList && slashList[1].includes('/')) {
+            const nums = slashList[1].split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
+            if (slashList[2]) {
+                const amt = parseInt(slashList[2], 10);
+                nums.forEach((n) => {
+                    results.push({ number: n, amount: amt });
+                    const rv = n[1] + n[0];
+                    if (rv !== n) results.push({ number: rv, amount: amt });
+                });
+            } else {
+                const amt = parseInt(slashList[3], 10);
+                nums.forEach((n) => results.push({ number: n, amount: amt }));
+            }
+            return results;
+        }
+        const slashDigits = convertedLine.match(/^(\d(?:\/\d)+)((?:ဘရိတ်|ဘrိတ်|ခွေပူး|ခွေ).*)$/);
+        if (slashDigits) return _parseLineRaw(slashDigits[1].replace(/\//g, ',') + slashDigits[2]);
+    }
+
     // Pho Oct 27 (v17): "/" separates entries/groups — split FIRST, then parse
     // each part on its own ("3-8-bk-2500/1@1000" → 20 @2500 + 1ပါ 19 @1000;
     // "48@6000/17-18@2500" → 48,84 @6000 + 17,71,18,81 @2500).
@@ -822,7 +911,7 @@ function _parseLineRaw(line) {
             const left = convertedLine.slice(0, idx).trim();
             const right = convertedLine.slice(idx + 1).trim();
             if (!left || !right || /^\d+$/.test(right)) continue;
-            if (!/(?:\d{3,}|အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/.test(left)) continue;
+            if (!/(?:\d{3,}|=50|အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/.test(left)) continue;
             const leftItems = _parseLineRaw(left);
             if (!isRealBet(leftItems)) continue;
             const rightItems = _parseLineRaw(right);
@@ -836,7 +925,7 @@ function _parseLineRaw(line) {
     // XX once). Same interleaved order as the plain အပါ expansion, just
     // without the dedup. Must run before splitCombinedFormula, which used
     // to cut this into "Xပါ<amt>" + a second amount-0 set (39 numbers).
-    const paPoo = convertedLine.match(/^(\d)\s*(?:အပါ|ပါ)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
+    const paPoo = convertedLine.match(/^(\d)\s*(?:အပါ|ပါ)[\s=\-]*(\d{3,}|50)\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (paPoo) {
         const d = paPoo[1];
         const amt = parseInt(paPoo[2], 10);
@@ -853,7 +942,7 @@ function _parseLineRaw(line) {
     // Pho Dec 12 (v28): range + R<amount> = R is only the amount marker,
     // like formula+R ("50မှ59ထိR500" = 50-59 @500, 10 numbers — was
     // green-wrong 4 numbers: 50,05,59,95).
-    const rangeM = convertedLine.match(/^(\d{2})\s*မှ\s*(\d{2})\s*ထိ\s*[=\s\-]*[rR]?\s*(\d{3,})$/);
+    const rangeM = convertedLine.match(/^(\d{2})\s*မှ\s*(\d{2})\s*ထိ\s*[=\s\-]*[rR]?\s*(\d{3,}|50)$/);
     if (rangeM) {
         const [, a, b] = rangeM;
         const amt = parseInt(rangeM[3], 10);
@@ -870,7 +959,7 @@ function _parseLineRaw(line) {
 
     // Pho Dec 12: "7654ခွေ5000အပူးပါ" = ခွေပူး (perms + doubles, 16 numbers).
     // Must run before splitCombinedFormula, which cut it into pieces (89 numbers).
-    const khwePoo = convertedLine.match(/^([\d][\d.,\-\/*]*)\s*(?:အခွေ|ခွေ)\s*[=\s\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
+    const khwePoo = convertedLine.match(/^([\d][\d.,\-\/*]*)\s*(?:အခွေ|ခွေ)\s*[=\s\-]*(\d{3,}|50)\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (khwePoo) {
         const uniq = Array.from(new Set(khwePoo[1].replace(/[^\d]/g, '').split('')));
         const amt = parseInt(khwePoo[2], 10);
@@ -886,10 +975,10 @@ function _parseLineRaw(line) {
 
     // Pho Dec 12: non-existent forms are INVALID — never silently reinterpret.
     // "56r5000=2000" (complete r-bet = bare amount) does not exist.
-    if (/r\d{3,}\s*=\s*\d+$/.test(convertedLine)) return results;
+    if (/r(?:\d{3,}|50)\s*=\s*\d+$/.test(convertedLine)) return results;
     // "5ပါ5000r2000" / "အပူး5000r2000": အပါ/အပူး have no r-amount form
     // (ထိပ်/နောက် do: "5ထိပ်5000r2000" stays valid via rule 4).
-    if (!/ခွေ/.test(convertedLine) && /(?:အပါ|ပါ|ပတ်|အပူး|ပူး)\s*\d{3,}\s*r\s*\d+$/i.test(convertedLine)) return results;
+    if (!/ခွေ/.test(convertedLine) && /(?:အပါ|ပါ|ပတ်|အပူး|ပူး)\s*(?:\d{3,}|50)\s*r\s*\d+$/i.test(convertedLine)) return results;
 
     // Pho Dec 12: multiple space-separated bets on one line are independent
     // bets ("39r5000 34r2500", "55 5000 66 3000", "5ထိပ်5000 6နောက်3000").
@@ -932,6 +1021,20 @@ function _parseLineRaw(line) {
         }
     }
 
+
+    // Pho Dec 14 (v33): trailing 50 after a separator is MONEY (multiple
+    // of 50), never a list member ("21.34-50" = 21,34 @50; "12,34,50" and
+    // "12/34/50" same — all were red via the amount-less list guard).
+    // A non-money tail stays a member ("12.34.56" amount-less, red).
+    const list50 = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*=]+\d{2})+?)[\s,.\-\/*=]+50$/);
+    if (list50) {
+        const nums = list50[1].split(/[\s,.\-\/*=]+/).filter((g) => g.length > 0);
+        if (nums.length >= 2) {
+            nums.forEach((n) => results.push({ number: n, amount: 50 }));
+            return results;
+        }
+    }
+
     // Pho Dec 12 (v27): an amount-less number list alone is INVALID —
     // a 2-digit group is a number, never money (amounts are always 3+
     // digits). "90.92.96.46.20.23." must not become 5 numbers @23; it only
@@ -957,7 +1060,7 @@ function _parseLineRaw(line) {
     // above, where the right side is a full bet. Formula keyword required
     // (so "55=5000" is untouched), no "=" inside the formula part, and
     // combined-formula lines keep their old path.
-    const srM = convertedLine.match(/^(.+?[^\d])(\d{3,})\s*=\s*(\d{3,})$/);
+    const srM = convertedLine.match(/^(.+?[^\d])(\d{3,}|50)\s*=\s*(\d{3,}|50)$/);
     if (srM && !srM[1].includes('=')
         && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(srM[1])
         && splitCombinedFormula(convertedLine).length === 1) {
@@ -1026,7 +1129,7 @@ function _parseLineRaw(line) {
     // Pho Oct 27 (v18): main amount MUST be 3+ digits (bets are 100/150/250+;
     // 50/20/10 never bet) — a 2-digit tail stays a number ("60=64=68r1000"
     // → 6 @1000 via rule 5, not mains @68). Falls through to rule 5.
-    let m = convertedLine.match(/^(.+?)\s*=\s*(\d{3,})\s*[rR]\s*(\d+)$/);
+    let m = convertedLine.match(/^(.+?)\s*=\s*(\d{3,}|50)\s*[rR]\s*(\d+)$/);
     if (m) {
         const expanded = expandFormula(m[1].trim());
         if (expanded.length > 0) {
@@ -1059,7 +1162,7 @@ function _parseLineRaw(line) {
     // Pho Oct 27 (v18): main amount MUST be 3+ digits (bets are 100/150/250+;
     // 50/20/10 never bet) — a 2-digit tail stays a number ("20 24 27 47 70
     // 40R 2000" → 12 @2000 via rule 6, not mains @40). Falls through to rule 6.
-    m = convertedLine.match(/^(.+?)\s+(\d{3,})\s*[rR]\s*(\d+)$/);
+    m = convertedLine.match(/^(.+?)\s+(\d{3,}|50)\s*[rR]\s*(\d+)$/);
     if (m) {
         const exp = expandFormula(m[1].trim());
         const mainAmt = parseInt(m[2], 10);
@@ -1078,7 +1181,7 @@ function _parseLineRaw(line) {
     // ("35-ထိပ်-750r250" → cover @750 + swapped @250). The separator form only
     // applies to cover formulas (ထိပ်/နောက်); other formulas keep the old path
     // (e.g. "123ခွေ-500r300" still gives 6 @300 via rule 5).
-    m = convertedLine.match(/^(.+?[^0-9\s,.\-\/])([\s,\-\/]*)(\d{3,})[rR](\d{2,})$/);
+    m = convertedLine.match(/^(.+?[^0-9\s,.\-\/])([\s,\-\/]*)(\d{3,}|50)[rR](\d{2,})$/);
     if (m) {
         const formulaPart = m[1].trim();
         const seps = m[2];
@@ -1118,7 +1221,7 @@ function _parseLineRaw(line) {
                 // ("10-30-50-17-37-57-1500r500" → mains @1500 + reverses @500;
                 // "76-20000r15000" → 76 @20000 + 67 @15000).
                 // A 2-digit tail stays a number ("12-34r500" unchanged).
-                const peel = formulaPart.match(/^(.*)[\s,\-\/\*]+(\d{3,})$/);
+                const peel = formulaPart.match(/^(.*)[\s,\-\/\*]+(\d{3,}|50)$/);
                 if (peel && peel[1].trim()) {
                     const mains = expandFormula(peel[1].trim());
                     const mainAmt = parseInt(peel[2], 10);
@@ -1222,7 +1325,7 @@ export function parseLine(line) {
 export function boardLineGroups(text) {
     const lines = (text || '').split('\n');
     const groups = [];
-    const norm = (l) => _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim()))));
+    const norm = (l) => _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim())))).replace(/[~'"•`´]/g, ',');
     const isBareR = (l) => /^[rR][\s.]*\d+$/.test(norm(l));
     const isAmountlessList = (l) => {
         const n = norm(l).replace(/[\s,.\-\/*]+$/, '');
