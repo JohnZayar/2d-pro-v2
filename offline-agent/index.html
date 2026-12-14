@@ -37,7 +37,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.27 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.28 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -404,8 +404,18 @@ window.addEventListener('load', () => {
         <div class="board-btns">
             <button class="btn-back" id="boardClearBtn" type="button">အကုန်ဖျက်</button>
             <button class="btn-paste" id="boardPasteBtn" type="button">Paste</button>
+            <button class="btn-paste" id="scanBtn" type="button">📷 Scan</button>
             <button class="btn-save" id="boardSaveBtn" type="button">💾 Save</button>
         </div>
+        <div id="scanChoice" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button type="button" class="btn-paste" id="scanCamBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">📷 ကင်မရာ</button>
+          <button type="button" class="btn-paste" id="scanPhotoBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">🖼 Photo</button>
+          <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
+        </div>
+        <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
+        <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="scanFile" accept="image/*" hidden>
+
     </div>
 </div>
 
@@ -523,7 +533,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.27</b>
+            <b id="settingsAppVersion">v1.0.28</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -552,7 +562,7 @@ window.addEventListener('load', () => {
     </div>
 </div>
 
-<script type="module" src="app.js?v=26"></script>
+<script type="module" src="app.js?v=27"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
