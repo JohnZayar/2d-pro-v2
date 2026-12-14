@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.29
+ * app.js — 2D Agent Offline v1.0.30
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -3665,24 +3665,65 @@ const saveWinningNumber = window.saveWinningNumber;
   on('scanPhotoBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanFile'); if (sf) sf.click(); });
   on('scanChoiceClose', 'click', hideScanChoice);
 
-  function scanCompress(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        try {
-          var scale = Math.min(1, 1600 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
-          var w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
-          var h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
-          var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-          cv.getContext('2d').drawImage(img, 0, 0, w, h);
-          URL.revokeObjectURL(url);
-          resolve(cv.toDataURL('image/jpeg', 0.85).split(',')[1]);
-        } catch (e) { URL.revokeObjectURL(url); reject(e); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image')); };
-      img.src = url;
-    });
+  async function scanCompress(file) {
+    // Low-memory (Dec 14): scaled decode first — never hold a full-res
+    // bitmap + canvas + dataURL at once (camera photos OOM low-RAM phones).
+    // On failure throw (tagged scanCompress) — NEVER base64 the original file.
+    var bmp = null, img = null, url = null, canvas = null;
+    try {
+      if (typeof createImageBitmap === 'function') {
+        try { bmp = await createImageBitmap(file, { resizeWidth: 1280, resizeQuality: 'medium' }); }
+        catch (e) { bmp = null; }
+        if (!bmp) { try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; } }
+      }
+      if (!bmp) {
+        url = URL.createObjectURL(file);
+        img = new Image();
+        await new Promise(function (res, rej) { img.onload = res; img.onerror = rej; img.src = url; });
+      }
+      var src = bmp || img;
+      var w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
+      if (!w0 || !h0) throw new Error('no size');
+      var scale = Math.min(1, 1280 / Math.max(w0, h0));
+      canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w0 * scale));
+      canvas.height = Math.max(1, Math.round(h0 * scale));
+      canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+      if (bmp && bmp.close) bmp.close(); bmp = null;
+      if (img) { img.src = ''; img = null; }
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      var b64 = null;
+      if (typeof canvas.toBlob === 'function') {
+        var blob = await new Promise(function (res) {
+          try { canvas.toBlob(res, 'image/jpeg', 0.8); } catch (e) { res(null); }
+        });
+        if (blob) {
+          b64 = await new Promise(function (res, rej) {
+            var fr = new FileReader();
+            fr.onload = function () {
+              var s = String(fr.result || ''), i = s.indexOf(',');
+              if (i >= 0) res(s.slice(i + 1)); else rej(new Error('no jpeg'));
+            };
+            fr.onerror = function () { rej(new Error('read')); };
+            fr.readAsDataURL(blob);
+          });
+        }
+      }
+      if (!b64) {
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        if (!dataUrl || dataUrl.indexOf(',') < 0) throw new Error('no jpeg');
+        b64 = dataUrl.split(',')[1];
+      }
+      return b64;
+    } catch (e) {
+      if (e && typeof e === 'object') e.scanCompress = true;
+      throw e;
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e) {} }
+      if (img) { try { img.src = ''; } catch (e) {} }
+      if (url) { try { URL.revokeObjectURL(url); } catch (e) {} }
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+    }
   }
   function scanNum(v) {
     if (v == null || v === '') return null;
@@ -3744,7 +3785,7 @@ const saveWinningNumber = window.saveWinningNumber;
       });
     }).then(function (data) { return scanApplyResult(data); })
     .catch(function (e) {
-      scanSay(scanOffline() ? OFFLINE_MSG : '❌ Scan မရပါ — internet စစ်ပြီး ပြန်ကြိုးစားပါ');
+      scanSay(scanOffline() ? OFFLINE_MSG : (e && e.scanCompress ? '❌ ပုံကြီးလွန်းတယ် — Photo ကနေ ရွေးပါ' : '❌ Scan မရပါ — internet စစ်ပြီး ပြန်ကြိုးစားပါ'));
       return false;
     });
   }
