@@ -3227,6 +3227,65 @@ async function scanCompressToB64(file) {
       if (canvas) { canvas.width = 0; canvas.height = 0; }
     }
 }
+
+/* Scan speed (Dec 14 measurements): binary JPEG upload (no base64 +33%),
+   90s timeout, one fast-fail retry, adaptive shrink only >140KB.
+   Falls back to legacy JSON if an old server answers 400. */
+function scanSpdB64ToBlob(b64){try{var bin=atob(b64),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new Blob([bytes],{type:'image/jpeg'});}catch(e){return null;}}
+function scanSpdBlobToB64(blob){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){var s=String(fr.result||''),i=s.indexOf(',');res(i>=0?s.slice(i+1):s);};fr.onerror=rej;fr.readAsDataURL(blob);});}
+function scanSpdMaybeShrink(blob){
+  if(!blob||blob.size<=140*1024||typeof createImageBitmap!=='function')return Promise.resolve(blob);
+  return createImageBitmap(blob).then(function(bmp){
+    return new Promise(function(res){
+      try{
+        var sc=Math.min(1,1024/Math.max(bmp.width,bmp.height));
+        var cv=document.createElement('canvas');
+        cv.width=Math.max(1,Math.round(bmp.width*sc));cv.height=Math.max(1,Math.round(bmp.height*sc));
+        cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+        if(bmp.close)bmp.close();
+        if(cv.toBlob)cv.toBlob(function(b){cv.width=cv.height=0;res(b&&b.size<blob.size?b:blob);},'image/jpeg',0.72);
+        else res(blob);
+      }catch(e){res(blob);}
+    });
+  }).catch(function(){return blob;});
+}
+function scanSpdPost(blob,app,headers,onRetry){
+  var base=(typeof window!=='undefined'&&window.SCAN_URL)||'https://bot.23ledger.com/scan';
+  var t0=Date.now();
+  function attempt(n,useJson){
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var timer=ctrl?setTimeout(function(){ctrl.abort();},90000):null;
+    var h={},k;for(k in (headers||{}))h[k]=headers[k];
+    var bodyP;
+    if(useJson){h['Content-Type']='application/json';bodyP=scanSpdBlobToB64(blob).then(function(b64){return JSON.stringify({image_b64:b64,app:app});});}
+    else{h['Content-Type']='image/jpeg';bodyP=Promise.resolve(blob);}
+    return bodyP.then(function(body){
+      return fetch(useJson?base:base+(base.indexOf('?')>=0?'&':'?')+'app='+app,{method:'POST',headers:h,body:body,signal:ctrl?ctrl.signal:undefined});
+    }).then(function(res){
+      if(timer)clearTimeout(timer);
+      return res.json().catch(function(){return null;}).then(function(d){
+        if(res.ok&&d&&Array.isArray(d.lines))return d;
+        if(!useJson&&res.status===400)return attempt(n,true);
+        var err=new Error('scan-service');err.scanStatus=res.status;
+        err.scanCode=d&&d.code;err.scanMsg=d&&d.error;
+        err.scanTransient=(res.status===422&&(!err.scanCode||err.scanCode==='transient'));
+        throw err;
+      });
+    }).catch(function(e){
+      if(timer)clearTimeout(timer);
+      if(e&&e.name==='AbortError'){var te=new Error('scan-timeout');te.scanMsg='❌ Scan ကြာနေတယ် — လိုင်းနှေးလို့ ဖြစ်နိုင်တယ်၊ ပြန်ကြိုးစားပါ';throw te;}
+      var transient=e&&(e.scanTransient||!e.scanStatus);
+      if(transient&&n===0&&Date.now()-t0<25000){
+        if(onRetry)try{onRetry();}catch(_){}
+        return new Promise(function(r){setTimeout(r,1200);}).then(function(){return attempt(1,useJson);});
+      }
+      if(e&&!e.scanMsg)e.scanMsg='❌ Scan မရပါ — လိုင်းစစ်ပြီး ပြန်ကြိုးစားပါ';
+      throw e;
+    });
+  }
+  return attempt(0,false);
+}
+
 async function boardScanFile(file, presetB64) {
     // presetB64: in-page camera frame, already canvas max1280 JPEG 0.8.
     if (!file && !presetB64) return;
@@ -3234,23 +3293,19 @@ async function boardScanFile(file, presetB64) {
     scanSetBusy(true);
     showScanInfo('⏳ Scan ဖတ်နေတယ်…');
     try {
-        const image_b64 = presetB64 || await scanCompressToB64(file);
+        let image_b64 = presetB64 || await scanCompressToB64(file);
         const headers = { 'Content-Type': 'application/json' };
         try {
             const tok = (pb && typeof pb.getToken === 'function') ? pb.getToken() : null;
             if (tok) headers['Authorization'] = tok; // raw PB token, same as pb.js _req
         } catch (e) { /* no token — server decides */ }
-        const url = (typeof window !== 'undefined' && window.SCAN_URL) || 'https://bot.23ledger.com/scan';
-        let res;
-        try {
-            res = await fetch(url, {
-                method: 'POST', headers,
-                body: JSON.stringify({ image_b64, app: '2d' }),
-            });
-        } catch (e) { showScanInfo('❌ Scan မရပါ — လိုင်းစစ်ပါ'); return; }
-        if (!res.ok) { showScanInfo('❌ Scan မရပါ (' + res.status + ')'); return; }
         let data = null;
-        try { data = await res.json(); } catch (e) { /* handled below */ }
+        try {
+            let blob = scanSpdB64ToBlob(image_b64);
+            if (blob) { const shrunk = await scanSpdMaybeShrink(blob); if (shrunk !== blob) { blob = shrunk; image_b64 = await scanSpdBlobToB64(blob); } }
+            if (!blob) throw new Error('no jpeg');
+            data = await scanSpdPost(blob, '2d', headers, function () { showScanInfo('⏳ လိုင်းနှေးနေတယ် — ပြန်ကြိုးစားနေတယ်…'); });
+        } catch (e) { showScanInfo((e && e.scanMsg) || '❌ Scan မရပါ — လိုင်းစစ်ပါ'); return; }
         const lines = (data && Array.isArray(data.lines))
             ? data.lines.map((s) => String(s).trim()).filter(Boolean) : [];
         if (!lines.length) { showScanInfo('❌ စာမတွေ့ပါ — ပြန်ရိုက်ပါ'); return; }
