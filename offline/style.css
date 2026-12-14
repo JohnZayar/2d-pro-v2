@@ -911,3 +911,58 @@ tr.win-row td { background: rgba(250,204,21,.15); }
     flex: 0 1 auto; min-height: 0;
     max-height: 14vh; max-height: 14dvh; overflow-y: auto;
 }
+
+/* Board overlap fix v71 (Pho Dec 14 22:07 — preview row half-hidden
+   under Total, status cut off at bottom): blue board+preview shrinks and
+   scrolls INSIDE, yellow Total+buttons always visible, green status
+   fully visible at the bottom inside the card. Total is no longer
+   sticky over the rows: rows live in .brows (only preview scroller),
+   Total is a fixed sibling below it. The 24dvh preview floor is gone —
+   textarea/preview/status all shrink (min-height:0) so their sum can
+   never push the status past the card bottom. */
+#boardModal { box-sizing: border-box; }
+#boardModal .sheet {
+    box-sizing: border-box; width: 100%; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+    height: 100vh; height: 100dvh; height: 100svh;
+    max-height: 100vh; max-height: 100dvh; max-height: 100svh;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+#boardModal .sheet > * { min-height: 0; min-width: 0; }
+#boardModal .sheet h2, #boardModal .board-player-row { flex: 0 0 auto; }
+#boardModal .board-player-row { position: relative; z-index: 6; }
+#boardModal .board-textarea-wrap { flex: 1 1 0; min-height: 56px; overflow: hidden; }
+#boardModal .board-scan-textwrap, #boardModal .board-scan-photowrap { min-height: 0; min-width: 0; }
+#boardModal .board-scan-photowrap { max-height: 100%; overflow: auto; }
+#boardModal .board-scan-photo { min-height: 0; }
+#boardModal .board-preview {
+    flex: 0 1 auto; min-height: 0;
+    max-height: 42vh; max-height: 42dvh;
+    display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden; padding: 0;
+}
+#boardModal .board-preview[hidden] { display: none; }
+#boardModal .board-preview .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 8px 12px 4px; -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview > .bline { flex: 0 0 auto; }
+#boardModal .board-preview .bline .tx { flex: 1 1 auto; min-width: 0; }
+#boardModal .board-preview .bline.total {
+    flex: 0 0 auto; position: static; margin: 0;
+    padding: 6px 12px 8px; border-top: 1px dashed #888;
+    background: var(--card);
+}
+#boardModal .board-btns { flex: 0 0 auto; }
+#boardModal #scanChoice { flex: 0 0 auto; min-height: 0; min-width: 0; }
+#boardModal #scanStatus {
+    flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box;
+    max-height: 18vh; max-height: 18dvh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word;
+    white-space: normal; padding: 2px 2px 0;
+    -webkit-overflow-scrolling: touch;
+}
+
