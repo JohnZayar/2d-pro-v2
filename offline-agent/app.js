@@ -1,5 +1,5 @@
 /**
- * app.js — 2D Agent Offline v1.0.30
+ * app.js — 2D Agent Offline v1.0.33
  * Fully offline: IndexedDB on this phone is the ONLY data store.
  * No server, no sync, nothing ever sent anywhere. License key + PIN
  * replaces login (same ECDSA P-256 scheme as 2D Master Offline v24,
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.32';
+const APP_VERSION = '1.0.33';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -3712,7 +3712,7 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     var open = c.style.display !== 'flex';
     c.style.display = open ? 'flex' : 'none';
   });
-  on('scanCamBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanCam'); if (sf) sf.click(); });
+  on('scanCamBtn', 'click', function () { hideScanChoice(); openScanCamera(); }); // in-page; falls back to #scanCam itself
   on('scanPhotoBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanFile'); if (sf) sf.click(); });
   on('scanChoiceClose', 'click', hideScanChoice);
 
@@ -3819,12 +3819,13 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     scanSay(msg);
     return true;
   }
-  function scanHandleFile(file) {
-    if (!file) return Promise.resolve(false);
+  function scanHandleFile(file, presetB64) {
+    // presetB64: in-page camera frame, already canvas max1280 JPEG 0.8.
+    if (!file && !presetB64) return Promise.resolve(false);
     if (scanOffline()) { scanSay(OFFLINE_MSG); return Promise.resolve(false); }
     scanSay('📷 Scan လုပ်နေတယ်… ခဏ စောင့်ပါ');
     var scanB64 = null;
-    return scanCompress(file).then(function (b64) { scanB64 = b64;
+    return (presetB64 ? Promise.resolve(presetB64) : scanCompress(file)).then(function (b64) { scanB64 = b64;
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 60000) : null;
       return fetch(window.SCAN_URL || 'https://bot.23ledger.com/scan', {
@@ -3847,5 +3848,88 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
   on('scanCam', 'change', onScanFileChange);
   window.scanApplyResult = scanApplyResult; // harness + console
   window.scanHandleFile = scanHandleFile;
+  window.scanHandleB64 = function (b64) { return scanHandleFile(null, b64); };
+/* In-page camera (Dec 14 2026): 📷 ကင်မရာ opens getUserMedia INSIDE the
+   page — the capture=environment intent launches the camera app and
+   MIUI kills low-memory Chrome behind it, losing the photo (gallery
+   worked). Frame -> canvas max 1280 JPEG 0.8 -> the same scan flow as
+   a picked file. getUserMedia missing/denied, or stale cached HTML
+   without the modal, falls back to the old capture input with a
+   Burmese note. Tracks stop on capture AND on ပိတ်မည်. Null-safe on(). */
+var scanCamStream = null;
+var scanCamBusy = false;
+function scanCamShotBtn(enabled) {
+    var b = document.getElementById('scanCamShot');
+    if (b) b.disabled = !enabled;
+}
+function scanCamStop() {
+    if (scanCamStream) {
+        try { scanCamStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+        scanCamStream = null;
+    }
+    var v = document.getElementById('scanCamVideo');
+    if (v) { try { v.pause(); } catch (e) {} try { v.srcObject = null; } catch (e) {} }
+    var m = document.getElementById('scanCamModal');
+    if (m) { m.hidden = true; m.style.display = 'none'; }
+    scanCamShotBtn(false);
+}
+function scanCamFallback() {
+    scanCamStop();
+    scanSay('⚠️ ကင်မရာ တိုက်ရိုက်ဖွင့်မရပါ — ကင်မရာ app နဲ့ ရိုက်ပါ');
+    var inp = document.getElementById('scanCam');
+    if (inp) inp.click();
+}
+async function openScanCamera() {
+    if (scanCamBusy || scanCamStream) return;
+    var modal = document.getElementById('scanCamModal');
+    var video = document.getElementById('scanCamVideo');
+    if (!modal || !video || typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') { scanCamFallback(); return; }
+    scanCamBusy = true;
+    var stream = null;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch (e) { stream = null; }
+    scanCamBusy = false;
+    if (!stream) { scanCamFallback(); return; }
+    scanCamStream = stream;
+    scanCamShotBtn(false); // enabled on canplay, once frames really flow
+    modal.hidden = false; modal.style.display = 'flex';
+    try { video.srcObject = stream; } catch (e) {}
+    try { var p = video.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+}
+async function scanCamTakeShot() {
+    var video = document.getElementById('scanCamVideo');
+    var w0 = video ? (video.videoWidth || 0) : 0;
+    var h0 = video ? (video.videoHeight || 0) : 0;
+    if (!video || !w0 || !h0) return; // shot stays disabled until canplay
+    scanCamShotBtn(false);
+    var scale = Math.min(1, 1280 / Math.max(w0, h0));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w0 * scale));
+    canvas.height = Math.max(1, Math.round(h0 * scale));
+    var b64 = null;
+    try {
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (typeof canvas.toBlob === 'function') {
+            var blob = await new Promise(function (res) { try { canvas.toBlob(res, 'image/jpeg', 0.8); } catch (e) { res(null); } });
+            if (blob) b64 = await new Promise(function (res) {
+                var fr = new FileReader();
+                fr.onload = function () { var s = String(fr.result || ''), i = s.indexOf(','); res(i >= 0 ? s.slice(i + 1) : null); };
+                fr.onerror = function () { res(null); };
+                fr.readAsDataURL(blob);
+            });
+        }
+        if (!b64) { var du = canvas.toDataURL('image/jpeg', 0.8); if (du && du.indexOf(',') >= 0) b64 = du.split(',')[1]; }
+    } catch (e) { b64 = null; }
+    canvas.width = 0; canvas.height = 0;
+    scanCamStop(); // tracks off before the scan POST — never held open
+    if (!b64) { scanSay('❌ ပုံရိုက်မရပါ — ပြန်ကြိုးစားပါ'); return; }
+    window.scanHandleB64(b64);
+}
+on('scanCamVideo', 'canplay', function () { if (scanCamStream) scanCamShotBtn(true); });
+on('scanCamShot', 'click', scanCamTakeShot);
+on('scanCamClose', 'click', scanCamStop);
+if (typeof window !== 'undefined') { window.openScanCamera = openScanCamera; window.scanCamStop = scanCamStop; }
+
 })();
 
