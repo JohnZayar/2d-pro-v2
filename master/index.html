@@ -83,6 +83,60 @@ window.addEventListener('load', () => {
 #modal-board #boardLineCheck{flex:0 1 auto;min-height:24vh;min-height:24dvh;max-height:40vh;max-height:40dvh;overflow-y:auto}
 #modal-board .btn-grid{grid-template-columns:repeat(3,1fr)}
 #modal-board #boardScanInfo{flex:0 1 auto;min-height:0;max-height:14vh;max-height:14dvh;overflow-y:auto}
+/* Board overlap fix v252 (Pho Dec 14 22:07 — preview row half-hidden
+   under Total, status cut off at bottom): blue board+preview shrinks and
+   scrolls INSIDE, yellow Total+buttons always visible, green status
+   fully visible at the bottom inside the card. Total is no longer
+   sticky over the rows: rows live in .brows (only preview scroller),
+   Total is a fixed sibling below it. The 24dvh preview floor is gone —
+   textarea/preview/status all shrink (min-height:0) so their sum can
+   never push the status past the card bottom. */
+#modal-board { box-sizing: border-box; }
+#modal-board .sheet {
+    box-sizing: border-box; width: 100%; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+    height: 100vh; height: 100dvh; height: 100svh;
+    max-height: 100vh; max-height: 100dvh; max-height: 100svh;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+#modal-board .sheet > * { min-height: 0; min-width: 0; }
+#modal-board .sheet h2, #modal-board #boardTargetWrap { flex: 0 0 auto; }
+#modal-board #boardTargetWrap { position: relative; z-index: 6; }
+#modal-board #boardScanSplit { flex: 1 1 0; min-height: 56px; overflow: hidden; }
+#modal-board .board-scan-textwrap, #modal-board .board-scan-photowrap { min-height: 0; min-width: 0; }
+#modal-board .board-scan-photowrap { max-height: 100%; overflow: auto; }
+#modal-board .board-scan-photo { min-height: 0; }
+#modal-board #boardLineCheck {
+    flex: 0 1 auto; min-height: 0;
+    max-height: 42vh; max-height: 42dvh;
+    display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden; padding: 0;
+}
+#modal-board #boardLineCheck[hidden] { display: none; }
+#modal-board #boardLineCheck .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 8px 12px 4px; -webkit-overflow-scrolling: touch;
+}
+#modal-board #boardLineCheck > .bline { flex: 0 0 auto; }
+#modal-board #boardLineCheck .bline .tx { flex: 1 1 auto; min-width: 0; }
+#modal-board #boardLineCheck .bline.total {
+    flex: 0 0 auto; position: static; margin: 0;
+    padding: 6px 12px 8px; border-top: 1px dashed #888;
+    background: var(--card,#1a2233);
+}
+#modal-board .btn-grid { flex: 0 0 auto; }
+#modal-board #boardScanChooser { flex: 0 0 auto; min-height: 0; min-width: 0; }
+#modal-board #boardScanInfo {
+    flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box;
+    max-height: 18vh; max-height: 18dvh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word;
+    white-space: normal; padding: 2px 2px 0;
+    -webkit-overflow-scrolling: touch;
+}
+
 </style>
 </head>
 <body>
@@ -420,7 +474,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v251</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v252</b></div>
       </section>
     </main>
   </div>
@@ -612,6 +666,6 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v251"></script>
+<script type="module" src="app.js?v=v252"></script>
 </body>
 </html>
