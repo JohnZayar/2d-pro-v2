@@ -442,7 +442,7 @@ export function expandReverseFormula(formulaText) {
  */
 function splitCombinedFormula(line) {
     // Note: ခွေပူး variants must come FIRST so overlap logic keeps them as single units
-    const keywords = ['ထိုင်းနက္ခတ်', 'နက္ခတ်', 'ညီအစ်ကို', 'အခွေအပူးပါ', 'အခွေအပူး', 'ခွေပူးပါ', 'ခွေအပူး', 'အခွေပူး', 'ခွေပူး', 'ဘရိတ်', 'ပွင့်', 'Bk', 'bk', 'BK', 'ထိပ်', 'နောက်', 'ပတ်', 'အပါ', 'ပါ', 'အပူး', 'ပူး', 'အခွေ', 'ခွေ', 'စုံမ', 'မစုံ', 'စုံကပ်', 'မကပ်'];
+    const keywords = ['ထိုင်းနက္ခတ်', 'နက္ခတ်', 'ညီအစ်ကို', 'အခွေအပူးပါ', 'အခွေပူးပါ', 'အခွေအပူး', 'ခွေပူးပါ', 'ခွေအပူး', 'အခွေပူး', 'ခွေပူး', 'ဘရိတ်', 'ပွင့်', 'Bk', 'bk', 'BK', 'ထိပ်', 'နောက်', 'ပတ်', 'အပါ', 'ပါ', 'အပူး', 'ပူး', 'အခွေ', 'ခွေ', 'စုံမ', 'မစုံ', 'စုံကပ်', 'မကပ်'];
     // Find all keyword occurrences
     const positions = [];
     for (const kw of keywords) {
@@ -491,7 +491,7 @@ function splitCombinedFormula(line) {
  * Parse a single board line into [{ number, amount }, ...].
  * Returns [] when the line cannot be parsed.
  */
-export function parseLine(line) {
+function _parseLineRaw(line) {
     const results = [];
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
@@ -509,7 +509,7 @@ export function parseLine(line) {
             const bareR = lastNorm.match(/^[rR][\s.]*([\d]+)$/);
             const headText = phys.slice(0, -1).join('\n');
             if (bareR) {
-                const headItems = parseLine(headText);
+                const headItems = _parseLineRaw(headText);
                 const rAmt = parseInt(bareR[1], 10);
                 const headOk = headItems.length > 0
                     && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0);
@@ -545,7 +545,7 @@ export function parseLine(line) {
                 }
             }
             // Fallback: parse each physical line on its own.
-            for (const p of phys) results.push(...parseLine(p));
+            for (const p of phys) results.push(..._parseLineRaw(p));
             return results;
         }
     }
@@ -653,7 +653,7 @@ export function parseLine(line) {
     // dash, space, or jammed ("57ပါ...") all list the digits, like the
     // plain multi-digit အပါ ("2/3/4ပါ3000" = 57). Single digit keeps the
     // old paPoo reading below (identical result).
-    const multiPaPoo = convertedLine.match(/^([\d][\d\s*\/,\.\-]*?)\s*(?:အပါ|ပါ|ပတ်)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    const multiPaPoo = convertedLine.match(/^([\d][\d\s*\/,\.\-]*?)\s*(?:အပါ|ပါ|ပတ်)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (multiPaPoo) {
         const digits = multiPaPoo[1].replace(/[^\d]/g, '').split('');
         const amt = parseInt(multiPaPoo[2], 10);
@@ -691,7 +691,7 @@ export function parseLine(line) {
     // own, so plain lists ("12-34-5000", "55-5000-66-3000") never split.
     const extraNum = convertedLine.match(/^(.+?[\d])\s*[-\s]\s*(\d{2})\s*[-=\s]\s*(\d{3,})$/);
     if (extraNum && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ဘ|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(extraNum[1])) {
-        const headItems = parseLine(extraNum[1].trim());
+        const headItems = _parseLineRaw(extraNum[1].trim());
         if (headItems.length > 0
             && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0)) {
             results.push(...headItems);
@@ -755,7 +755,7 @@ export function parseLine(line) {
                     if (/^\d+$/.test(pp) && (inheritKw || inheritAmt)) {
                         pp = pp + '-' + (inheritKw ? inheritKw + '-' : '') + inheritAmt;
                     }
-                    const sub = parseLine(pp);
+                    const sub = _parseLineRaw(pp);
                     // Batch fix (Nov 3, FIX A): a slash-separated group WITHOUT
                     // its own amount inherits the line's amount (the last
                     // part's trailing amount). Previously such a group silently
@@ -781,7 +781,7 @@ export function parseLine(line) {
     if (convertedLine.includes('*')) {
         const starParts = convertedLine.split('*').map((p) => p.trim()).filter((p) => p.length > 0);
         if (starParts.length >= 2) {
-            const partItems = starParts.map((p) => parseLine(p));
+            const partItems = starParts.map((p) => _parseLineRaw(p));
             const allReal = partItems.every((its) => its.length > 0
                 && its.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) >= 100));
             if (allReal) {
@@ -803,10 +803,10 @@ export function parseLine(line) {
             const left = convertedLine.slice(0, idx).trim();
             const right = convertedLine.slice(idx + 1).trim();
             if (!left || !right || /^\d+$/.test(right)) continue;
-            if (!/(?:\d{3,}|အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/.test(left)) continue;
-            const leftItems = parseLine(left);
+            if (!/(?:\d{3,}|အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/.test(left)) continue;
+            const leftItems = _parseLineRaw(left);
             if (!isRealBet(leftItems)) continue;
-            const rightItems = parseLine(right);
+            const rightItems = _parseLineRaw(right);
             if (!isRealBet(rightItems)) continue;
             return [...leftItems, ...rightItems];
         }
@@ -817,7 +817,7 @@ export function parseLine(line) {
     // XX once). Same interleaved order as the plain အပါ expansion, just
     // without the dedup. Must run before splitCombinedFormula, which used
     // to cut this into "Xပါ<amt>" + a second amount-0 set (39 numbers).
-    const paPoo = convertedLine.match(/^(\d)\s*(?:အပါ|ပါ)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    const paPoo = convertedLine.match(/^(\d)\s*(?:အပါ|ပါ)[\s=\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (paPoo) {
         const d = paPoo[1];
         const amt = parseInt(paPoo[2], 10);
@@ -851,7 +851,7 @@ export function parseLine(line) {
 
     // Pho Dec 12: "7654ခွေ5000အပူးပါ" = ခွေပူး (perms + doubles, 16 numbers).
     // Must run before splitCombinedFormula, which cut it into pieces (89 numbers).
-    const khwePoo = convertedLine.match(/^([\d][\d.,\-\/*]*)\s*(?:အခွေ|ခွေ)\s*[=\s\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|အပူးယူ)$/);
+    const khwePoo = convertedLine.match(/^([\d][\d.,\-\/*]*)\s*(?:အခွေ|ခွေ)\s*[=\s\-]*(\d{3,})\s*(?:အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ)$/);
     if (khwePoo) {
         const uniq = Array.from(new Set(khwePoo[1].replace(/[^\d]/g, '').split('')));
         const amt = parseInt(khwePoo[2], 10);
@@ -884,7 +884,7 @@ export function parseLine(line) {
         const bareKwStart = /^(ထိပ်|နောက်|အပါ|ပါ|ပတ်|အခွေ|ခွေ|ဘရိတ်|ပွင့်|စုံကပ်|မကပ်)/;
         if (tokens.length >= 2 && !tokens.slice(1).some((t) => bareKwStart.test(t))) {
             const groupItems = (g) => {
-                const its = parseLine(g);
+                const its = _parseLineRaw(g);
                 return (its.length > 0 && its.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) >= 100)) ? its : null;
             };
             const memo = new Map();
@@ -964,7 +964,7 @@ export function parseLine(line) {
         const lineAmtM = convertMyanmarNumbers(convertedLine).match(/(\d+)\s*$/);
         const lineAmt = lineAmtM ? parseInt(lineAmtM[1], 10) : 0;
         for (const part of cParts) {
-            const sub = parseLine(part);
+            const sub = _parseLineRaw(part);
             if (lineAmt > 0) {
                 sub.forEach((it) => { if (Number(it.amount) === 0) it.amount = lineAmt; });
             }
@@ -1191,6 +1191,15 @@ export function parseLine(line) {
  * the physical lines with '\n' (parseLine understands the joined form)
  * and lineIdxs are the original 0-based line indexes.
  */
+// Pho Dec 14 (v31): ပူးပါ = အပူးပါ (alias above). Guard: any line whose
+// expansion contains an @0 (or negative) amount item is INVALID whole —
+// green-but-wrong protection, never silently drop the @0 tail.
+export function parseLine(line) {
+    const items = _parseLineRaw(line);
+    if (items.some((it) => !(Number(it.amount) > 0))) return [];
+    return items;
+}
+
 export function boardLineGroups(text) {
     const lines = (text || '').split('\n');
     const groups = [];
@@ -1236,7 +1245,7 @@ export function boardLineGroups(text) {
 export function parseBoard(text) {
     const out = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = parseLine(g.text);
+        const parsed = _parseLineRaw(g.text);
         for (const p of parsed) out.push(p);
     }
     return out;
@@ -1249,7 +1258,7 @@ export function parseBoard(text) {
 export function parseBoardWithSource(text) {
     const out = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = parseLine(g.text);
+        const parsed = _parseLineRaw(g.text);
         for (const p of parsed) out.push({ ...p, formula_text: g.text });
     }
     return out;
@@ -1265,7 +1274,7 @@ export function parseBoardReport(text) {
     const items = [];
     const invalidLines = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = parseLine(g.text);
+        const parsed = _parseLineRaw(g.text);
         if (parsed.length > 0) {
             for (const p of parsed) items.push({ ...p, formula_text: g.text, line_idx: g.lineIdxs[0], line_idxs: g.lineIdxs });
         } else {
