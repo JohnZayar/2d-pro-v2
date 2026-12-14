@@ -2213,6 +2213,7 @@ window.clearBoard = function clearBoard() {
     if (ta) ta.value = '';
     const box = $('boardPreview');
     if (box) box.hidden = true;
+    hideScanInfo();
     updateBoardPreview();
 };
 
@@ -3095,3 +3096,149 @@ window.resetAgentApp = async function resetAgentApp() {
         if (nx && nx.classList.contains('vx-row')) nx.hidden = !nx.hidden;
     });
 })();
+
+/* ================= 📷 Scan (v178, DESIGN.md Dec 14) =================
+   Chooser -> camera/gallery -> compress max 1600px JPEG -> POST /scan ->
+   lines APPEND to board textarea (editable) + written-total cross-check.
+   NEVER auto-saves: user checks/edits, taps save himself. */
+/** Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
+function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
+function scanInfoEl() { return document.getElementById('boardScanInfo'); }
+function showScanInfo(text) {
+    const el = scanInfoEl();
+    if (el) { el.textContent = text; el.hidden = false; el.style.display = ''; }
+}
+function hideScanInfo() {
+    const el = scanInfoEl();
+    if (el) { el.hidden = true; el.style.display = 'none'; }
+}
+function scanSetBusy(busy) {
+    const btn = document.getElementById('boardScan');
+    if (btn) { btn.disabled = !!busy; btn.textContent = busy ? '⏳ Scan…' : '📷 Scan'; }
+}
+async function scanCompressToB64(file) {
+    // Primary: decode + canvas scale to max 1600px, JPEG q0.85.
+    try {
+        let bmp = null, img = null, url = null;
+        if (typeof createImageBitmap === 'function') {
+            try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; }
+        }
+        if (!bmp) {
+            url = URL.createObjectURL(file);
+            img = new Image();
+            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+        }
+        const src = bmp || img;
+        const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
+        if (!w0 || !h0) throw new Error('no size');
+        const scale = Math.min(1, 1600 / Math.max(w0, h0));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w0 * scale));
+        canvas.height = Math.max(1, Math.round(h0 * scale));
+        canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+        if (url) URL.revokeObjectURL(url);
+        if (bmp && bmp.close) bmp.close();
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        if (!dataUrl || dataUrl.indexOf(',') < 0) throw new Error('no jpeg');
+        return dataUrl.split(',')[1];
+    } catch (e) {
+        // Fallback (decode/canvas unavailable): send original bytes as-is.
+        const buf = await file.arrayBuffer();
+        let bin = '';
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(bin);
+    }
+}
+async function boardScanFile(file) {
+    if (!file) return;
+    if (file.type && file.type.indexOf('image/') !== 0) { showScanInfo('❌ ပုံမဟုတ်ပါ'); return; }
+    scanSetBusy(true);
+    showScanInfo('⏳ Scan ဖတ်နေတယ်…');
+    try {
+        const image_b64 = await scanCompressToB64(file);
+        const headers = { 'Content-Type': 'application/json' };
+        try {
+            const tok = (pb && typeof pb.getToken === 'function') ? pb.getToken() : null;
+            if (tok) headers['Authorization'] = tok; // raw PB token, same as pb.js _req
+        } catch (e) { /* no token — server decides */ }
+        const url = (typeof window !== 'undefined' && window.SCAN_URL) || 'https://bot.23ledger.com/scan';
+        let res;
+        try {
+            res = await fetch(url, {
+                method: 'POST', headers,
+                body: JSON.stringify({ image_b64, app: '2d' }),
+            });
+        } catch (e) { showScanInfo('❌ Scan မရပါ — လိုင်းစစ်ပါ'); return; }
+        if (!res.ok) { showScanInfo('❌ Scan မရပါ (' + res.status + ')'); return; }
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* handled below */ }
+        const lines = (data && Array.isArray(data.lines))
+            ? data.lines.map((s) => String(s).trim()).filter(Boolean) : [];
+        if (!lines.length) { showScanInfo('❌ စာမတွေ့ပါ — ပြန်ရိုက်ပါ'); return; }
+        const ta = document.getElementById('boardTextarea');
+        if (!ta) { showScanInfo('❌ Board မတွေ့ပါ'); return; }
+        // Append (never replace, never auto-save) — user edits then saves himself.
+        ta.value = (ta.value && ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + lines.join('\n');
+        try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+        try { updateBoardPreview(); } catch (e) {}
+        // Written-total cross-check: slip total vs parsed total of scanned lines.
+        let scanTotal = 0, parsedAny = false;
+        for (const line of lines) {
+            try {
+                const parsed = parseLine(line);
+                if (parsed && parsed.length) {
+                    parsedAny = true;
+                    scanTotal += parsed.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                }
+            } catch (e) { /* red line shows in preview; total is best-effort */ }
+        }
+        const fmt = (n) => { try { return formatMoney(n); } catch (e) { return String(n); } };
+        const wt = (data && data.written_total != null && data.written_total !== '')
+            ? Number(data.written_total) : null;
+        let msg;
+        if (wt != null && isFinite(wt)) {
+            msg = '📷 စာရွက်စုစုပေါင်း: ' + fmt(wt) + ' · Scan စုစုပေါင်း: ' + fmt(scanTotal)
+                + (parsedAny && wt === scanTotal ? ' ✅ တူတယ်' : ' ⚠️ မတူပါ — စစ်ပါ');
+        } else {
+            msg = '📷 စာရွက်စုစုပေါင်း မတွေ့ပါ · Scan စုစုပေါင်း: ' + fmt(scanTotal) + ' — စစ်ပါ';
+        }
+        const unc = (data && Array.isArray(data.uncertain)) ? data.uncertain.filter(Boolean) : [];
+        if (unc.length) msg += ' · ⚠️ မသေချာ: ' + unc.join(', ');
+        showScanInfo('⚠️ မူရင်းနဲ့စစ်ပြီးမှ Save ပါ။ '+msg);
+    } catch (e) {
+        showScanInfo('❌ ပုံဖတ်မရပါ — ပြန်ကြိုးစားပါ');
+    } finally {
+        scanSetBusy(false);
+    }
+}
+if (typeof window !== 'undefined') window.boardScanFile = boardScanFile;
+// Null-safe wiring (version-skew guard): stale cached HTML may lack these.
+on('boardScan', 'click', () => {
+    const ch = document.getElementById('boardScanChooser');
+    if (ch) { ch.hidden = !ch.hidden; ch.style.display = ch.hidden ? 'none' : ''; }
+});
+on('boardScanCamera', 'click', () => {
+    const ch = document.getElementById('boardScanChooser');
+    if (ch) { ch.hidden = true; ch.style.display = 'none'; }
+    const inp = document.getElementById('boardScanCameraInput');
+    if (inp) inp.click();
+});
+on('boardScanGallery', 'click', () => {
+    const ch = document.getElementById('boardScanChooser');
+    if (ch) { ch.hidden = true; ch.style.display = 'none'; }
+    const inp = document.getElementById('boardScanGalleryInput');
+    if (inp) inp.click();
+});
+on('boardScanCameraInput', 'change', (e) => {
+    const f = e.target && e.target.files && e.target.files[0];
+    if (e.target) e.target.value = '';
+    boardScanFile(f);
+});
+on('boardScanGalleryInput', 'change', (e) => {
+    const f = e.target && e.target.files && e.target.files[0];
+    if (e.target) e.target.value = '';
+    boardScanFile(f);
+});
