@@ -884,3 +884,30 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 }
 #boardModal .board-btns button { padding: 13px 2px; font-size: 14px; white-space: nowrap; }
 #boardModal #scanChoice, #boardModal #scanStatus { flex: 0 0 auto; }
+
+/* v70 (Pho Dec 14 21:29 — Save beside the person picker at top-right;
+   preview squeezed to one line): Save moved from the bottom row to
+   beside the picker, same onclick saveBoard() handler, so old cached
+   HTML/JS either way still saves. Bottom row = 3 buttons. Preview floor
+   24dvh when visible — scan warnings/buttons can never squeeze it tiny;
+   the textarea shrinks instead (min 72px). Preview scrolls inside,
+   Total stays sticky. */
+#boardModal .board-top-row { display: flex; gap: 8px; align-items: stretch; }
+#boardModal #boardPlayerFieldWrap { flex: 1 1 auto; min-width: 0; }
+#boardModal .board-save-top {
+    flex: 0 0 auto; min-width: 96px; padding: 0 16px; font-size: 16px;
+    font-weight: 700; white-space: nowrap; border: none; border-radius: 10px;
+    cursor: pointer; color: #fff;
+    background: linear-gradient(135deg, #0284c7, #0369a1);
+    box-shadow: 0 4px 12px rgba(2,132,199,.4);
+}
+#boardModal .board-textarea-wrap { min-height: 72px; }
+#boardModal .board-preview {
+    flex: 0 1 auto; min-height: 24vh; min-height: 24dvh;
+    max-height: 40vh; max-height: 40dvh; overflow-y: auto;
+}
+#boardModal .board-btns { grid-template-columns: repeat(3, 1fr); }
+#boardModal #scanStatus {
+    flex: 0 1 auto; min-height: 0;
+    max-height: 14vh; max-height: 14dvh; overflow-y: auto;
+}
