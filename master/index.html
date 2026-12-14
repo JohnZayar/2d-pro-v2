@@ -69,6 +69,20 @@ window.addEventListener('load', () => {
 #modal-board .btn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:0 0 auto;margin-top:10px}
 #modal-board .btn-grid .btn{min-width:0;padding:13px 2px;font-size:14px;white-space:nowrap}
 #modal-board #boardScanChooser,#modal-board #boardScanInfo{flex:0 0 auto}
+/* Board Save-top v251 (Pho Dec 14 21:29 — Save beside the person picker
+   at top-right; preview squeezed to one line): Save moved from the bottom
+   row to beside the picker, same id boardSave + same handler, so old
+   cached HTML/JS either way still saves. Bottom row = 3 buttons.
+   Preview floor 24dvh when visible — scan warnings/buttons can never
+   squeeze it tiny; the textarea shrinks instead (min 72px). Preview
+   scrolls inside, Total stays sticky. Inline, no style.css upload. */
+#modal-board .board-top-row{display:flex;gap:8px;align-items:stretch}
+#modal-board #boardTargetFieldWrap{flex:1 1 auto;min-width:0;position:relative}
+#modal-board .board-save-top{flex:0 0 auto;min-width:96px;padding:0 16px;font-size:16px;font-weight:700;white-space:nowrap;border-radius:10px}
+#modal-board #boardScanSplit{min-height:72px}
+#modal-board #boardLineCheck{flex:0 1 auto;min-height:24vh;min-height:24dvh;max-height:40vh;max-height:40dvh;overflow-y:auto}
+#modal-board .btn-grid{grid-template-columns:repeat(3,1fr)}
+#modal-board #boardScanInfo{flex:0 1 auto;min-height:0;max-height:14vh;max-height:14dvh;overflow-y:auto}
 </style>
 </head>
 <body>
@@ -406,7 +420,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v250</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v251</b></div>
       </section>
     </main>
   </div>
@@ -438,9 +452,12 @@ window.addEventListener('load', () => {
            the board's person list shows akan in orange in the open panel. -->
       <div class="field" id="boardTargetWrap"><label>ထိုးသား</label>
         <select id="boardTarget" hidden></select>
-        <div class="entry-player-fieldwrap" id="boardTargetFieldWrap">
-          <button type="button" id="boardTargetField" class="field-input player-select">-- လူ ရွေးပါ -- ▾</button>
-          <div id="boardTargetPanel" class="player-panel" hidden></div>
+        <div class="board-top-row">
+          <div class="entry-player-fieldwrap" id="boardTargetFieldWrap">
+            <button type="button" id="boardTargetField" class="field-input player-select">-- လူ ရွေးပါ -- ▾</button>
+            <div id="boardTargetPanel" class="player-panel" hidden></div>
+          </div>
+          <button id="boardSave" class="btn green board-save-top" type="button">💾 Save</button>
         </div>
       </div>
       <div class="field board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardText" inputmode="none" placeholder="ဥပမာ:&#10;12=500&#10;6ထိပ်7000&#10;34567ခွေ"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div></div>
@@ -449,7 +466,6 @@ window.addEventListener('load', () => {
         <button id="boardClearAll" class="btn gray">အကုန်ဖျက်</button>
         <button id="boardPaste" class="btn gray">Paste</button>
         <button id="boardScan" class="btn gray" type="button">📷 Scan</button>
-        <button id="boardSave" class="btn green">သိမ်းမည်</button>
       </div>
       <div id="boardScanChooser" class="board-scan-chooser" hidden>
         <button id="boardScanCamera" type="button">📷 ကင်မရာ</button>
@@ -596,6 +612,6 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v250"></script>
+<script type="module" src="app.js?v=v251"></script>
 </body>
 </html>
