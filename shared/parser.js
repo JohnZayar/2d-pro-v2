@@ -586,6 +586,25 @@ function _parseLineRaw(line) {
     convertedLine = convertedLine
         .replace(/\s+ဒဲ့\s*[rR]\s*(\d+)$/, ' =$1')
         .replace(/\s+ဒဲ့(?=[\s=rR\d]|$)/g, '');
+    // Pho Dec 14 (v32): trailing-r form — "45 5000r" = 45r5000
+    // (45,54 @5000). Scan slips write အာ above/after the amount, so the
+    // marker lands at line end; _normR already turned အာ/ရ/@/® into r,
+    // so "45 5000အာ" is the same form. Plain 2-digit list only, amount
+    // 3+ digits; doubles get no reverse copy (44 5000r = 44 @5000, like
+    // 44r5000). Jammed "455000r" stays invalid (safe red).
+    const trailR = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)[\s=\-]*(\d{3,})\s*r$/i);
+    if (trailR) {
+        const listGroups = trailR[1].split(/[\s,.\-\/*]+/).filter((g) => g.length > 0);
+        if (listGroups.length > 0 && listGroups.every((g) => /^\d{2}$/.test(g))) {
+            const amt = parseInt(trailR[2], 10);
+            listGroups.forEach((n) => {
+                results.push({ number: n, amount: amt });
+                const rv = n[1] + n[0];
+                if (rv !== n) results.push({ number: rv, amount: amt });
+            });
+            return results;
+        }
+    }
     // Pho Dec 12 (v28): a dot-run (2+ dots, spaces allowed) between a plain
     // number list and its amount is a separator — the amount after the dots
     // is the STRAIGHT amount and an R amount after it is the reverse amount
