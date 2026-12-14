@@ -1120,3 +1120,33 @@ table.wtable .wpos { color: #22c55e; font-weight: 700; }
 table.wtable .wneg { color: #ef4444; font-weight: 700; }
 table.wtable .w-akan-name { color: #fb923c; font-weight: 700; }
 .weekly-content { overflow-x: auto; }
+
+/* v1.0.35 (Pho Dec 14 — board/preview too small, Save below): the Digital
+   Board card fills the screen height as a flex column — title + person
+   picker + buttons stay put, the textarea takes the free height and the
+   preview grows to 40dvh (was capped at 140px) and scrolls inside
+   itself. Buttons are 4-in-a-row (was a 3-column grid, so the 4th
+   button — Save — wrapped onto its own row below). */
+#boardModal { padding: 6px; }
+#boardModal .board-card {
+    height: calc(100vh - 12px); height: calc(100dvh - 12px);
+    max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px);
+    overflow: hidden; overflow-y: hidden; padding: 14px 12px; gap: 10px;
+}
+#boardModal .board-title, #boardModal .board-player-row { flex: 0 0 auto; }
+#boardModal .board-textarea-wrap { flex: 1 1 auto; min-height: 120px; padding: 10px 12px; }
+#boardModal .board-textarea { height: 100%; min-height: 0; resize: none; }
+#boardModal .board-scan-photowrap { max-height: none; }
+#boardModal .board-preview {
+    flex: 0 1 auto; min-height: 0;
+    max-height: 40vh; max-height: 40dvh;
+}
+#boardModal .board-preview .bline { font-size: 13px; }
+#boardModal .board-preview .bline.total {
+    position: sticky; bottom: -10px; background: #0a0f1a; padding-bottom: 2px;
+}
+#boardModal .board-btns {
+    flex: 0 0 auto; grid-template-columns: repeat(4, 1fr); gap: 8px;
+}
+#boardModal .board-btns button { padding: 13px 2px; font-size: 14px; white-space: nowrap; }
+#boardModal #scanChoice, #boardModal #scanStatus { flex: 0 0 auto; }
