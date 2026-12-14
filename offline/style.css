@@ -1014,3 +1014,63 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 #boardModal .board-btns button {
     min-height: 44px; padding-top: 9px; padding-bottom: 9px;
 }
+
+/* Board PAGE v6 v73 (Pho-approved mockup v6 + digital slightly
+   bigger, Dec 14): full page like 3D entry, NO modal card. Digital
+   board biggest (62svh), status strip below it, check board = green
+   panel below (rows scroll in .brows, Total static at bottom),
+   buttons small at very bottom. Save stays top-right. */
+#boardModal { padding: 0; align-items: stretch; background: var(--bg, #0b0f17); }
+#boardModal .sheet {
+    box-sizing: border-box; width: 100%; max-width: none;
+    height: 100vh; height: 100dvh; height: 100svh;
+    max-height: 100vh; max-height: 100dvh; max-height: 100svh;
+    display: flex; flex-direction: column; overflow: hidden;
+    border: none; border-radius: 0; box-shadow: none;
+    background: var(--bg, #0b0f17);
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    gap: 8px;
+}
+#boardModal .sheet > * { min-height: 0; min-width: 0; }
+#boardModal .board-player-row { position: relative; z-index: 6; flex: 0 0 auto; }
+#boardModal .board-textarea-wrap {
+    order: 2; flex: 1 1 62vh; flex: 1 1 62svh;
+    min-height: 180px; overflow: hidden; margin: 0;
+}
+#boardModal .board-scan-textwrap, #boardModal .board-scan-photowrap {
+    align-self: stretch; min-height: 0; min-width: 0; max-height: 100%;
+}
+#boardModal .board-scan-photowrap { overflow: auto; }
+#boardModal .board-scan-photo { min-height: 0; max-height: 100%; }
+#boardModal #scanStatus {
+    order: 3; flex: 0 1 auto; min-height: 0; min-width: 0; width: 100%;
+    box-sizing: border-box; margin: 0;
+    max-height: 10vh; max-height: 10svh;
+    overflow-y: auto; overflow-x: hidden;
+    overflow-wrap: anywhere; word-break: break-word; white-space: normal;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview {
+    order: 4; flex: 0 1 auto; min-height: 60px; margin: 0;
+    max-height: 26vh; max-height: 26svh; max-height: min(26svh, 196px);
+    display: flex; flex-direction: column;
+    overflow: hidden; padding: 0;
+    background: #12241a; border: 1px solid #245c38; border-radius: 12px;
+}
+#boardModal .board-preview[hidden] { display: none; }
+#boardModal .board-preview .brows {
+    flex: 1 1 auto; min-height: 0; min-width: 0;
+    overflow-y: auto; overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+}
+#boardModal .board-preview .bline.total {
+    flex: 0 0 auto; position: static; background: #12241a;
+}
+#boardModal #scanChoice {
+    order: 5; flex: 0 1 auto; min-height: 0; min-width: 0;
+    max-height: 12vh; max-height: 12svh; overflow-y: auto;
+}
+#boardModal .board-btns { order: 6; flex: 0 0 auto; margin: 0; }
+#boardModal .board-btns button {
+    min-height: 44px; padding-top: 9px; padding-bottom: 9px;
+}
