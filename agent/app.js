@@ -14,7 +14,7 @@
 
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=33';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=34';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -51,10 +51,31 @@ function addPendingUnique(playerName, number, amount, fromFormula, formulaText, 
  *  ပါဝါ/ထိုင်းပါဝါ, ဘရိတ်/ပွင့်, ညီအစ်ကို, စုံစုံ, မမ, စုံမ, မစုံ,
  *  ထိပ်, နောက်. Only pure direct numbers are capped. အာ is NOT exempt
  *  (explicit-list reverse counts as direct, Pho Oct 29 15:06). */
-const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
+const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'နက်ခတ်', 'နတ်ခက်', 'နက်ခ', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
 function lineHasFormula(line) {
-    const s = String(line || '');
-    return FORMULA_KEYWORDS.some((kw) => s.includes(kw));
+    const str = String(line || '');
+    if (FORMULA_KEYWORDS.some((kw) => str.includes(kw))) return true;
+    // Pho Dec 15 (v34): separator-free 3+ digit run + r/@/အာ = ခွေ shorthand
+    // (427053r3000 = 30 perms), formula-exempt like explicit ခွေ. Separated
+    // pairs (42.70.53r3000) and straight+reverse amounts
+    // (427053=3000r1000 / 427053 3000r1000) stay direct, not exempt.
+    const s = str.replace(/[၀-၉]/g, (d) => '0123456789'['၀၁၂၃၄၅၆၇၈၉'.indexOf(d)])
+        .replace(/အာ|®|@/g, 'r');
+    const re = /(^|[\s/*=,.\-_])(\d{3,})(?:[\s.]*[-.,*_][\s.]*|\s*)(?:r|ရ)\s*\d/gi;
+    let m;
+    while ((m = re.exec(s))) {
+        const boundary = m[1];
+        const before = s.slice(0, m.index).trimEnd();
+        if (!boundary || boundary === '/' || boundary === '*') return true;
+        if (/[.,\-_]$/.test(boundary)) {
+            if (!/\d$/.test(before)) return true;
+            continue;
+        }
+        // Space / '=' boundary: only a following complete bet is a new khwe
+        // segment; otherwise the run is the straight amount before r.
+        if (!before || /(?:r\s*\d+|=\s*\d+|\d+\s+\d+)$/i.test(before)) return true;
+    }
+    return false;
 }
 
 /* Pho Oct 29 hot toggle: MY hot rule — open flag + single per-line cap.
