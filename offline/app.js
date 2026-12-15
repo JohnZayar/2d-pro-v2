@@ -1045,8 +1045,14 @@ async function renderSessions() {
         box.innerHTML = '<div class="empty">ပွဲ မရှိသေးပါ<br>“+” နှိပ်ပြီး အသစ်ဖန်တီးပါ</div>';
         return;
     }
+    const hidden = hiddenSessionIds();
+    const visible = state.sessions.filter((s) => !hidden.has(s.id));
     let html = '';
-    for (const s of state.sessions) {
+    const bulkable = bulkHideableSessions(hidden);
+    if (bulkable.length) html += `<button class="btn small gray" id="bulkHideBtn">အဟောင်းတွေ Hide (${bulkable.length})</button>`;
+    if (hidden.size) html += `<button class="btn small gray" id="unhideAllBtn">Hide ပြန်ပြ (${hidden.size})</button>`;
+    if (!visible.length) html += '<div class="empty">ပွဲတွေ Hide ထားပါတယ်</div>';
+    for (const s of visible) {
         const recs = await db.query('lottery_records', 'by_session', s.id);
         const total = recs.reduce((t, r) => t + (Number(r.amount) || 0), 0);
         html += `<div class="card session-card">
@@ -1062,11 +1068,13 @@ async function renderSessions() {
                 <button class="btn small gray" data-act="bigsmall" data-id="${s.id}">⚖️ ကြီးငယ်</button>
                 <button class="btn small gray" data-act="blocked" data-id="${s.id}">🚫 ဒိုင်ပိတ်</button>
                 <button class="btn small ${s.closed ? 'gray' : 'red'}" data-act="toggleclose" data-id="${s.id}">${s.closed ? '🔓 ဖွင့်' : '🔴 ပိတ်'}</button>
-                <button class="btn small gray" data-act="delall" data-id="${s.id}">× ဖိုင်လုံး</button>
+                <button class="btn small gray" data-act="hide" data-id="${s.id}">Hide</button>
             </div>
         </div>`;
     }
     box.innerHTML = html;
+    const bulkBtn = $('bulkHideBtn'); if (bulkBtn) bulkBtn.addEventListener('click', bulkHideOldSessions);
+    const unBtn = $('unhideAllBtn'); if (unBtn) unBtn.addEventListener('click', unhideAllSessions);
     box.querySelectorAll('button[data-act]').forEach((b) => {
         b.addEventListener('click', () => sessionAction(b.dataset.act, b.dataset.id));
     });
@@ -1085,7 +1093,7 @@ async function sessionAction(act, id) {
     else if (act === 'blocked') { setActiveSession(id); openBlocked(id); }
     else if (act === 'alltotal') { setActiveSession(id); openAllTotal(id); }
     else if (act === 'toggleclose') toggleSessionClose(id);
-    else if (act === 'delall') deleteSessionAll(id);
+    else if (act === 'hide') hideSession(id);
 }
 
 async function toggleSessionClose(id) {
@@ -1132,38 +1140,46 @@ async function saveSession() {
     showToast('✅ ပွဲ ဖန်တီးပြီးပြီ');
 }
 
-/** Whole-file delete (batch, Nov 3): delete ONE session AND all its records
- * in one go. Winning numbers are KEPT (draw history for Remaining Digits)
- * — the confirm dialog states this. Akan rows are lottery_records, so they
- * are wiped with the rest. Tombstones the session id + refreshes. */
-async function deleteSessionAll(id) {
+/** Session Hide (Pho Dec 15 12:59): card only hides — session, records,
+ * winnings and Daily/Weekly history all stay (a week's records must never
+ * vanish to tidy the screen). Whole-file delete removed. Hidden ids are
+ * phone-local; "Hide ပြန်ပြ" restores every card. */
+function hiddenSessionIds() {
+    try { return new Set(JSON.parse(localStorage.getItem('v2_hidden_sessions') || '[]')); }
+    catch (e) { return new Set(); }
+}
+function saveHiddenSessionIds(set) {
+    try { localStorage.setItem('v2_hidden_sessions', JSON.stringify(Array.from(set))); } catch (e) { /* ignore */ }
+}
+function bulkHideableSessions(hidden) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return state.sessions.filter((s) => {
+        if (s.id === state.activeSessionId || hidden.has(s.id) || !s.date) return false;
+        const parts = String(s.date).split('.');
+        if (parts.length !== 3) return false;
+        const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+        return !isNaN(d.getTime()) && d < today;
+    });
+}
+function hideSession(id) {
     const s = state.sessions.find((x) => x.id === id);
     if (!s) return;
-    const recs = await db.query('lottery_records', 'by_session', id);
-    if (!confirm(`"${sessionLabel(s)}" — ပွဲရော စာရင်း ${recs.length} ခုလုံးပါ ဖျက်မှာလား?\n(ပေါက်သီးသမိုင်း ကျန်မယ်)`)) return;
-    // Tombstone the server id so a later pull never resurrects this session.
-    try {
-        const pbId = s._pbId || s.id;
-        const raw = localStorage.getItem('v2_deleted_sessions');
-        const arr = raw ? JSON.parse(raw) : [];
-        if (!arr.includes(pbId)) {
-            arr.push(pbId);
-            if (arr.length > 500) arr.splice(0, arr.length - 500);
-        }
-        localStorage.setItem('v2_deleted_sessions', JSON.stringify(arr));
-    } catch (e) { /* ignore */ }
-    for (const r of recs) {
-        try { await db.del('lottery_records', r.id); } catch (e) { /* ignore */ }
-    }
-    await deleteRecord('sessions', s);
-    if (state.activeSessionId === id) {
-        state.activeSessionId = null;
-        localStorage.removeItem('v2_active_session');
-    }
-    await loadSessions();
-    renderSessions();
-    renderLedger();
-    showToast('🗑️ ဖိုင်လုံး ဖျက်ပြီးပြီ');
+    if (!confirm(`"${sessionLabel(s)}" Hide မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ ပေါက်သီး၊ အချုပ်တွေ ကျန်မယ်။`)) return;
+    const hidden = hiddenSessionIds(); hidden.add(id); saveHiddenSessionIds(hidden);
+    if (state.activeSessionId === id) { state.activeSessionId = null; localStorage.removeItem('v2_active_session'); }
+    renderSessions(); showToast('Hide ပြီးပြီ');
+}
+function bulkHideOldSessions() {
+    const hidden = hiddenSessionIds();
+    const targets = bulkHideableSessions(hidden);
+    if (!targets.length) { showToast('Hide စရာ မရှိပါ'); return; }
+    if (!confirm(`ပွဲ ${targets.length} ခု Hide မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ အချုပ်တွေ ကျန်မယ်။`)) return;
+    targets.forEach((s) => hidden.add(s.id)); saveHiddenSessionIds(hidden);
+    renderSessions(); showToast(`${targets.length} ပွဲ Hide ပြီးပြီ`);
+}
+function unhideAllSessions() {
+    saveHiddenSessionIds(new Set());
+    renderSessions(); showToast('Hide ပြန်ပြပြီးပြီ');
 }
 
 /** v36 (Pho Dec 10 07:10 — entry Paste on the entry tab, like 3D's one
