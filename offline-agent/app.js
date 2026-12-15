@@ -34,7 +34,7 @@
  */
 
 import * as db from './lib/db.js?v=23';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=47';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=48';
 import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=23';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
