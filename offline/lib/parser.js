@@ -673,6 +673,28 @@ function _parseLineRaw(line) {
     // already worked and keeps working).
     convertedLine = convertedLine.replace(/_/g, ' ');
 
+    // Pho Dec 15 (v36): ခွေပူးမပါ = ခွေ (perms, NO doubles — "01234ခွေပူးမပါ35000"
+    // = 20/700,000; was green-but-wrong 120 because မပါ contains ပါ);
+    // ခွေပူးပါ = ခွေပူး (with doubles, 25). Spaced and အခွေ/အပူး spellings too.
+    // Amount-first (ငွေအရင်): "35000 01234ခွေပူးမပါ" / "35000 ခွေပူးမပါ 01234".
+    convertedLine = convertedLine
+        .replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*ပါ/g, 'ခွေပူး');
+    // digits + ခွေ + amount + ပူးမပါ -> plain ခွေ (strip suffix)
+    convertedLine = convertedLine.replace(/(ခွေ\s*[=\s\-]*(?:\d{3,}|50))\s*(?:အပူး|ပူး)\s*မပါ$/, '$1');
+    { // amount-first khwe, whole line only, amount money-guarded
+        const kw = '(?:ခွေပူး|ခွေ)';
+        const digs = '([\\d][\\d.,\\-\\/*]*)';
+        let m = convertedLine.trim().match(new RegExp('^(\\d{3,}|50)[\\s=\\/-]+' + digs + '\\s*' + kw + '$'));
+        if (!m) { const m2 = convertedLine.trim().match(new RegExp('^(\\d{3,}|50)[\\s=\\/-]+(' + kw + ')[\\s=\\/-]+' + digs + '$'));
+            if (m2) m = [m2[0], m2[1], m2[3], m2[2]]; }
+        if (m && parseInt(m[1], 10) % 50 === 0) {
+            const kwWord = /ခွေပူး/.test(convertedLine) ? 'ခွေပူး' : 'ခွေ';
+            convertedLine = m[2] + kwWord + m[1];
+        }
+    }
+
     // Pho Dec 14 (v33): new separators, minimal normalization to existing
     // equivalents, money-guarded so number vs money never mix. Between
     // numbers ~ ' " • ` ´ -> "," (member groups are 1-2 digits; a following
