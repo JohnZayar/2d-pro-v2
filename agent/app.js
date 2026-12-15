@@ -14,7 +14,7 @@
 
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=34';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=35';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -3463,10 +3463,11 @@ function scanCamStop() {
     scanCamShotBtn(false);
 }
 function scanCamFallback() {
+    // Low-memory fix (Dec 15): NEVER fall back to the external capture
+    // input — MIUI kills Chrome behind the camera app and the photo is
+    // lost. Stay in-page; Pho allows Camera or uses Photo instead.
     scanCamStop();
-    showScanInfo('⚠️ ကင်မရာ တိုက်ရိုက်မရပါ — app နဲ့ရိုက်ပါ');
-    var inp = document.getElementById('boardScanCameraInput');
-    if (inp) inp.click();
+    showScanInfo('⚠️ ကင်မရာ မရပါ — Camera Allow လုပ်ပြီး ပြန်နှိပ်ပါ၊ ဒါမှမဟုတ် Photo ရွေးပါ');
 }
 async function openScanCamera() {
     if (scanCamBusy || scanCamStream) return;
@@ -3475,9 +3476,20 @@ async function openScanCamera() {
     if (!modal || !video || typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') { scanCamFallback(); return; }
     scanCamBusy = true;
     var stream = null;
-    try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-    } catch (e) { stream = null; }
+    // Capped stream (less RAM on low-memory phones); plain-video retry
+    // if the capped/back-camera request is rejected. Permission or
+    // no-camera errors do not retry.
+    var camTries = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 } }, audio: false },
+        { video: true, audio: false }
+    ];
+    for (var ci = 0; ci < camTries.length && !stream; ci++) {
+        try { stream = await navigator.mediaDevices.getUserMedia(camTries[ci]); }
+        catch (e) {
+            stream = null;
+            if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotFoundError')) break;
+        }
+    }
     scanCamBusy = false;
     if (!stream) { scanCamFallback(); return; }
     scanCamStream = stream;
@@ -3528,7 +3540,7 @@ on('boardScan', 'click', () => {
 on('boardScanCamera', 'click', () => {
     const ch = document.getElementById('boardScanChooser');
     if (ch) { ch.hidden = true; ch.style.display = 'none'; }
-    openScanCamera(); // in-page; falls back to the capture input itself
+    openScanCamera(); // in-page only; never the external capture input
 });
 on('boardScanGallery', 'click', () => {
     const ch = document.getElementById('boardScanChooser');
