@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.45';
+const APP_VERSION = '1.0.46';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -962,7 +962,8 @@ async function refreshEntryScreen() {
     // Session select — the dropdown must always show the session saves go
     // to (currentSessionId).
     const sSel = $('entrySessionSelect');
-    sSel.innerHTML = sessions.map((s) =>
+    const _hiddenSess = hiddenSessionIds();
+    sSel.innerHTML = sessions.filter((s) => s.id === currentSessionId || !_hiddenSess.has(s.id)).map((s) =>
         '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('') ||
         '<option value="">Session မရှိပါ</option>';
     if (currentSessionId) {
@@ -1025,18 +1026,35 @@ window.onEntrySessionChange = function onEntrySessionChange(sel) {
 
 /** Home banner tap (v1.0.19): the whole app's AM/PM picker. Lists every
  *  session, newest first, the current one marked ✓. */
+/* Session Hide (Pho Dec 15): picker/entry list only — records & history stay. */
+function hiddenSessionIds() {
+    try { return new Set(JSON.parse(localStorage.getItem('a2d_hidden_sessions') || '[]')); }
+    catch (e) { return new Set(); }
+}
+window.hideHomeSession = function hideHomeSession(id) {
+    if (!id || id === currentSessionId) return;
+    const hidden = hiddenSessionIds(); hidden.add(id);
+    try { localStorage.setItem('a2d_hidden_sessions', JSON.stringify(Array.from(hidden))); } catch (e) {}
+    window.openSessionPicker(); refreshEntryScreen(); showToast('Hide ပြီးပြီ');
+};
+window.unhideAllSessions = function unhideAllSessions() {
+    try { localStorage.removeItem('a2d_hidden_sessions'); } catch (e) {}
+    window.openSessionPicker(); refreshEntryScreen(); showToast('Hide ပြန်ပြပြီးပြီ');
+};
 window.openSessionPicker = async function openSessionPicker() {
     const list = $('sessionPickerList');
     const modal = $('sessionPickerModal');
     if (!list || !modal) return;
-    const sessions = await getAgentSessions().catch(() => []);
+    const allSessions = await getAgentSessions().catch(() => []);
+    const hidden = hiddenSessionIds();
+    const sessions = allSessions.filter((s) => s.id === currentSessionId || !hidden.has(s.id));
     if (!sessions.length) {
         list.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
     } else {
         list.innerHTML = sessions.map((s) => {
             const cur = s.id === currentSessionId;
-            return '<button class="session-picker-row' + (cur ? ' current' : '') + '" onclick="pickHomeSession(\'' + s.id + '\')"><span>📌 ' + escHtml(s.name || 'Session') + '</span><span class="sp-check">' + (cur ? '✓' : '') + '</span></button>';
-        }).join('');
+            return '<div class="session-picker-row' + (cur ? ' current' : '') + '"><button style="flex:1;text-align:left;background:none;border:none;color:inherit" onclick="pickHomeSession(\'' + s.id + '\')"><span>📌 ' + escHtml(s.name || 'Session') + '</span><span class="sp-check">' + (cur ? '✓' : '') + '</span></button>' + (cur ? '' : '<button class="btn small gray" onclick="hideHomeSession(\'' + s.id + '\')">Hide</button>') + '</div>';
+        }).join('') + (hidden.size ? '<button class="session-picker-row" onclick="unhideAllSessions()"><span>Hide ပြန်ပြ (' + hidden.size + ')</span></button>' : '');
     }
     modal.hidden = false;
 };
