@@ -134,23 +134,8 @@ function offRenderActivation(expired) {
         '<button class="btn block" onclick="window.offActivate()">Activate လုပ်မယ်</button>' +
         '<div id="loginError"></div>';
 }
-function offRenderSetPin() {
-    document.querySelector('.login-card').innerHTML =
-        '<h1>📴 2D Master</h1><p class="sub">PIN သတ်မှတ်ပါ (၄ လုံး)</p>' +
-        '<input id="offPin1" type="password" inputmode="numeric" placeholder="PIN (၄ လုံး)" autocomplete="new-password">' +
-        '<input id="offPin2" type="password" inputmode="numeric" placeholder="PIN ထပ်ရိုက်" autocomplete="new-password">' +
-        '<button class="btn block" onclick="window.offSetPin()">သိမ်းမယ်</button>' +
-        '<div id="loginError"></div>';
-}
-function offRenderPinEntry() {
-    document.querySelector('.login-card').innerHTML =
-        '<h1>📴 2D Master</h1><p class="sub">Offline</p>' +
-        '<input id="offPin" type="password" inputmode="numeric" placeholder="PIN ထည့်ပါ" autocomplete="current-password">' +
-        '<button class="btn block" onclick="window.offUnlock()">ဝင်မည်</button>' +
-        '<div id="loginError"></div>';
-    const el = $('offPin');
-    if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.offUnlock(); });
-}
+function offRenderSetPin() { offEnterAppLocal(); }
+function offRenderPinEntry() { offEnterAppLocal(); }
 window.offActivate = async function () {
     const key = ($('offKey') || {}).value || '';
     const err = $('loginError');
@@ -159,41 +144,16 @@ window.offActivate = async function () {
     const r = await offCheckLicense(key.trim());
     if (!r.ok) { err.textContent = r.reason === 'expired' ? 'Key သက်တမ်းကုန်နေပြီ — အသစ် တောင်းပါ' : 'Key မှားနေတယ် — ရောင်းသူ့ကို ပြန်မေးပါ'; return; }
     try { localStorage.setItem(OFF_LS.license, key.trim()); } catch (e) {}
-    if (offHasPin()) offRenderPinEntry(); else offRenderSetPin();
+    await offEnterAppLocal(); // v76/v1.0.43 (Pho Dec 15): no PIN lock
 };
-window.offSetPin = async function () {
-    const p1 = ($('offPin1') || {}).value || '';
-    const p2 = ($('offPin2') || {}).value || '';
-    const err = $('loginError');
-    if (!/^\d{4,}$/.test(p1)) { err.textContent = 'PIN က ဂဏန်း ၄ လုံးအထက် ဖြစ်ရမယ်'; return; }
-    if (p1 !== p2) { err.textContent = 'PIN ၂ ခု မတူဘူး'; return; }
-    try { localStorage.setItem(OFF_LS.pinHash, await offSha256Hex('offpin:' + p1)); } catch (e) {}
-    await offEnterAppLocal();
-};
-window.offUnlock = async function () {
-    const p = ($('offPin') || {}).value || '';
-    const err = $('loginError');
-    let saved = null;
-    try { saved = localStorage.getItem(OFF_LS.pinHash); } catch (e) {}
-    if (saved && saved === await offSha256Hex('offpin:' + p)) { await offEnterAppLocal(); return; }
-    err.textContent = 'PIN မှားနေတယ်';
-};
+window.offSetPin = async function () { await offEnterAppLocal(); };
+window.offUnlock = async function () { await offEnterAppLocal(); };
 async function offEnterAppLocal() {
     state.user = { id: 'local', email: 'local', name: 'Offline User' };
     pb.setLocalSession(state.user);
     await enterApp();
 }
-window.offChangePin = async function () {
-    const o = ($('pinOld') || {}).value || '';
-    const n = ($('pinNew') || {}).value || '';
-    let saved = null;
-    try { saved = localStorage.getItem(OFF_LS.pinHash); } catch (e) {}
-    if (!saved || saved !== await offSha256Hex('offpin:' + o)) { showToast('လက်ရှိ PIN မှားနေတယ်'); return; }
-    if (!/^\d{4,}$/.test(n)) { showToast('PIN အသစ်က ဂဏန်း ၄ လုံးအထက် ဖြစ်ရမယ်'); return; }
-    try { localStorage.setItem(OFF_LS.pinHash, await offSha256Hex('offpin:' + n)); } catch (e) {}
-    $('pinOld').value = ''; $('pinNew').value = '';
-    showToast('PIN ချိန်းပြီးပြီ ✅');
-};
+window.offChangePin = async function () { showToast('PIN လော့ခ် မရှိတော့ပါ'); };
 
 /* Device-license boot decision (Pho Nov 3). A stored new license governs
    over the legacy flag, so an expired trial can never fall back to
@@ -204,11 +164,11 @@ async function offGateBoot() {
     try { lic = localStorage.getItem(OFF_LS.license); } catch (e) {}
     if (lic) {
         const r = await offCheckLicense(lic);
-        if (r.ok) { if (!offHasPin()) offRenderSetPin(); else offRenderPinEntry(); return; }
+        if (r.ok) { await offEnterAppLocal(); return; }
         if (r.reason === 'expired') { offRenderActivation(true); return; }
         offRenderActivation(false); return;
     }
-    if (offIsActivated()) { if (!offHasPin()) offRenderSetPin(); else offRenderPinEntry(); return; }
+    if (offIsActivated()) { await offEnterAppLocal(); return; }
     offRenderActivation(false);
 }
 
@@ -230,7 +190,7 @@ async function _getWins(sessionId) {
 async function init() {
     bindUI();
     await db.openDB().catch((e) => console.error('IDB open failed', e));
-    // Offline gate: device-bound license -> set PIN -> PIN entry.
+    // Offline gate: device-bound license only — no PIN (Pho Dec 15).
     showPage('page-login');
     await offGateBoot();
 }
@@ -368,10 +328,8 @@ function bindUI() {
 /* ================= OFFLINE AUTH (lock, not logout) ================= */
 // "Logout" on the offline app just locks the screen — data stays on the phone.
 async function doLogout() {
-    if (!confirm('လော့ခ်ချမလား? (ဒေတာ ဖုန်းထဲမှာ ကျန်မယ်)')) return;
-    pb.setLocalSession(null);
-    state.user = null;
-    location.reload(); // boot -> PIN entry
+    // v76 (Pho Dec 15): no lock anymore — entering never asks again.
+    showToast('လော့ခ် မရှိတော့ပါ');
 }
 
 /* ============ BUYER ACCOUNT CREATION (Option 2) ============ */
@@ -1786,11 +1744,15 @@ window.saveEntryBatch = async function saveEntryBatch() {
             if (!groups.has(k)) groups.set(k, { session: sessId, personId: e.person_id, personName: e.person_name, items: [] });
             groups.get(k).items.push({ number: e.number, amount: e.amount, formula_text: e.formula_text || '', record_type: e.record_type || 'pos' });
         }
+        const createdIds = [];
+        try {
         for (const g of groups.values()) {
             const batchNo = 'B' + Date.now().toString(36) + (entryBatchSeq++).toString(36);
             const sess = sessOf(g.session);
             for (const it of g.items) {
+                const _recId = uid(); createdIds.push(_recId);
                 await createRecord('lottery_records', {
+                    id: _recId,
                     session: g.session,
                     session_date: sess ? sess.date : null,
                     session_timeType: sess ? sess.timeType : null,
@@ -1804,6 +1766,10 @@ window.saveEntryBatch = async function saveEntryBatch() {
                     batch_no: batchNo,
                 });
             }
+        }
+        } catch (e) {
+            for (const _id of createdIds) { try { await deleteRecord('lottery_records', { id: _id }); } catch (_) {} }
+            throw e;
         }
         // NO number for the toast = the primary person's batch count in
         // the active session now (the first staged person - the voucher
@@ -1829,11 +1795,14 @@ window.saveEntryBatch = async function saveEntryBatch() {
         const panel = $('entryPlayerPanel');
         if (panel) panel.style.display = 'none';
         showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : ''));
+        var _directOk = true;
         await loadSessions();
         renderSessions();
         renderLedger();
+        return true;
     } catch (e) {
         showToast('သိမ်း မရပါ: ' + e.message);
+        return !!_directOk;
     } finally {
         entrySaveInFlight = false;
     }
@@ -2102,7 +2071,10 @@ window.saveBoard = async function saveBoard() {
         const { allowed, blkMsg } = filterBoardItems(okItems, selAgent, state.activeSessionId);
         if (!allowed.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg); return; }
         const rType = isAkanPerson(selAgent) ? 'akan' : 'pos';
-        const staged = state.entryStaged || (state.entryStaged = []);
+        // Pho Dec 15: ONE board — save DIRECTLY under board-picked person;
+        // prior keyboard-staged rows preserved, not swept into this save.
+        const priorStaged = state.entryStaged || [];
+        const staged = state.entryStaged = [];
         for (const it of allowed) {
             staged.push({
                 person_id: selAgent.id, person_name: selAgent.name || '',
@@ -2111,16 +2083,21 @@ window.saveBoard = async function saveBoard() {
                 record_type: rType, session: state.activeSessionId,
             });
         }
+        const directOk = await saveEntryBatch();
+        state.entryStaged = priorStaged;
         renderEntryStagedTable();
+        syncEntrySaveGate();
+        if (!directOk) return; // board text untouched — retry Save here
         if (badLines.length) {
             ta.value = badLines.join('\n');
             updateBoardPreview();
-            showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg);
+            showToast('✅ သိမ်းပြီး' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg);
         } else {
             ta.value = '';
             updateBoardPreview();
+            clearScanPhoto();
             closeModal('boardModal');
-            showToast('✅ ထည့်ပြီးပြီ' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' — 💾 Save နှိပ်မှ သိမ်းမယ်' + blkMsg);
+            if (blkMsg) showToast('✅ သိမ်းပြီး' + blkMsg);
         }
     } finally {
         boardSaveInFlight = false;

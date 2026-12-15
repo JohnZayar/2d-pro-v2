@@ -80,7 +80,6 @@ if ('serviceWorker' in navigator) {
         <div class="menu-link" onclick="goDrawer('weekly')"><span>📈</span><span>တပတ်စာစာရင်းချုပ်</span></div>
         <div class="menu-link" onclick="goDrawer('winning')"><span>🎯</span><span>ပေါက်သီး</span></div>
         <div class="menu-link" onclick="goDrawer('settings')"><span>⚙️</span><span>ဆက်တင်များ</span></div>
-        <div class="menu-link" onclick="doLogout()"><span>🚪</span><span>အကောင့်ထွက်ရန်</span></div>
       </div>
     </aside>
     <main>
@@ -298,12 +297,6 @@ if ('serviceWorker' in navigator) {
         <div class="card">
 
         </div>
-        <div class="card">
-          <div class="set-row"><span>🔑 PIN ချိန်းမယ်</span></div>
-          <div class="set-row"><input id="pinOld" type="password" inputmode="numeric" placeholder="လက်ရှိ PIN" style="flex:1;min-width:0"></div>
-          <div class="set-row"><input id="pinNew" type="password" inputmode="numeric" placeholder="PIN အသစ် (၄ လုံး)" style="flex:1;min-width:0"></div>
-          <div class="set-row"><button id="pinChangeBtn" class="btn small">ချိန်းမယ်</button></div>
-        </div>
         <div class="card" id="buyerCard" style="display:none">
           <div class="set-row"><span>🏪 Buyer အသစ်</span></div>          <div class="set-row"><input id="buyerEmail" type="email" inputmode="email" placeholder="buyer@email.com" style="flex:1;min-width:0"></div>
           <div class="set-row"><input id="buyerShop" type="text" placeholder="ဆိုင်နာမည် (ဥပမာ: Aung's Shop)" style="flex:1;min-width:0"></div>
@@ -316,12 +309,9 @@ if ('serviceWorker' in navigator) {
           <div id="buyerList" class="small mt"><div class="muted">တင်နေတယ်…</div></div>
         </div>
         <div class="card">
-          <button id="logoutBtn" class="btn red block">🔒 လော့ခ်ချမည်</button>
-        </div>
-        <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v75</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v77</b></div>
       </section>
     </main>
   </div>
@@ -536,6 +526,6 @@ if ('serviceWorker' in navigator) {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v75"></script>
+<script type="module" src="app.js?v=v77"></script>
 </body>
 </html>
