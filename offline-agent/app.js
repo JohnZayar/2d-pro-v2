@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.44';
+const APP_VERSION = '1.0.45';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -953,6 +953,9 @@ async function refreshEntryScreen() {
         '<option value="__new__">+ လူသစ်…</option>';
     if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
         pSel.value = prevPlayer;
+    } else {
+        const bv = ($('boardPlayer') || {}).value || '';
+        if (bv && bv !== '__new__' && Array.from(pSel.options).some((o) => o.value === bv)) pSel.value = bv;
     }
     paintPersonSelect(pSel);
 
@@ -968,6 +971,7 @@ async function refreshEntryScreen() {
 
     await renderEntryTable();
     renderPlayerPanel('entry');
+    syncEntryBoardPerson('entry');
 }
 
 /** Switch the WHOLE app's working session (v1.0.19, Pho Dec 9 18:40 —
@@ -2240,9 +2244,11 @@ async function populateBoardPlayer() {
     const players = await getPlayers();
     sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '"' + (isAkanPerson(p) ? ' data-akan="1" style="color:#fb923c"' : '') + '>' + escHtml(personOptionLabel(p)) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
-    sel.value = (prevBoardPlayer && players.some((p) => p.name === prevBoardPlayer)) ? prevBoardPlayer : (players.length ? players[0].name : '');
+    const entryVal = ($('entryPlayerSelect') || {}).value || '';
+    sel.value = [entryVal, prevBoardPlayer].find((v) => v && players.some((p) => p.name === v)) || (players.length ? players[0].name : '');
     paintPersonSelect(sel);
     renderPlayerPanel('board');
+    syncEntryBoardPerson('board');
 }
 
 
@@ -2255,6 +2261,34 @@ async function populateBoardPlayer() {
    save as a player name (guards in submitEntry / saveBoard /
    savePendingBatch). */
 let _inlinePrev = { entry: '', board: '' };
+
+/** Pho Dec 15: upper (entry) and lower (Digital Board) person are ONE
+ *  pick — SS above means SS on the board and the other way round. */
+/** Pho Dec 15 12:40: staged rows were entered under TL, he changes the
+ *  pick to SS — ALL staged rows follow the new pick (name + direction),
+ *  so Save files them under SS, not TL. Explicit picks only; refresh /
+ *  board-open sync never retargets. */
+function retargetStagedPerson(name) {
+    if (!name || name === '__new__' || !pendingEntries.length) return;
+    const sel = $('entryPlayerSelect');
+    const opt = sel ? Array.from(sel.options || []).find((o) => o.value === name) : null;
+    const rType = (opt && opt.dataset && opt.dataset.akan === '1') ? 'akan' : 'pos';
+    pendingEntries.forEach((e) => { e.player_name = name; e.record_type = rType; });
+    renderEntryTable();
+}
+
+function syncEntryBoardPerson(which) {
+    const src = _panelSel(which);
+    const other = which === 'board' ? 'entry' : 'board';
+    const dst = _panelSel(other);
+    if (!src || !dst) return;
+    const val = src.value || '';
+    if (!val || val === '__new__') return;
+    if (Array.from(dst.options || []).some((o) => o.value === val)) dst.value = val;
+    _inlinePrev[other] = val;
+    if (typeof paintPersonSelect === 'function') { paintPersonSelect(src); paintPersonSelect(dst); }
+    renderPlayerPanel(other);
+}
 
 function _inlineShow(which, show) {
     const row = $(which === 'board' ? 'boardNewPlayerInline' : 'newPlayerInline');
@@ -2271,6 +2305,8 @@ window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
     }
     _inlinePrev.entry = sel.value || '';
     _inlineShow('entry', false);
+    syncEntryBoardPerson('entry');
+    retargetStagedPerson(sel.value);
     // v1.0.20 (Pho Dec 9 19:22): the ✕ cancel button is gone, so picking
     // another person is now the dismiss path — reset the inline inputs
     // here like ✕ did, so a stale name/အဆ/ကော် can never leak into the
@@ -2298,6 +2334,8 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
     // v1.0.7 (Pho Dec 8 13:55): switching the person re-marks the preview
     // (hedge ⬆️ vs normal) without waiting for the next keystroke.
     updateBoardPreview();
+    syncEntryBoardPerson('board');
+    retargetStagedPerson(sel.value);
 };
 
 window.cancelInlinePlayer = function cancelInlinePlayer(which) {
@@ -2315,6 +2353,7 @@ window.cancelInlinePlayer = function cancelInlinePlayer(which) {
     const sel = $(selId);
     if (sel) sel.value = _inlinePrev[which] || '';
     renderPlayerPanel(which);
+    syncEntryBoardPerson(which);
 };
 
 window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
@@ -2380,6 +2419,8 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     const sel = $(selId);
     if (sel) sel.value = name;
     renderPlayerPanel(which);
+    syncEntryBoardPerson(which);
+    retargetStagedPerson(name);
     if (!isBoard) await renderEntryTable();
     // v1.0.8: an akan person picked on the board re-marks the preview
     // (⬆️) at once, same as switching persons does.
