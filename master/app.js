@@ -1206,13 +1206,13 @@ async function renderSessions() {
     }
     const visible = state.sessions.filter((s) => !state.archivedSessionIds.has(s.id));
     if (!visible.length) {
-        box.innerHTML = '<div class="empty">ပွဲတွေ ဝှက်ထားပါတယ်</div>';
+        box.innerHTML = '<div class="empty">ပွဲတွေ Hide ထားပါတယ်</div>';
         return;
     }
     let html = '';
     const bulkable = bulkArchivableSessions();
     if (bulkable.length) {
-        html += `<button class="btn small gray" id="bulkArchiveBtn">အဟောင်းတွေ ဝှက် (${bulkable.length})</button>`;
+        html += `<button class="btn small gray" id="bulkArchiveBtn">အဟောင်းတွေ Hide (${bulkable.length})</button>`;
     }
     // Server-direct (Pho Oct 27): card counts come from the server, not local DB.
     // Pho Oct 28 speed: render cards IMMEDIATELY, then fill counts from ONE
@@ -1233,7 +1233,7 @@ async function renderSessions() {
                 <button class="btn small gray" data-act="blocked" data-id="${s.id}">🚫 ဒိုင်ပိတ်</button>
                 <button class="btn small gray" data-act="alltotal" data-id="${s.id}">💰 ALL Total</button>
                 <button class="btn small ${s.closed ? 'gray' : 'red'}" data-act="toggleclose" data-id="${s.id}">${s.closed ? '🔓 ဖွင့်' : '🔴 ပိတ်'}</button>
-                <button class="btn small gray" data-act="archive" data-id="${s.id}">ဝှက်</button>
+                <button class="btn small gray" data-act="archive" data-id="${s.id}">Hide</button>
             </div>
         </div>`;
     }
@@ -1391,8 +1391,8 @@ function bulkArchivableSessions() {
 async function bulkArchiveOldSessions() {
     await loadArchivedSessionIds();
     const targets = bulkArchivableSessions();
-    if (!targets.length) { showToast('ဝှက်စရာ မရှိပါ'); return; }
-    if (!confirm(`ပွဲ ${targets.length} ခု ဝှက်မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ အချုပ်တွေ ကျန်မယ်။`)) return;
+    if (!targets.length) { showToast('Hide စရာ မရှိပါ'); return; }
+    if (!confirm(`ပွဲ ${targets.length} ခု Hide မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ အချုပ်တွေ ကျန်မယ်။`)) return;
     try {
         for (const s of targets) {
             await setSetting('archived_' + s.id, state.tenantPbId || '');
@@ -1408,13 +1408,13 @@ async function bulkArchiveOldSessions() {
     await loadSessions();
     renderSessions();
     renderLedger();
-    showToast(`${targets.length} ပွဲ ဝှက်ပြီးပြီ`);
+    showToast(`${targets.length} ပွဲ Hide ပြီးပြီ`);
 }
 
 async function archiveSession(id) {
     const s = state.sessions.find((x) => x.id === id);
     if (!s) return;
-    if (!confirm(`"${sessionLabel(s)}" ဝှက်မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ ပေါက်သီး၊ အချုပ်တွေ ကျန်မယ်။`)) return;
+    if (!confirm(`"${sessionLabel(s)}" Hide မှာလား?\nကဒ်ပဲ ပျောက်မယ် — စာရင်း၊ ပေါက်သီး၊ အချုပ်တွေ ကျန်မယ်။`)) return;
     // Archive (Pho Oct 27): an app_settings row on the server — NOT a server
     // delete, so PocketBase's required-relation rule never blocks it, and
     // every device hides the card on its next load (no sync needed).
@@ -1435,7 +1435,7 @@ async function archiveSession(id) {
     await loadSessions();
     renderSessions();
     renderLedger();
-    showToast('ဝှက်ပြီးပြီ');
+    showToast('Hide ပြီးပြီ');
 }
 
 /* ================= DIGITAL BOARD ================= */
