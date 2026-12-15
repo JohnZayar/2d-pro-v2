@@ -90,6 +90,13 @@
  * 3-digit members stay invalid in 2D). "/" between plain numbers is a list
  * separator ("12,34/56=5000", "12/34r5000"); "/" between entries and "-"
  * forms keep their canon meanings. Existing forms unchanged otherwise.
+ * Dec 15 2026 (v35, Pho slip): multiline amount — a bare amount line
+ * ("30000") or R-amount line ("R 20000") directly before OR after a
+ * plain amount-less 2-digit number list applies to that list (R adds
+ * reverses, doubles once); list may wrap over adjacent lines; a blank
+ * line breaks the group. Bare amount = 3+ digits, multiple of 50.
+ * A bare amount after a complete bet is never swallowed (total stays
+ * red); bare R after a complete head keeps its reverse-amount meaning.
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -515,6 +522,48 @@ function splitCombinedFormula(line) {
     return parts.length > 1 ? parts : [line];
 }
 
+/* Pho Dec 15 (v35): multiline amount helpers. A bare amount line is
+ * 3+ digits and a multiple of 50 (money guard; a lone "50" stays a
+ * number, never an amount heading). A bare R line is "R 20000" /
+ * "R.100" / အာ20000. An amount-less list is plain 2-digit groups only,
+ * separated by - , . / * = _ space ~ ' " etc. */
+function _mlNorm(l) {
+    return _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim())))).replace(/[~'"•`´]/g, ',');
+}
+function _mlAmountSpec(l) {
+    const n = _mlNorm(l);
+    let m = n.match(/^[rR][\s.]*(\d+)$/);
+    if (m) {
+        const amt = parseInt(m[1], 10);
+        return amt > 0 ? { amt, rev: true } : null;
+    }
+    m = n.match(/^(\d+)$/);
+    if (m && m[1].length >= 3 && parseInt(m[1], 10) % 50 === 0) {
+        return { amt: parseInt(m[1], 10), rev: false };
+    }
+    return null;
+}
+function _mlListNums(lines) {
+    const nums = [];
+    for (const l of lines) {
+        const n = _mlNorm(l).replace(/^[\s,.\-\/*=_]+/, '').replace(/[\s,.\-\/*=_]+$/, '');
+        if (!/^[\d\s,.\-\/*=_]+$/.test(n)) return null;
+        const g = n.split(/[\s,.\-\/*=_]+/).filter((x) => x.length > 0);
+        if (!g.length || !g.every((x) => /^\d{2}$/.test(x))) return null;
+        nums.push(...g);
+    }
+    return nums.length ? nums : null;
+}
+function _mlApply(nums, spec, results) {
+    for (const numStr of nums) {
+        results.push({ number: numStr, amount: spec.amt });
+        if (spec.rev) {
+            const rv = numStr[1] + numStr[0];
+            if (rv !== numStr) results.push({ number: rv, amount: spec.amt });
+        }
+    }
+}
+
 /**
  * Parse a single board line into [{ number, amount }, ...].
  * Returns [] when the line cannot be parsed.
@@ -524,35 +573,63 @@ function _parseLineRaw(line) {
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
 
-    // Pho Dec 12 (v27): a logical line may span physical lines (boardLineGroups
-    // joins them with '\n'):
+    // Pho Dec 12 (v27) + Dec 15 (v35): a logical line may span physical
+    // lines (boardLineGroups joins them with '\n'):
     //  (a) "85. 35. 46. 49. ဒဲ့ 500\nR. 100" — a bare R-amount line is the
     //      previous line's reverse amount (straight @500 + reverses @100).
     //  (b) "90.92.96.46.20.23.\n70. R. 250" — an amount-less number list
     //      continues into the next line; all numbers + reverses @250 (အာ250စီ).
+    //  (c) v35 amount line before/after an amount-less plain list:
+    //      "R 20000\n14-17-...-86" = list + reverses @20000 each;
+    //      "30000\n44-11-55-00-33-22" = list @30000 each; same with the
+    //      amount line after the list. The list may wrap adjacent lines.
     if (cleanLine.includes('\n')) {
         const phys = cleanLine.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
         if (phys.length >= 2) {
-            const lastNorm = _normWordAmounts(_normR(convertMyanmarNumbers(phys[phys.length - 1])));
-            const bareR = lastNorm.match(/^[rR][\s.]*([\d]+)$/);
-            const headText = phys.slice(0, -1).join('\n');
-            if (bareR) {
-                const headItems = _parseLineRaw(headText);
-                const rAmt = parseInt(bareR[1], 10);
-                const headOk = headItems.length > 0
-                    && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0);
-                if (headOk && rAmt > 0) {
-                    results.push(...headItems);
-                    headItems.forEach((it) => {
-                        const rv = it.number[1] + it.number[0];
-                        if (rv !== it.number) results.push({ number: rv, amount: rAmt });
-                    });
-                    return results;
+            // (c) amount line first, list after.
+            const firstSpec = _mlAmountSpec(phys[0]);
+            if (firstSpec) {
+                const nums = _mlListNums(phys.slice(1));
+                if (nums) { _mlApply(nums, firstSpec, results); return results; }
+                // Straight amount-first list + bare R reverse amount:
+                // "5000\n45-56\nR100" (boardLineGroups joins all three).
+                const lastSpec0 = _mlAmountSpec(phys[phys.length - 1]);
+                if (!firstSpec.rev && lastSpec0 && lastSpec0.rev) {
+                    const headNums = _mlListNums(phys.slice(1, -1));
+                    if (headNums) {
+                        _mlApply(headNums, firstSpec, results);
+                        headNums.forEach((numStr) => {
+                            const rv = numStr[1] + numStr[0];
+                            if (rv !== numStr) results.push({ number: rv, amount: lastSpec0.amt });
+                        });
+                        return results;
+                    }
                 }
-                return results; // bare R line with no valid head: invalid, never guess
+                return results; // amount line + non-list: invalid, never guess
+            }
+            const lastSpec = _mlAmountSpec(phys[phys.length - 1]);
+            if (lastSpec) {
+                // (c) list first, amount line after (R adds reverses).
+                const nums = _mlListNums(phys.slice(0, -1));
+                if (nums) { _mlApply(nums, lastSpec, results); return results; }
+                if (lastSpec.rev) {
+                    // (a) bare R line = previous complete head's reverse amount.
+                    const headItems = _parseLineRaw(phys.slice(0, -1).join('\n'));
+                    const headOk = headItems.length > 0
+                        && headItems.every((it) => /^\d{2}$/.test(it.number) && Number(it.amount) > 0);
+                    if (headOk) {
+                        results.push(...headItems);
+                        headItems.forEach((it) => {
+                            const rv = it.number[1] + it.number[0];
+                            if (rv !== it.number) results.push({ number: rv, amount: lastSpec.amt });
+                        });
+                    }
+                }
+                return results; // bare amount after a complete bet: never swallowed
             }
             // Continuation: head is an amount-less number list, tail carries
             // more numbers + R amount. Join the number lists, one R amount.
+            const headText = phys.slice(0, -1).join('\n');
             const headNorm = _normR(convertMyanmarNumbers(headText)).replace(/[~'"•`´]/g, ',').replace(/[\s,\.\-\/*]+$/, '');
             const headGroups = headNorm.split(/[\s,\.\-\/*]+/).filter((g) => g.length > 0);
             const headIsList = headGroups.length >= 2 && headGroups.every((g) => /^\d{2}$/.test(g));
@@ -572,6 +649,9 @@ function _parseLineRaw(line) {
                     }
                 }
             }
+            // Amount-less list lines alone (wrapped, no amount anywhere):
+            // invalid whole — never let each line's last group pose as money.
+            if (_mlListNums(phys)) return results;
             // Fallback: parse each physical line on its own.
             for (const p of phys) results.push(..._parseLineRaw(p));
             return results;
@@ -1351,37 +1431,58 @@ export function parseLine(line) {
 export function boardLineGroups(text) {
     const lines = (text || '').split('\n');
     const groups = [];
-    const norm = (l) => _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim())))).replace(/[~'"•`´]/g, ',');
-    const isBareR = (l) => /^[rR][\s.]*\d+$/.test(norm(l));
-    const isAmountlessList = (l) => {
-        const n = norm(l).replace(/[\s,.\-\/*]+$/, '');
-        if (!/^[\d\s,.\-\/*]+$/.test(n)) return false;
-        const g = n.split(/[\s,.\-\/*]+/).filter((x) => x.length > 0);
-        return g.length >= 2 && g.every((x) => /^\d{2}$/.test(x));
-    };
+    const norm = (l) => _mlNorm(l);
     const isTailR = (l) => {
         const m = norm(l).match(/^([\d\s,.\-\/*]*?)[rR][\s.]*(\d+)$/);
         if (!m) return false;
         const g = m[1].split(/[\s,.\-\/*]+/).filter((x) => x.length > 0);
-        return g.every((x) => /^\d{2}$/.test(x));
+        return g.length > 0 && g.every((x) => /^\d{2}$/.test(x));
     };
+    // v35 kinds: 'list' amount-less plain list (may wrap / take an amount
+    // line), 'pending' bare amount/R line awaiting its list, 'amountFirst'
+    // amount line + list (may wrap more list lines), 'closed' complete
+    // multiline group, 'other' any ordinary line.
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         if (!line.trim()) continue;
         const prev = groups[groups.length - 1];
         const prevAdjacent = prev && prev.lineIdxs[prev.lineIdxs.length - 1] === i - 1;
-        if (prevAdjacent && isBareR(line)) {
+        const spec = _mlAmountSpec(line);
+        const isList = !spec && !!_mlListNums([line]);
+        if (prevAdjacent && isList && (prev.kind === 'pending' || prev.kind === 'amountFirst' || prev.kind === 'list')) {
+            if (prev.kind === 'pending') { prev.kind = 'amountFirst'; prev.rev = prev.pendingRev; }
             prev.text += '\n' + line.trim();
             prev.lineIdxs.push(i);
             continue;
         }
-        if (prevAdjacent && prev.amountless && isTailR(line)) {
+        if (prevAdjacent && spec) {
+            // Amount/R line after an amount-less list completes it; bare R
+            // after a complete head is its reverse amount (v27, kept);
+            // bare R after a straight amount-first list likewise.
+            if (prev.kind === 'list'
+                || (spec.rev && prev.kind === 'amountFirst' && !prev.rev)
+                || (spec.rev && (prev.kind === 'other' || prev.kind === 'closed'))) {
+                prev.text += '\n' + line.trim();
+                prev.lineIdxs.push(i);
+                prev.kind = 'closed';
+                continue;
+            }
+            // Otherwise the amount line starts a new pending group (a bare
+            // amount after a complete bet is never swallowed into it).
+        }
+        if (prevAdjacent && prev.kind === 'list' && isTailR(line)) {
             prev.text += '\n' + line.trim();
             prev.lineIdxs.push(i);
-            prev.amountless = false;
+            prev.kind = 'closed';
             continue;
         }
-        groups.push({ text: line.trim(), lineIdxs: [i], amountless: isAmountlessList(line) });
+        groups.push({
+            text: line.trim(),
+            lineIdxs: [i],
+            kind: spec ? 'pending' : (isList ? 'list' : 'other'),
+            pendingRev: spec ? spec.rev : false,
+            rev: false,
+        });
     }
     return groups.map(({ text: t, lineIdxs }) => ({ text: t, lineIdxs }));
 }
