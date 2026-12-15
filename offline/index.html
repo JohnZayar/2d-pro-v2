@@ -132,7 +132,7 @@ if ('serviceWorker' in navigator) {
         </div>
 
         <div class="entry-playerbar" id="entryPlayerbar">
-          <select id="entryPlayerSelect" class="field-input player-select" hidden>
+          <select id="entryPlayerSelect" class="field-input player-select" hidden autocomplete="off">
             <option value="">-- ထိုးသား ရွေးပါ --</option>
           </select>
           <div class="entry-player-fieldwrap" id="entryPlayerFieldWrap">
@@ -221,7 +221,7 @@ if ('serviceWorker' in navigator) {
       <section id="tab-daily" class="tabpane">
         <div class="card">
           <div class="row"><b>📅 တစ်နေ့စာစာရင်းချုပ်</b>
-            <input type="date" id="homeDailyDate" class="input" style="max-width:160px">
+            <input type="date" id="homeDailyDate" class="input" style="max-width:160px" autocomplete="off">
           </div>
           <div id="homeDailyBody" style="margin-top:8px"></div>
         </div>
@@ -231,11 +231,11 @@ if ('serviceWorker' in navigator) {
           <div class="row"><b>🧾 ဘောက်ချာများ</b></div>
           <div class="field mt">
             <label>ပွဲ</label>
-            <select id="voucherSession"></select>
+            <select id="voucherSession" autocomplete="off"></select>
           </div>
           <div class="field">
             <label>ထိုးသား</label>
-            <select id="voucherPerson"><option value="__all">အားလုံး</option></select>
+            <select id="voucherPerson" autocomplete="off"><option value="__all">အားလုံး</option></select>
           </div>
         </div>
         <div id="voucherContent"></div>
@@ -246,7 +246,7 @@ if ('serviceWorker' in navigator) {
           <span class="sess-label">အကျွံ</span>
         </div>
         <div class="over-pickers">
-          <select id="overBookieSelect" class="field-input player-select">
+          <select id="overBookieSelect" class="field-input player-select" autocomplete="off">
             <option value="">-- အကန်ဒိုင်ရွေးရန် --</option>
           </select>
         </div>
@@ -298,8 +298,8 @@ if ('serviceWorker' in navigator) {
 
         </div>
         <div class="card" id="buyerCard" style="display:none">
-          <div class="set-row"><span>🏪 Buyer အသစ်</span></div>          <div class="set-row"><input id="buyerEmail" type="email" inputmode="email" placeholder="buyer@email.com" style="flex:1;min-width:0"></div>
-          <div class="set-row"><input id="buyerShop" type="text" placeholder="ဆိုင်နာမည် (ဥပမာ: Aung's Shop)" style="flex:1;min-width:0"></div>
+          <div class="set-row"><span>🏪 Buyer အသစ်</span></div>          <div class="set-row"><input id="buyerEmail" type="email" inputmode="email" placeholder="buyer@email.com" style="flex:1;min-width:0" autocomplete="off"></div>
+          <div class="set-row"><input id="buyerShop" type="text" placeholder="ဆိုင်နာမည် (ဥပမာ: Aung's Shop)" style="flex:1;min-width:0" autocomplete="off"></div>
           <div class="set-row"><button id="buyerCreateBtn" class="btn small">ထုတ်မယ်</button></div>
           <div id="buyerResult" class="small mt" style="display:none"></div>
           <div class="small muted mt">Buyer ကို email + temp password ပို့ပေးပါ</div>
@@ -311,7 +311,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v81</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v82</b></div>
       </section>
     </main>
   </div>
@@ -323,9 +323,9 @@ if ('serviceWorker' in navigator) {
     <div class="sheet">
       <button class="close-x" data-close>×</button>
       <h2>ပွဲအသစ်</h2>
-      <div class="field"><label>နေ့</label><input id="nsDate" type="date"></div>
+      <div class="field"><label>နေ့</label><input id="nsDate" type="date" autocomplete="off"></div>
       <div class="field"><label>အချိန်</label>
-        <select id="nsTime">
+        <select id="nsTime" autocomplete="off">
           <option value="မနက်ပိုင်း">မနက်ပိုင်း (AM)</option>
           <option value="ညနေပိုင်း">ညနေပိုင်း (PM)</option>
         </select>
@@ -340,7 +340,7 @@ if ('serviceWorker' in navigator) {
       <button class="close-x" data-close>×</button>
       <h2 id="winTitle">ပေါက်သီး</h2>
       <div class="field"><label>ပေါက်ဂဏန်း (၂ လုံး)</label>
-        <input id="winNumber" type="text" inputmode="numeric" maxlength="2" placeholder="ဥပမာ 57">
+        <input id="winNumber" type="text" inputmode="numeric" maxlength="2" placeholder="ဥပမာ 57" autocomplete="off">
       </div>
       <button id="winSave" class="btn block green">သိမ်းမည်</button>
     </div>
@@ -360,7 +360,7 @@ if ('serviceWorker' in navigator) {
       <button class="close-x" data-close>×</button>
       <h2>🚫 Limit (အကျွံ) ပြောင်းရန်</h2>
       <div class="field"><label>Limit ပမာဏ (တဂဏန်းချင်း အများဆုံး)</label>
-        <input id="limitInput" type="number" inputmode="numeric" placeholder="ဥပမာ 10000">
+        <input id="limitInput" type="number" inputmode="numeric" placeholder="ဥပမာ 10000" autocomplete="off">
       </div>
       <button id="limitSave" class="btn block green">သိမ်းမည်</button>
     </div>
@@ -371,24 +371,24 @@ if ('serviceWorker' in navigator) {
     <div class="sheet">
       <button class="close-x" data-close>×</button>
       <h2 id="agentModalTitle">Agent အသစ်</h2>
-      <div class="field"><label>အမည်</label><input id="agName" type="text"></div>
+      <div class="field"><label>အမည်</label><input id="agName" type="text" autocomplete="off"></div>
       <div class="field" id="agRowType"><label>အမျိုးအစား</label>
-        <select id="agType" class="field-input">
+        <select id="agType" class="field-input" autocomplete="off">
           <option value="player">ထိုးသား</option>
           <option value="akan">အကန်ဒိုင်</option>
         </select>
       </div>
-      <div class="field" id="agRowPhone"><label>ဖုန်း</label><input id="agPhone" type="tel"></div>
-      <div class="field"><label>ကော်မရှင် %</label><input id="agComm" type="number" inputmode="decimal" value="0"></div>
-      <div class="field"><label>အလျော်နှုန်း</label><input id="agPayout" type="number" inputmode="numeric" value="80"></div>
+      <div class="field" id="agRowPhone"><label>ဖုန်း</label><input id="agPhone" type="tel" autocomplete="off"></div>
+      <div class="field"><label>ကော်မရှင် %</label><input id="agComm" type="number" inputmode="decimal" value="0" autocomplete="off"></div>
+      <div class="field"><label>အလျော်နှုန်း</label><input id="agPayout" type="number" inputmode="numeric" value="80" autocomplete="off"></div>
       <div class="field" id="agRowHot"><label>ဟော့ဂဏန်း</label>
-        <select id="agHotOpen" class="field-input">
+        <select id="agHotOpen" class="field-input" autocomplete="off">
           <option value="">ပိတ်</option>
           <option value="1">ဖွင့်</option>
         </select>
       </div>
       <div class="field" id="agRowLimit"><label>ဟော့ဂဏန်း တကွက်စာ limit (ပိတ်ဂဏန်း အကုန်)</label>
-        <input id="agLimitAmt" type="number" inputmode="numeric" placeholder="ပမာဏ">
+        <input id="agLimitAmt" type="number" inputmode="numeric" placeholder="ပမာဏ" autocomplete="off">
         <div class="small muted">ပိတ်ရင် မရ · ဖွင့်ပြီး cap မရှိရင် အကန့်အသတ်မရှိ · ကျန်ဂဏန်း လီမစ်မရှိ</div>
       </div>
       <button id="agSave" class="btn block green">သိမ်းမည်</button>
@@ -416,7 +416,7 @@ if ('serviceWorker' in navigator) {
       <h2>📋 Digital Board</h2>
       <div class="board-player-row">
         <label class="field-label" for="boardPlayerField">ထိုးသား / အကန်ဒိုင်</label>
-        <select id="boardPlayerSelect" class="field-input player-select" hidden>
+        <select id="boardPlayerSelect" class="field-input player-select" hidden autocomplete="off">
           <option value="" disabled>-- ထိုးသား ရွေးပါ --</option>
         </select>
         <div class="board-top-row">
@@ -427,13 +427,13 @@ if ('serviceWorker' in navigator) {
           <button type="button" class="btn-save board-save-top" onclick="saveBoard()">💾 Save</button>
         </div>
         <div id="boardNewPlayerInline" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
-          <input id="boardNewNameInput" class="field-input" type="text" placeholder="လူသစ် အမည်" style="flex:2 1 120px;min-width:120px;">
-          <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:1 1 56px;min-width:56px;" title="အလျော်နှုန်း">
-          <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="0%" style="flex:1 1 56px;min-width:56px;" title="ကော်မရှင် %">
+          <input id="boardNewNameInput" class="field-input" type="text" placeholder="လူသစ် အမည်" style="flex:2 1 120px;min-width:120px;" autocomplete="off">
+          <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:1 1 56px;min-width:56px;" title="အလျော်နှုန်း" autocomplete="off">
+          <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="0%" style="flex:1 1 56px;min-width:56px;" title="ကော်မရှင် %" autocomplete="off">
           <button type="button" class="btn gold" onclick="confirmBoardInlinePerson()">ထည့်မည်</button>
         </div>
       </div>
-      <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
+      <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
       </div>
       <div id="boardPreview" class="board-preview" style="display:none"></div>
       <div class="board-btns">
@@ -447,8 +447,8 @@ if ('serviceWorker' in navigator) {
           <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
         </div>
         <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
-        <input type="file" id="scanCam" accept="image/*" hidden>
-        <input type="file" id="scanFile" accept="image/*" hidden>
+        <input type="file" id="scanCam" accept="image/*" hidden autocomplete="off">
+        <input type="file" id="scanFile" accept="image/*" hidden autocomplete="off">
 
     </div>
   </div>
@@ -495,9 +495,9 @@ if ('serviceWorker' in navigator) {
           </div>
 
           <div class="input-row-3box">
-            <div class="box-wrap"><input type="text" id="entryBoxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setEntryFocusBox('no')"></div>
-            <div class="box-wrap"><input type="text" id="entryBoxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setEntryFocusBox('amt')"></div>
-            <div class="box-wrap"><input type="text" id="entryBoxRev" class="mbox" placeholder="အပြန်" readonly onclick="setEntryFocusBox('rev')"></div>
+            <div class="box-wrap"><input type="text" id="entryBoxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setEntryFocusBox('no')" autocomplete="off"></div>
+            <div class="box-wrap"><input type="text" id="entryBoxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setEntryFocusBox('amt')" autocomplete="off"></div>
+            <div class="box-wrap"><input type="text" id="entryBoxRev" class="mbox" placeholder="အပြန်" readonly onclick="setEntryFocusBox('rev')" autocomplete="off"></div>
             <button class="btn-r-box" id="entryRBtn" type="button" onclick="entryToggleR()">R</button>
           </div>
 
@@ -526,6 +526,6 @@ if ('serviceWorker' in navigator) {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v81"></script>
+<script type="module" src="app.js?v=v82"></script>
 </body>
 </html>
