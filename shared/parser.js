@@ -30,9 +30,10 @@
  * last part's keyword + amount). "/" keeps its OLD meanings for a bare
  * trailing amount ("12/500") and for digit-lists before a digit-set keyword
  * ("2/3/4 ပါ-3000" → 57). Rule 5 peel extended to 5+ digit amounts
- * ("76-20000@15000" → 76 @20000 + 67 @15000). Odd-length digit run + r/@ =
- * perms, no doubles ("16907r1000", "12457-@1000" → 20 each; even-length runs
- * keep the old pair reading, e.g. "12-34r500"). New keywords, digit-required
+ * ("76-20000@15000" → 76 @20000 + 67 @15000). Digit run + r/@ =
+ * perms, no doubles ("16907r1000", "12457-@1000" → 20 each; Dec 15 v34:
+ * any parity, "427053r3000" → 30 — separated pairs "42.70.53r3000" and
+ * straight+reverse "427053=3000r1000" keep the pair reading). New keywords, digit-required
  * only (bare forms do NOT exist): digit + စုံကပ် = digit paired with each
  * EVEN digit both orders (10 lines, overlaps kept); digit + မကပ် = digit
  * paired with each ODD digit both orders (10 lines).
@@ -167,7 +168,7 @@ function sepRegex() {
  */
 export function expandFormula(fullNoText) {
     const generatedNums = [];
-    let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/နတ်ခတ်/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
+    let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ)/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 17: ဘရိတ်/ပွင့်/Bk — Nဘရိတ် = pairs where (d1+d2)%10 == N (10 numbers per digit)
     // e.g. 1ဘရိတ် → 01 10 29 92 38 83 47 74 56 65; 123bk → 30 numbers
@@ -564,7 +565,7 @@ function _parseLineRaw(line) {
     cleanLine = cleanLine
         .replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
-        .replace(/နတ်ခတ်/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
+        .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ)/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
         .replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 26 Fix 3: a trailing separator at line end is never meaningful.
@@ -711,8 +712,9 @@ function _parseLineRaw(line) {
     }
     // Pho Dec 12 (v29): an even-length digit string (4+ digits) with a
     // straight amount is consecutive 2-digit pairs typed jammed together
-    // ("126538=5000" = 12,65,38 @5000 — keyboard ဒဲ့ box; was invalid,
-    // while "126538r5000" already worked). Space amount same
+    // ("126538=5000" = 12,65,38 @5000 — keyboard ဒဲ့ box; was invalid).
+    // With r instead of a straight amount the same jammed run is ခွေ
+    // ("126538r5000" = 30 perms, Pho Dec 15). Space amount same
     // ("126538 5000"). Odd-length strings stay invalid/safe
     // ("12345=5000"), jammed no-amount strings untouched ("555000").
     const pairStr = convertedLine.match(/^(\d{4,})\s*(?:=|\s)\s*(\d+)$/);
@@ -1230,13 +1232,15 @@ function _parseLineRaw(line) {
                         return results;
                     }
                 }
-                // Pho Oct 27 (v17): a separator-free ODD-length digit run + r/@ =
-                // perms, no doubles ("16907r1000", "12457-@1000" → 20 each).
-                // Even-length runs keep the old pair reading ("1234r500" → pairs),
-                // and separated lists ("12-34r500") are untouched — a run with an
-                // internal separator is never treated as one digit string.
+                // Pho Oct 27 (v17) + Dec 15 (v34): a separator-free digit run
+                // (3+ digits, ANY parity) + r/@/အာ = ခွေ perms, no doubles
+                // ("16907r1000" → 20; "427053r3000" → 30 / 90,000, Pho Dec 15:
+                // "အခုဟာကခွေ"). Pair reverse must separate the pairs
+                // ("42.70.53r3000" → 6) — a run with an internal separator is
+                // never one digit string — and a straight+reverse amount form
+                // ("427053=3000r1000") never reaches here (peel above).
                 const core = formulaPart.replace(/^[\s,\-\/\.\*]+|[\s,\-\/\.\*]+$/g, '');
-                if (/^\d{3,}$/.test(core) && core.length % 2 === 1) {
+                if (/^\d{3,}$/.test(core)) {
                     const uniq = Array.from(new Set(core.split('')));
                     const perms = [];
                     for (let i = 0; i < uniq.length; i++) {
