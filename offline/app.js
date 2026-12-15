@@ -296,7 +296,7 @@ function bindUI() {
     // v35: merged pickers — an akan pick shows the ⬆️ အထွက် badge + orange
     // tint (entry). v37: the entry picker is a custom button + panel
     // (Agent Offline pattern) — the hidden select still owns the state.
-    on('entryPlayerSelect', 'change', () => { onEntryPersonPicked(); });
+    on('entryPlayerSelect', 'change', () => { onEntryPersonPicked(); syncEntryBoardPerson('entry'); retargetStagedPerson($('entryPlayerSelect').value); });
     // v37: tapping a panel row picks that person; tapping anywhere outside
     // the field wrap closes the open panel.
     // v39: the gold "+ လူသစ်…" row (data-new) opens the agent modal
@@ -1535,6 +1535,37 @@ window.toggleEntryKeyboard = function toggleEntryKeyboard() {
  *  at the very top): the gold "+ လူသစ်…" row is FIRST now, before the
  *  person options. It opens the QUICK form (Name / payout / commission
  *  only — see openAgentModal quick mode), not the full modal. */
+/** Pho Dec 15: upper (entry) and lower (Digital Board) person are ONE
+ *  pick — SS above means SS on the board and the other way round. */
+/** Pho Dec 15 12:40: staged rows were entered under TL, he changes the
+ *  pick to SS — ALL staged rows follow the new pick (name/id/direction),
+ *  so Save files them under SS, not TL. Explicit picks only; refresh /
+ *  board-open sync never retargets. */
+function retargetStagedPerson(id) {
+    const person = (state.agents || []).find((a) => a.id === id);
+    const staged = state.entryStaged || [];
+    if (!person || !staged.length) return;
+    const rType = isAkanPerson(person) ? 'akan' : 'pos';
+    staged.forEach((e) => { e.person_id = person.id; e.person_name = person.name || ''; e.record_type = rType; });
+    renderEntryStagedTable();
+    syncEntrySaveGate();
+}
+
+function syncEntryBoardPerson(source) {
+    const entry = $('entryPlayerSelect');
+    const board = $('boardPlayerSelect');
+    if (!entry || !board) return;
+    const src = source === 'board' ? board : entry;
+    const dst = source === 'board' ? entry : board;
+    const val = src.value || '';
+    if (val && dst.querySelector && dst.querySelector(`option[value="${CSS.escape(val)}"]`)) dst.value = val;
+    renderEntryPlayerPanel();
+    renderBoardPlayerPanel();
+    syncAkanSelectPicked();
+    if (source === 'board') { syncEntryOutBadge(); syncEntrySaveGate(); updateEntryLast(); }
+    else updateBoardPreview();
+}
+
 function renderEntryPlayerPanel() {
     const sel = $('entryPlayerSelect');
     const field = $('entryPlayerField');
@@ -1580,6 +1611,8 @@ async function selectNewEntryPerson(id) {
     sel.value = id;
     onEntryPersonPicked();
     renderEntryPlayerPanel();
+    syncEntryBoardPerson('entry');
+    retargetStagedPerson(id);
 }
 
 window.toggleEntryPlayerPanel = function toggleEntryPlayerPanel() {
@@ -1598,6 +1631,8 @@ window.pickEntryPanelPlayer = function pickEntryPanelPlayer(idx) {
     if (panel) panel.style.display = 'none';
     onEntryPersonPicked();
     renderEntryPlayerPanel();
+    syncEntryBoardPerson('entry');
+    retargetStagedPerson(sel.value);
 };
 
 /** One place for everything a person pick must refresh: the ⬆️ badge +
@@ -1683,8 +1718,13 @@ async function renderEntryPersonOptions() {
     const ph = '-- ထိုးသား ရွေးပါ --';
     pSel.innerHTML = '<option value="">' + escHtml(ph) + '</option>' + opts;
     if (prev && pSel.querySelector(`option[value="${CSS.escape(prev)}"]`)) pSel.value = prev;
+    else {
+        const bv = ($('boardPlayerSelect') || {}).value || '';
+        if (bv && pSel.querySelector(`option[value="${CSS.escape(bv)}"]`)) pSel.value = bv;
+    }
     // v36: the picker refreshes the outgoing badge after (re)building.
     syncEntryOutBadge();
+    if (pSel.value) syncEntryBoardPerson('entry');
 }
 
 /** Rows already staged keep their OWN (person, record_type) — switching
@@ -1724,8 +1764,9 @@ async function isSessionLocked(sessionId) {
  *  number ("NO n သိမ်းပြီး"). */
 window.saveEntryBatch = async function saveEntryBatch() {
     if (entrySaveInFlight) return;
-    // v44: staged rows carry their OWN person (stamped at stage time), so
-    // a Save with staged rows works even when the picker is now empty.
+    // v44: staged rows carry their person (stamped at stage time, and
+    // retargeted when Pho changes the pick — Dec 15), so a Save with
+    // staged rows works even when the picker is now empty.
     const staged = state.entryStaged || [];
     if (!staged.length) { showToast('ထည့်တာ မမှန်ပါ — စစ်ပါ'); return; }
     if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
@@ -1734,8 +1775,9 @@ window.saveEntryBatch = async function saveEntryBatch() {
 
     entrySaveInFlight = true;
     try {
-        // v44: one batch per (session, person) - staged rows keep their own
-        // person/session (Agent savePendingBatch grouping).
+        // v44: one batch per (session, person) - staged rows keep their
+        // session (Agent savePendingBatch grouping); person follows the
+        // current pick after a Dec 15 retarget.
         const groups = new Map();
         const sessOf = (sessId) => state.sessions.find((x) => x.id === sessId);
         for (const e of staged) {
@@ -1877,10 +1919,11 @@ function populateBoardPlayer() {
     });
     sel.innerHTML = '<option value="" disabled>-- ထိုးသား ရွေးပါ --</option>' + opts;
     const ids = people.map((a) => a.id);
-    const pick = ids.includes(prev) ? prev : (ids.includes(entryId) ? entryId : (ids[0] || ''));
+    const pick = ids.includes(entryId) ? entryId : (ids.includes(prev) ? prev : (ids[0] || ''));
     sel.value = pick;
     syncAkanSelectPicked();
     renderBoardPlayerPanel();
+    if (pick) syncEntryBoardPerson('board');
 }
 window.populateBoardPlayer = populateBoardPlayer;
 
@@ -1932,6 +1975,8 @@ function pickBoardPanelPlayer(idx) {
     if (panel) panel.style.display = 'none';
     onBoardPlayerPicked();
     renderBoardPlayerPanel();
+    syncEntryBoardPerson('board');
+    retargetStagedPerson(sel.value);
 }
 
 /** After a modal-picker pick: sync the orange tint + refresh the preview
@@ -1984,6 +2029,8 @@ window.confirmBoardInlinePerson = async function confirmBoardInlinePerson() {
         sel.value = created.id;
         onBoardPlayerPicked();
         renderBoardPlayerPanel();
+        syncEntryBoardPerson('board');
+        retargetStagedPerson(created.id);
     }
     const row = $('boardNewPlayerInline');
     if (row) row.style.display = 'none';
