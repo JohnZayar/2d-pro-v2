@@ -403,7 +403,7 @@ window.addEventListener('load', () => {
           <!-- v231: custom picker panel (Pho Dec 10 picker-color rule) — native
                option colors do NOT render on his phone, so the open list is
                an HTML panel. Hidden native select stays the state holder. -->
-          <select id="entryPlayerSelect" class="field-input player-select" hidden>
+          <select id="entryPlayerSelect" class="field-input player-select" hidden autocomplete="off">
             <option value="">-- လူ ရွေးပါ --</option>
           </select>
           <div class="entry-player-fieldwrap" id="entryPlayerFieldWrap">
@@ -491,7 +491,7 @@ window.addEventListener('load', () => {
       <section id="tab-daily" class="tabpane">
         <div class="card">
           <div class="row"><b>📅 တစ်နေ့စာစာရင်းချုပ်</b>
-            <input type="date" id="homeDailyDate" class="input" style="max-width:160px">
+            <input type="date" id="homeDailyDate" class="input" style="max-width:160px" autocomplete="off">
           </div>
           <div id="homeDailyBody" style="margin-top:8px"></div>
         </div>
@@ -501,11 +501,11 @@ window.addEventListener('load', () => {
           <div class="row"><b>🧾 ဘောက်ချာများ</b></div>
           <div class="field mt">
             <label>ပွဲ</label>
-            <select id="voucherSession"></select>
+            <select id="voucherSession" autocomplete="off"></select>
           </div>
           <div class="field">
             <label>ထိုးသား</label>
-            <select id="voucherPerson"><option value="__all">အားလုံး</option></select>
+            <select id="voucherPerson" autocomplete="off"><option value="__all">အားလုံး</option></select>
           </div>
           <div class="btn-grid">
             <button class="btn small gray" id="voucherCopyBtn">📋 ကူးရန်</button>
@@ -525,7 +525,7 @@ window.addEventListener('load', () => {
           </div>
           <div class="field mt">
             <label>အကန်ဒိုင်</label>
-            <select id="overBookieSelect"><option value="">-- အကန်ဒိုင်ရွေးရန် --</option></select>
+            <select id="overBookieSelect" autocomplete="off"><option value="">-- အကန်ဒိုင်ရွေးရန် --</option></select>
           </div>
           <!-- v232: over-list chunking (Pho Dec 11) + မျှ divide per CHUNK
                (corrected Dec 11 11:56: a chunk is divided, not one row) —
@@ -590,8 +590,8 @@ window.addEventListener('load', () => {
           <div class="set-row"><button id="pwChangeBtn" class="btn small">ချိန်းမယ်</button></div>
         </div>
         <div class="card" id="buyerCard">
-          <div class="set-row"><span>🏪 Buyer အသစ်</span></div>          <div class="set-row"><input id="buyerEmail" type="email" inputmode="email" placeholder="buyer@email.com" style="flex:1;min-width:0"></div>
-          <div class="set-row"><input id="buyerShop" type="text" placeholder="ဆိုင်နာမည် (ဥပမာ: Aung's Shop)" style="flex:1;min-width:0"></div>
+          <div class="set-row"><span>🏪 Buyer အသစ်</span></div>          <div class="set-row"><input id="buyerEmail" type="email" inputmode="email" placeholder="buyer@email.com" style="flex:1;min-width:0" autocomplete="off"></div>
+          <div class="set-row"><input id="buyerShop" type="text" placeholder="ဆိုင်နာမည် (ဥပမာ: Aung's Shop)" style="flex:1;min-width:0" autocomplete="off"></div>
           <div class="set-row"><button id="buyerCreateBtn" class="btn small">ထုတ်မယ်</button></div>
           <div id="buyerResult" class="small mt" style="display:none"></div>
           <div class="small muted mt">Buyer ကို email + temp password ပို့ပေးပါ</div>
@@ -610,7 +610,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v262</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v263</b></div>
       </section>
     </main>
   </div>
@@ -622,9 +622,9 @@ window.addEventListener('load', () => {
     <div class="sheet">
       <button class="close-x" data-close>×</button>
       <h2>ပွဲအသစ်</h2>
-      <div class="field"><label>နေ့</label><input id="nsDate" type="date"></div>
+      <div class="field"><label>နေ့</label><input id="nsDate" type="date" autocomplete="off"></div>
       <div class="field"><label>အချိန်</label>
-        <select id="nsTime">
+        <select id="nsTime" autocomplete="off">
           <option value="မနက်ပိုင်း">မနက်ပိုင်း (AM)</option>
           <option value="ညနေပိုင်း">ညနေပိုင်း (PM)</option>
         </select>
@@ -641,7 +641,7 @@ window.addEventListener('load', () => {
       <!-- v231: custom picker panel, same pattern as the entry picker —
            the board's person list shows akan in orange in the open panel. -->
       <div class="field" id="boardTargetWrap"><label>ထိုးသား</label>
-        <select id="boardTarget" hidden></select>
+        <select id="boardTarget" hidden autocomplete="off"></select>
         <div class="board-top-row">
           <div class="entry-player-fieldwrap" id="boardTargetFieldWrap">
             <button type="button" id="boardTargetField" class="field-input player-select">-- လူ ရွေးပါ -- ▾</button>
@@ -650,7 +650,7 @@ window.addEventListener('load', () => {
           <button id="boardSave" class="btn green board-save-top" type="button">💾 Save</button>
         </div>
       </div>
-      <div class="field board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardText" inputmode="none" placeholder="ဥပမာ:&#10;12=500&#10;6ထိပ်7000&#10;34567ခွေ"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div></div>
+      <div class="field board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardText" inputmode="none" placeholder="ဥပမာ:&#10;12=500&#10;6ထိပ်7000&#10;34567ခွေ" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div></div>
       <div id="boardLineCheck" class="board-check" style="display:none"></div>
       <div class="btn-grid">
         <button id="boardClearAll" class="btn gray">အကုန်ဖျက်</button>
@@ -661,8 +661,8 @@ window.addEventListener('load', () => {
         <button id="boardScanCamera" type="button">📷 ကင်မရာ</button>
         <button id="boardScanGallery" type="button">🖼 Photo</button>
       </div>
-      <input id="boardScanCameraInput" type="file" accept="image/*" hidden>
-      <input id="boardScanGalleryInput" type="file" accept="image/*" hidden>
+      <input id="boardScanCameraInput" type="file" accept="image/*" hidden autocomplete="off">
+      <input id="boardScanGalleryInput" type="file" accept="image/*" hidden autocomplete="off">
       <div id="boardScanInfo" class="board-scan-info" hidden></div>
     </div>
   </div>
@@ -673,7 +673,7 @@ window.addEventListener('load', () => {
       <button class="close-x" data-close>×</button>
       <h2 id="winTitle">ပေါက်သီး</h2>
       <div class="field"><label>ပေါက်ဂဏန်း (၂ လုံး)</label>
-        <input id="winNumber" type="text" inputmode="numeric" maxlength="2" placeholder="ဥပမာ 57">
+        <input id="winNumber" type="text" inputmode="numeric" maxlength="2" placeholder="ဥပမာ 57" autocomplete="off">
       </div>
       <button id="winSave" class="btn block green">သိမ်းမည်</button>
     </div>
@@ -693,7 +693,7 @@ window.addEventListener('load', () => {
       <button class="close-x" data-close>×</button>
       <h2>🚫 Limit (အကျွံ) ပြောင်းရန်</h2>
       <div class="field"><label>Limit ပမာဏ (တဂဏန်းချင်း အများဆုံး)</label>
-        <input id="limitInput" type="number" inputmode="numeric" placeholder="ဥပမာ 10000">
+        <input id="limitInput" type="number" inputmode="numeric" placeholder="ဥပမာ 10000" autocomplete="off">
       </div>
       <button id="limitSave" class="btn block green">သိမ်းမည်</button>
     </div>
@@ -704,33 +704,33 @@ window.addEventListener('load', () => {
     <div class="sheet">
       <button class="close-x" data-close>×</button>
       <h2 id="agentModalTitle">Agent အသစ်</h2>
-      <div class="field"><label>အမည်</label><input id="agName" type="text"></div>
+      <div class="field"><label>အမည်</label><input id="agName" type="text" autocomplete="off"></div>
       <div class="field"><label>အမျိုးအစား</label>
-        <select id="agType" class="field-input">
+        <select id="agType" class="field-input" autocomplete="off">
           <option value="agent">Agent</option>
           <option value="player">ထိုးသား</option>
           <option value="akan">အကန်ဒိုင်</option>
         </select>
       </div>
-      <div class="field"><label>ဖုန်း</label><input id="agPhone" type="tel"></div>
+      <div class="field"><label>ဖုန်း</label><input id="agPhone" type="tel" autocomplete="off"></div>
       <div class="field"><label>Agent အကောင့် (Login ချိတ်ရန်)</label>
-        <select id="agLink" class="field-input">
+        <select id="agLink" class="field-input" autocomplete="off">
           <option value="">— မချိတ်ထား —</option>
         </select>
         <div class="small muted">ချိတ်ထားရင် ကော်/အဆ တွက်တာ နာမည်နဲ့ မဟုတ် — ဒီ အကောင့်နဲ့ တွက်မယ်</div>
       </div>
-      <div class="field"><label>ကော်မရှင် %</label><input id="agComm" type="number" inputmode="decimal" value="0"></div>
-      <div class="field"><label>အလျော်နှုန်း</label><input id="agPayout" type="number" inputmode="numeric" value="80"></div>
+      <div class="field"><label>ကော်မရှင် %</label><input id="agComm" type="number" inputmode="decimal" value="0" autocomplete="off"></div>
+      <div class="field"><label>အလျော်နှုန်း</label><input id="agPayout" type="number" inputmode="numeric" value="80" autocomplete="off"></div>
       <div class="field"><label>ဟော့ဂဏန်း</label>
-        <select id="agHotOpen" class="field-input">
+        <select id="agHotOpen" class="field-input" autocomplete="off">
           <option value="">ပိတ်</option>
           <option value="1">ဖွင့်</option>
         </select>
       </div>
       <div class="field">
         <div style="display:flex;gap:8px">
-          <div style="flex:1;min-width:0"><label>Limit (စုစုပေါင်း)</label><input id="agPersonLimit" type="number" inputmode="numeric" placeholder="ပမာဏ (ဗလာ = မရှိ)"></div>
-          <div style="flex:1;min-width:0"><label>ဟော့ဂဏန်း တကွက်စာ limit</label><input id="agLimitAmt" type="number" inputmode="numeric" placeholder="ပမာဏ"></div>
+          <div style="flex:1;min-width:0"><label>Limit (စုစုပေါင်း)</label><input id="agPersonLimit" type="number" inputmode="numeric" placeholder="ပမာဏ (ဗလာ = မရှိ)" autocomplete="off"></div>
+          <div style="flex:1;min-width:0"><label>ဟော့ဂဏန်း တကွက်စာ limit</label><input id="agLimitAmt" type="number" inputmode="numeric" placeholder="ပမာဏ" autocomplete="off"></div>
         </div>
         <div class="small muted">ပိတ်ရင် မရ · ဖွင့်ပြီး cap မရှိရင် အကန့်အသတ်မရှိ · ကျန်ဂဏန်း လီမစ်မရှိ</div>
       </div>
@@ -771,9 +771,9 @@ window.addEventListener('load', () => {
           </div>
 
           <div class="input-row-3box">
-            <div class="box-wrap"><input type="text" id="boxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="entrySetFocusBox('no')"></div>
-            <div class="box-wrap"><input type="text" id="boxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="entrySetFocusBox('amt')"></div>
-            <div class="box-wrap"><input type="text" id="boxRev" class="mbox" placeholder="အပြန်" readonly onclick="entrySetFocusBox('rev')"></div>
+            <div class="box-wrap"><input type="text" id="boxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="entrySetFocusBox('no')" autocomplete="off"></div>
+            <div class="box-wrap"><input type="text" id="boxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="entrySetFocusBox('amt')" autocomplete="off"></div>
+            <div class="box-wrap"><input type="text" id="boxRev" class="mbox" placeholder="အပြန်" readonly onclick="entrySetFocusBox('rev')" autocomplete="off"></div>
             <button class="btn-r-box" type="button" onclick="entryToggleR()">R</button>
           </div>
 
@@ -802,6 +802,6 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v262"></script>
+<script type="module" src="app.js?v=v263"></script>
 </body>
 </html>
