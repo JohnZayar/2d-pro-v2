@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v68';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v75';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1332,10 +1332,31 @@ let entryBatchSeq = 0;
 // textarea is editable by design but is never a keyboard target.
 let entryFocusTarget = 'no';
 
-const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
+const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'နက်ခတ်', 'နတ်ခက်', 'နက်ခ', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ']; // Pho Nov 6: နတ်ခတ် = နက္ခတ်
 function lineHasFormula(line) {
     const str = String(line || '');
-    return FORMULA_KEYWORDS.some((kw) => str.includes(kw));
+    if (FORMULA_KEYWORDS.some((kw) => str.includes(kw))) return true;
+    // Pho Dec 15 (v34): separator-free 3+ digit run + r/@/အာ = ခွေ shorthand
+    // (427053r3000 = 30 perms), formula-exempt like explicit ခွေ. Separated
+    // pairs (42.70.53r3000) and straight+reverse amounts
+    // (427053=3000r1000 / 427053 3000r1000) stay direct, not exempt.
+    const s = str.replace(/[၀-၉]/g, (d) => '0123456789'['၀၁၂၃၄၅၆၇၈၉'.indexOf(d)])
+        .replace(/အာ|®|@/g, 'r');
+    const re = /(^|[\s/*=,.\-_])(\d{3,})(?:[\s.]*[-.,*_][\s.]*|\s*)(?:r|ရ)\s*\d/gi;
+    let m;
+    while ((m = re.exec(s))) {
+        const boundary = m[1];
+        const before = s.slice(0, m.index).trimEnd();
+        if (!boundary || boundary === '/' || boundary === '*') return true;
+        if (/[.,\-_]$/.test(boundary)) {
+            if (!/\d$/.test(before)) return true;
+            continue;
+        }
+        // Space / '=' boundary: only a following complete bet is a new khwe
+        // segment; otherwise the run is the straight amount before r.
+        if (!before || /(?:r\s*\d+|=\s*\d+|\d+\s+\d+)$/i.test(before)) return true;
+    }
+    return false;
 }
 
 const ENTRY_FORMULA_INSERT = {
