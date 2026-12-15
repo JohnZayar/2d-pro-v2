@@ -70,16 +70,27 @@ async function init() {
             // keep the cached user and continue (server loads below will
             // toast on failure; no line = no Master in server-direct).
             if (e && (e.code === 401 || e.code === 403)) {
-                console.warn('token invalid, need login');
+                // v257 (Pho Dec 15): dead token must NOT ask for login again —
+                // fall through to the saved-credentials auto-login below.
+                console.warn('token invalid, auto re-login with saved credentials');
                 await pb.logout();
+                state.user = null;
+            } else {
+                console.warn('refresh failed (offline?), continuing cached:', e.message);
+                state.user = pb.getUser();
+            }
+        }
+        if (state.user && pb.isLoggedIn()) {
+            if (state.user.disabled || (state.user.trialUntil && Date.now() > state.user.trialUntil)) {
+                await pb.logout();
+                localStorage.removeItem('v2_saved_email');
+                localStorage.removeItem('v2_saved_pass');
                 showPage('page-login');
                 return;
             }
-            console.warn('refresh failed (offline?), continuing cached:', e.message);
-            state.user = pb.getUser();
+            await enterApp();
+            return;
         }
-        await enterApp();
-        return;
     }
     // Try auto-login with saved credentials (Pho: stay logged in)
     try {
@@ -254,11 +265,11 @@ async function doLogin() {
 }
 
 async function doLogout() {
+    if (!confirm('ထွက်မှာလား?')) return;
     try {
         localStorage.removeItem('v2_saved_email');
         localStorage.removeItem('v2_saved_pass');
     } catch (e) { /* ignore */ }
-    if (!confirm('ထွက်မှာလား?')) return;
     await pb.logout();
     localStorage.removeItem('v2_active_session');
     // Clear local DB — prevents next user from seeing previous user's cached data
@@ -519,6 +530,11 @@ async function changePassword() {
             passwordConfirm: newPw2
         }, selfTenant ? { tenant: selfTenant } : {}));
         oldEl.value = ''; newEl.value = ''; new2El.value = '';
+        try {
+            if (localStorage.getItem('v2_saved_email') === (state.user && state.user.email)) {
+                localStorage.setItem('v2_saved_pass', newPw);
+            }
+        } catch (e) { /* ignore */ }
         showToast('✅ Password ချိန်းပြီးပြီ');
     } catch (e) {
         console.warn('password change failed', e);
@@ -1541,7 +1557,13 @@ function clearBoard() {
     renderBoardLineCheck();
 }
 
+let boardSaveInFlight = false;
 async function saveBoard() {
+    if (boardSaveInFlight) return;
+    boardSaveInFlight = true;
+    try { return await saveBoardDirect(); } finally { boardSaveInFlight = false; }
+}
+async function saveBoardDirect() {
     const sessionId0 = state.boardSessionId;
     const lk0 = await isSessionLocked(sessionId0);
     if (lk0.locked) { showToast('🔒 ' + lk0.reason + ' — ထည့် မရပါ'); return; }
@@ -1574,63 +1596,68 @@ async function saveBoard() {
     const target = $('boardTarget').value;
     const picked = state.agents.find((a) => a.id === target);
     if (!picked) { showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
-    if ((picked.person_type || 'agent') === 'akan') {
-        const bookie = (picked.name || '').trim();
-        okItems.forEach((it) => {
-            addEntryUnique(bookie, it.number, it.amount, 'akan', it.formula_text, it.line_idx, picked.id);
+    const isAkan = (picked.person_type || 'agent') === 'akan';
+    const personName = (picked.name || '').trim();
+    if (!personName) { showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
+    let allowedBoard = okItems;
+    let blkMsg2 = '';
+    if (!isAkan) {
+        const blockedSet2 = new Set(getBlocked(sessionId));
+        const hotOpenB = !!picked.hot_open;
+        const capB = Number(picked.blocked_limit) || 0;
+        const blockedHit2 = [];
+        const overHit2 = [];
+        allowedBoard = okItems.filter((it) => {
+            const nn = String(it.number).padStart(2, '0');
+            if (it._fromFormula) return true;
+            if (!blockedSet2.has(nn)) return true;
+            if (hotOpenB && (capB === 0 || (Number(it.amount) || 0) <= capB)) return true;
+            if (hotOpenB) overHit2.push(nn); else blockedHit2.push(nn);
+            return false;
         });
+        const blkParts2 = [];
+        if (blockedHit2.length) blkParts2.push([...new Set(blockedHit2)].join(', ') + ' ပိတ်');
+        if (overHit2.length) blkParts2.push([...new Set(overHit2)].join(', ') + ' တကွက် ' + formatMoney(capB) + ' ကျော်');
+        blkMsg2 = blkParts2.length ? ' (🚫 ' + blkParts2.join(' · ') + ')' : '';
+    }
+    if (!allowedBoard.length) { showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ' + blkMsg2); return; }
+    // Pho Dec 15: ONE board — Digital Board Save saves DIRECTLY under the
+    // board-picked person. No second entry-board Save (name split there
+    // mis-filed records). Prior keyboard-staged rows are preserved untouched
+    // and are NOT swept into this save.
+    if (entryPending.length && state.activeSessionId && state.activeSessionId !== sessionId) {
+        showToast('⚠️ အရင်ဘုတ်က စာရင်း ကျန်နေတယ် — အရင် Save/ဖျက် လုပ်ပါ'); return;
+    }
+    const priorPending = entryPending;
+    entryPending = [];
+    allowedBoard.forEach((it) => {
+        addEntryUnique(personName, it.number, it.amount, isAkan ? 'akan' : 'pos', it.formula_text, it.line_idx, picked.id);
+    });
+    setActiveSession(sessionId);
+    const result = await saveEntryBatch();
+    const remaining = entryPending;
+    if (result === true || result === 'held') {
+        // Saved rows are in; Limit-held rows (if any) stay visible in table.
+        entryPending = priorPending.concat(remaining);
         renderEntryTable();
         if (badLines.length) {
             keepBadOpen();
-            showToast('✅ ' + okItems.length + ' ကွက် ထည့်ပြီးပြီ (အထွက်) · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်');
+            showToast((result === true ? '✅ ' + (allowedBoard.length - remaining.length) + ' ကွက် သိမ်းပြီး' : '🚫 Limit ကြောင့် မသိမ်းရသေး') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg2);
             return;
         }
-        showToast('✅ ' + okItems.length + ' ကွက် ထည့်ပြီးပြီ (အထွက်)');
         $('boardText').value = '';
+        clearScanPhoto();
         renderBoardLineCheck();
         closeModal('modal-board');
         await openEntry(sessionId);
+        if (blkMsg2) showToast('✅ သိမ်းပြီး' + blkMsg2);
         return;
     }
+    // Failure: board text stays exactly as typed for one-tap retry here;
+    // prior staged rows restored, board rows are NOT duplicated into table.
+    entryPending = priorPending;
+    renderEntryTable();
 
-    const agent = picked;
-    const personName = agent ? agent.name : '';
-    const boardPersonId = agent ? agent.id : '';
-    if (!personName) { showToast('❌ အမည် ရွေးပါ (မရွေးရင် တင်မရ)'); return; }
-
-    // Pho Oct 29 hot toggle: hot numbers follow this person's hot_open
-    // switch — ပိတ် = fully blocked; ဖွင့် + cap = per-line cap; ဖွင့် +
-    // no cap = unlimited. Formula lines exempt; non-hot unlimited.
-    const blockedSet2 = new Set(getBlocked(sessionId));
-    const hotOpenB = !!picked.hot_open;
-    const capB = Number(picked.blocked_limit) || 0;
-    const blockedHit2 = [];
-    const overHit2 = [];
-    const allowedBoard = okItems.filter((it) => {
-        const nn = String(it.number).padStart(2, '0');
-        if (it._fromFormula) return true;
-        if (!blockedSet2.has(nn)) return true;
-        if (hotOpenB && (capB === 0 || (Number(it.amount) || 0) <= capB)) return true;
-        if (hotOpenB) overHit2.push(nn); else blockedHit2.push(nn);
-        return false;
-    });
-    const blkParts2 = [];
-    if (blockedHit2.length) blkParts2.push([...new Set(blockedHit2)].join(', ') + ' ပိတ်');
-    if (overHit2.length) blkParts2.push([...new Set(overHit2)].join(', ') + ' တကွက် ' + formatMoney(capB) + ' ကျော်');
-    const blkMsg2 = blkParts2.length ? ' (🚫 ' + blkParts2.join(' · ') + ')' : '';
-    allowedBoard.forEach((it) => {
-        addEntryUnique(personName || null, it.number, it.amount, 'pos', it.formula_text, undefined, boardPersonId);
-    });
-    if (badLines.length) {
-        keepBadOpen();
-        showToast('✅ ' + allowedBoard.length + ' ကွက် ထည့်ပြီးပြီ · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg2);
-        return;
-    }
-    showToast('✅ ' + allowedBoard.length + ' ကွက် ထည့်ပြီးပြီ' + blkMsg2);
-    $('boardText').value = '';
-    renderBoardLineCheck();
-    closeModal('modal-board');
-    await openEntry(sessionId);
 }
 
 /* ================= ENTRY SCREEN (ထိုးကွက် — Agent-style) ================= */
@@ -2150,7 +2177,7 @@ window.saveEntryBatch = async function saveEntryBatch() {
     if (gate.held.length && gate.saveable.length === 0) {
         entrySaveInFlight = false;
         showToast('🚫 ' + gate.messages.join(' · '));
-        return;
+        return 'held';
     }
     const toSave = gate.saveable;
     let lkRes;
@@ -2218,16 +2245,19 @@ window.saveEntryBatch = async function saveEntryBatch() {
 
         entryPending = gate.held;
         renderEntryTable();
+        var _boardSaveOk = true;
         showToast('✅ သိမ်းပြီးပြီ' + (gate.messages.length ? ' (🚫 ' + gate.messages.join(' · ') + ')' : ''));
         await loadSessions();
         renderSessions();
         renderLedger();
+        return true;
     } catch (e) {
         // Roll back this attempt's rows (best-effort) so the pending table stays
         // intact and a retry saves a clean batch — never a false partial success.
         await Promise.all(savedIds.map((id) =>
             direct.withRetry(() => direct.directDelete('lottery_records', id)).catch(() => { /* keep going */ })));
         showToast('သိမ်းမရပါ: ' + e.message);
+        return _boardSaveOk ? true : false;
     } finally {
         entrySaveInFlight = false;
     }
