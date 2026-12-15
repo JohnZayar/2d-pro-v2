@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v75';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v80';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -4972,7 +4972,7 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     var open = c.style.display !== 'flex';
     c.style.display = open ? 'flex' : 'none';
   });
-  on('scanCamBtn', 'click', function () { hideScanChoice(); openScanCamera(); }); // in-page; falls back to #scanCam itself
+  on('scanCamBtn', 'click', function () { hideScanChoice(); openScanCamera(); }); // in-page only; never the external capture input
   on('scanPhotoBtn', 'click', function () { hideScanChoice(); var sf = document.getElementById('scanFile'); if (sf) sf.click(); });
   on('scanChoiceClose', 'click', hideScanChoice);
 
@@ -5191,10 +5191,11 @@ function scanCamStop() {
     scanCamShotBtn(false);
 }
 function scanCamFallback() {
+    // Low-memory fix (Dec 15): NEVER fall back to the external capture
+    // input — MIUI kills Chrome behind the camera app and the photo is
+    // lost. Stay in-page; Pho allows Camera or uses Photo instead.
     scanCamStop();
-    scanSay('⚠️ ကင်မရာ တိုက်ရိုက်မရပါ — app နဲ့ရိုက်ပါ');
-    var inp = document.getElementById('scanCam');
-    if (inp) inp.click();
+    scanSay('⚠️ ကင်မရာ မရပါ — Camera Allow လုပ်ပြီး ပြန်နှိပ်ပါ၊ ဒါမှမဟုတ် Photo ရွေးပါ');
 }
 async function openScanCamera() {
     if (scanCamBusy || scanCamStream) return;
@@ -5203,9 +5204,20 @@ async function openScanCamera() {
     if (!modal || !video || typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') { scanCamFallback(); return; }
     scanCamBusy = true;
     var stream = null;
-    try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-    } catch (e) { stream = null; }
+    // Capped stream (less RAM on low-memory phones); plain-video retry
+    // if the capped/back-camera request is rejected. Permission or
+    // no-camera errors do not retry.
+    var camTries = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 } }, audio: false },
+        { video: true, audio: false }
+    ];
+    for (var ci = 0; ci < camTries.length && !stream; ci++) {
+        try { stream = await navigator.mediaDevices.getUserMedia(camTries[ci]); }
+        catch (e) {
+            stream = null;
+            if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotFoundError')) break;
+        }
+    }
     scanCamBusy = false;
     if (!stream) { scanCamFallback(); return; }
     scanCamStream = stream;
