@@ -506,7 +506,7 @@ let _lastArchivedSet = null;
 async function getAgentSessions() {
     _sessionsFetchFailed = false;
     try {
-        // Pho Oct 27: Master-archived sessions never appear in Agent lists.
+        // Pho Oct 27 / Dec 15: Master Hide (archived) sessions never appear in Agent lists; no file-delete in Agent.
         // Archive rows read from the server (app_settings key 'archived_<sessionId>').
         // Pho Oct 28 speed (Agent v157, Master v211 pattern): the archive
         // list and the sessions list are independent — fetch in parallel.
