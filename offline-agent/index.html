@@ -62,7 +62,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.48 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.49 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -146,12 +146,12 @@ window.addEventListener('load', () => {
                  Still just 2 rows; picker stays the widest box in row 2. -->
             <div class="entry-topbar">
                 <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
-                <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)"></select>
+                <select id="entrySessionSelect" class="sess-select" onchange="onEntrySessionChange(this)" autocomplete="off"></select>
                 <button class="top-btn btn-save-top" id="btnSavePending" type="button">💾 Save</button>
             </div>
 
             <div class="entry-playerbar">
-                <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden>
+                <select id="entryPlayerSelect" class="field-input player-select" onchange="onEntryPlayerChange(this)" hidden autocomplete="off">
                     <option value="">-- ထိုးသား ရွေးပါ --</option>
                 </select>
                 <div class="entry-player-fieldwrap">
@@ -171,9 +171,9 @@ window.addEventListener('load', () => {
                      (ထိုးသား) — bettors can't be pre-created, they show up at
                      bet time; hedge bookies are known in advance and made in
                      the People list. Fields named လူသစ် / အဆ / ကော်. -->
-                <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;min-width:110px;" />
-                <input id="newPlayerMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:0 0 auto;width:64px;" />
-                <input id="newPlayerCommInput" class="field-input np-def" type="number" inputmode="decimal" placeholder="0%" style="flex:0 0 auto;width:64px;" />
+                <input id="newPlayerNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('entry')" style="flex:1;min-width:110px;" autocomplete="off" />
+                <input id="newPlayerMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:0 0 auto;width:64px;" autocomplete="off" />
+                <input id="newPlayerCommInput" class="field-input np-def" type="number" inputmode="decimal" placeholder="0%" style="flex:0 0 auto;width:64px;" autocomplete="off" />
                 <button class="top-btn btn-save-top" onclick="confirmInlinePlayer('entry')">✔ ထည့်</button>
             </div>
 
@@ -218,9 +218,9 @@ window.addEventListener('load', () => {
                 </div>
 
                 <div class="input-row-3box">
-                    <div class="box-wrap"><input type="text" id="boxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setFocusBox('no')"></div>
-                    <div class="box-wrap"><input type="text" id="boxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setFocusBox('amt')"></div>
-                    <div class="box-wrap"><input type="text" id="boxRev" class="mbox" placeholder="အပြန်" readonly onclick="setFocusBox('rev')"></div>
+                    <div class="box-wrap"><input type="text" id="boxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setFocusBox('no')" autocomplete="off"></div>
+                    <div class="box-wrap"><input type="text" id="boxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setFocusBox('amt')" autocomplete="off"></div>
+                    <div class="box-wrap"><input type="text" id="boxRev" class="mbox" placeholder="အပြန်" readonly onclick="setFocusBox('rev')" autocomplete="off"></div>
                     <button class="btn-r-box" type="button" onclick="toggleRVal()">R</button>
                 </div>
 
@@ -257,8 +257,8 @@ window.addEventListener('load', () => {
                 <div class="voucher-top-row voucher-top-main">
                     <button class="back-btn" onclick="goHome()">‹ ပင်မ</button>
                     <button class="btn-action" id="btnAllVoucher" type="button">📋 All ဘောက်ချာ</button>
-                    <select id="recordsPlayer" class="field-input voucher-top-select" title="လူ ရွေးပါ" aria-label="လူ ရွေးပါ"></select>
-                    <select id="recordsSession" class="field-input voucher-top-select" title="Session" aria-label="Session"></select>
+                    <select id="recordsPlayer" class="field-input voucher-top-select" title="လူ ရွေးပါ" aria-label="လူ ရွေးပါ" autocomplete="off"></select>
+                    <select id="recordsSession" class="field-input voucher-top-select" title="Session" aria-label="Session" autocomplete="off"></select>
                 </div>
             </div>
             <div id="recordsViewContent" class="voucher-content"></div>
@@ -305,7 +305,7 @@ window.addEventListener('load', () => {
                 <span></span>
             </div>
             <label class="field-label" for="ledgerSession">Session</label>
-            <select id="ledgerSession" class="field-input"></select>
+            <select id="ledgerSession" class="field-input" autocomplete="off"></select>
             <!-- v1.0.9 (Pho Dec 8 14:40): NO Limite input row anymore — the
                  "Limite: X" label in the ledger meta row IS the editor
                  (tap → inline input → ✔ in one go). The အကျွံ section
@@ -328,8 +328,8 @@ window.addEventListener('load', () => {
                 <h2>📅 တနေ့စာ</h2>
                 <span></span>
             </div>
-            <input type="date" id="dailyDate" class="field-input">
-            <select id="dailyPlayer" class="field-input" style="margin-top:8px">
+            <input type="date" id="dailyDate" class="field-input" autocomplete="off">
+            <select id="dailyPlayer" class="field-input" style="margin-top:8px" autocomplete="off">
                 <option value="__all">-- အားလုံး --</option>
             </select>
             <div id="dailyContent" class="daily-content"></div>
@@ -406,7 +406,7 @@ window.addEventListener('load', () => {
 
         <div class="board-player-row" style="position:relative;">
             <label class="field-label" for="boardPlayer">🧍 ဘယ်သူ့အတွက်</label>
-            <select id="boardPlayer" class="field-input" onchange="onBoardPlayerChange(this)" hidden></select>
+            <select id="boardPlayer" class="field-input" onchange="onBoardPlayerChange(this)" hidden autocomplete="off"></select>
             <div class="board-top-row">
                 <div class="board-picker-wrap">
                     <button type="button" id="boardPlayerField" class="field-input" onclick="toggleBoardPlayerPanel()" style="text-align:left;">-- ထိုးသား ရွေးပါ -- ▾</button>
@@ -417,15 +417,15 @@ window.addEventListener('load', () => {
         </div>
 
         <div id="boardNewPlayerInline" style="display:none;gap:6px;margin:6px 0 0;flex-wrap:wrap;">
-            <input id="boardNewNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;min-width:110px;" />
+            <input id="boardNewNameInput" class="field-input" placeholder="လူသစ်" onkeydown="if(event.key==='Enter')confirmInlinePlayer('board')" style="flex:1;min-width:110px;" autocomplete="off" />
             <!-- v1.0.19 (Pho Dec 9 18:35): inline new-person is bettor-only
                  (ထိုးသား) — see entry row note. Fields named လူသစ် / အဆ / ကော်. -->
-            <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:0 0 auto;width:64px;" />
-            <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="decimal" placeholder="0%" style="flex:0 0 auto;width:64px;" />
+            <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:0 0 auto;width:64px;" autocomplete="off" />
+            <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="decimal" placeholder="0%" style="flex:0 0 auto;width:64px;" autocomplete="off" />
             <button class="btn-save" onclick="confirmInlinePlayer('board')">✔ ထည့်</button>
         </div>
 
-        <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ:&#10;12=500&#10;34r 1000&#10;6ထိပ် 7000&#10;ဒါမှမဟုတ် paste လုပ်ပါ…"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
+        <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ:&#10;12=500&#10;34r 1000&#10;6ထိပ် 7000&#10;ဒါမှမဟုတ် paste လုပ်ပါ…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
         </div>
 
         <div id="boardPreview" class="board-preview" hidden></div>
@@ -441,8 +441,8 @@ window.addEventListener('load', () => {
           <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
         </div>
         <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
-        <input type="file" id="scanCam" accept="image/*" hidden>
-        <input type="file" id="scanFile" accept="image/*" hidden>
+        <input type="file" id="scanCam" accept="image/*" hidden autocomplete="off">
+        <input type="file" id="scanFile" accept="image/*" hidden autocomplete="off">
 
     </div>
 </div>
@@ -462,7 +462,7 @@ window.addEventListener('load', () => {
              new-person place — same as the Master (person_type agent/player/akan). -->
         <div>
             <label class="field-label" for="playerTypeInput">အမျိုးအစား</label>
-            <select id="playerTypeInput" class="field-input">
+            <select id="playerTypeInput" class="field-input" autocomplete="off">
                 <option value="player">ထိုးသား</option>
                 <option value="akan">🔄 အကန်ဒိုင် (အထွက်)</option>
             </select>
@@ -503,11 +503,11 @@ window.addEventListener('load', () => {
         </div>
         <div>
             <label class="field-label" for="editNumberInput">နံပါတ်</label>
-            <input type="text" id="editNumberInput" class="field-input" inputmode="numeric" maxlength="2" placeholder="00-99">
+            <input type="text" id="editNumberInput" class="field-input" inputmode="numeric" maxlength="2" placeholder="00-99" autocomplete="off">
         </div>
         <div>
             <label class="field-label" for="editAmountInput">ငွေ</label>
-            <input type="number" id="editAmountInput" class="field-input" inputmode="numeric" placeholder="ငွေပမာဏ">
+            <input type="number" id="editAmountInput" class="field-input" inputmode="numeric" placeholder="ငွေပမာဏ" autocomplete="off">
         </div>
         <button class="btn-primary" onclick="saveEditRecord()">💾 သိမ်းမည်</button>
     </div>
@@ -537,11 +537,11 @@ window.addEventListener('load', () => {
         </div>
         <div>
             <label class="field-label" for="blockedCapInput">တစ်ကွက် ကန့်သတ် ပမာဏ (မထည့်ရင် ပိတ်မယ်)</label>
-            <input type="number" id="blockedCapInput" class="field-input" inputmode="numeric" placeholder="ဥပမာ: 5000">
+            <input type="number" id="blockedCapInput" class="field-input" inputmode="numeric" placeholder="ဥပမာ: 5000" autocomplete="off">
         </div>
         <div>
             <label class="field-label" for="blockedOpenInput">
-                <input type="checkbox" id="blockedOpenInput" checked style="width:auto"> ပိတ်ဂဏန်း ဖွင့်ထားမယ် (ကန့်သတ် ပမာဏအထိ လက်ခံမယ်)
+                <input type="checkbox" id="blockedOpenInput" checked style="width:auto" autocomplete="off"> ပိတ်ဂဏန်း ဖွင့်ထားမယ် (ကန့်သတ် ပမာဏအထိ လက်ခံမယ်)
             </label>
         </div>
         <button class="btn-primary" onclick="saveBlockedEditor()">💾 သိမ်းမည်</button>
@@ -561,7 +561,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.48</b>
+            <b id="settingsAppVersion">v1.0.49</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -587,7 +587,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=48"></script>
+<script type="module" src="app.js?v=49"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
