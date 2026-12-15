@@ -1777,6 +1777,34 @@ function entryPersonLabelById(id) {
     return r ? r.label : '';
 }
 
+/** Pho Dec 15: upper (entry) and lower (Digital Board) person are ONE
+ *  pick — SS above means SS on the board and the other way round. */
+/** Pho Dec 15 12:40: staged rows were entered under TL, he changes the
+ *  pick to SS — ALL staged rows follow the new pick (name/id/direction),
+ *  so Save files them under SS, not TL. Explicit picks only; refresh /
+ *  board-open sync never retargets. */
+function retargetStagedPerson(id) {
+    const person = (state.agents || []).find((a) => a.id === id);
+    if (!person || !entryPending.length) return;
+    const rType = (person.person_type || 'agent') === 'akan' ? 'akan' : 'pos';
+    entryPending.forEach((e) => { e.player_name = person.name; e.person_id = person.id; e.record_type = rType; });
+    renderEntryTable();
+}
+
+function syncEntryBoardPerson(source) {
+    const entry = $('entryPlayerSelect');
+    const board = $('boardTarget');
+    if (!entry || !board) return;
+    const src = source === 'board' ? board : entry;
+    const dst = source === 'board' ? entry : board;
+    const val = src.value || '';
+    if (val && dst.querySelector(`option[value="${CSS.escape(val)}"]`)) dst.value = val;
+    renderEntryPlayerPanel(entryPersonRows());
+    renderBoardPlayerPanel(entryPersonRows());
+    syncEntryPickerField();
+    syncBoardPickerField();
+}
+
 /** Name picker (merged, Pho Oct 28, 3D style): all registered persons —
  *  ထိုးသား / Agent / အကန်ဒိုင်. Direction follows the picked person
  *  at stage time. Rebuilds the hidden select + the open panel. */
@@ -1789,9 +1817,14 @@ async function renderEntryPersonOptions() {
         pSel.innerHTML = '<option value="">' + escHtml(ph) + '</option>' +
             rows.map((r) => `<option value="${escHtml(r.id)}">${escHtml(r.label)}</option>`).join('');
         if (prev && pSel.querySelector(`option[value="${CSS.escape(prev)}"]`)) pSel.value = prev;
+        else {
+            const bv = ($('boardTarget') || {}).value || '';
+            if (bv && pSel.querySelector(`option[value="${CSS.escape(bv)}"]`)) pSel.value = bv;
+        }
     }
     renderEntryPlayerPanel(rows);
     syncEntryPickerField();
+    if (pSel && pSel.value) syncEntryBoardPerson('entry');
 }
 
 function renderEntryPlayerPanel(rows) {
@@ -1836,6 +1869,8 @@ function pickEntryPerson(id) {
     if (panel) panel.hidden = true;
     renderEntryPlayerPanel(entryPersonRows());
     syncEntryPickerField();
+    syncEntryBoardPerson('entry');
+    retargetStagedPerson(id);
 }
 
 /** '+ လူသစ်…' (panel-only, never a person): opens the person form;
@@ -1858,9 +1893,12 @@ function renderBoardPersonOptions() {
     const prev = sel.value;
     const rows = entryPersonRows();
     sel.innerHTML = rows.map((r) => `<option value="${escHtml(r.id)}">${escHtml(r.label)}</option>`).join('');
-    if (prev && sel.querySelector(`option[value="${CSS.escape(prev)}"]`)) sel.value = prev;
+    const entryVal = ($('entryPlayerSelect') || {}).value || '';
+    const pick = [entryVal, prev].find((v) => v && sel.querySelector(`option[value="${CSS.escape(v)}"]`)) || (rows[0] ? rows[0].id : '');
+    sel.value = pick;
     renderBoardPlayerPanel(rows);
     syncBoardPickerField();
+    if (pick) syncEntryBoardPerson('board');
 }
 
 function renderBoardPlayerPanel(rows) {
@@ -1902,6 +1940,8 @@ function pickBoardPerson(id) {
     if (panel) panel.hidden = true;
     renderBoardPlayerPanel(entryPersonRows());
     syncBoardPickerField();
+    syncEntryBoardPerson('board');
+    retargetStagedPerson(id);
 }
 
 function pickBoardPersonNew() {
