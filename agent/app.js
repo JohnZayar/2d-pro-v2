@@ -3558,3 +3558,16 @@ on('boardScanGalleryInput', 'change', (e) => {
     if (e.target) e.target.value = '';
     boardScanFile(f);
 });
+
+/* Autofill off (Pho Dec 15 22:38): Android Chrome "Auto-fill" bubble must not
+   appear on entry/board fields. Genuine credential fields (username /
+   current-password / new-password) keep their autocomplete so login works.
+   Dynamic fields are covered by the observer + focusin guard. */
+(function(){try{
+  var KEEP={username:1,'current-password':1,'new-password':1};
+  function fix(el){if(!el||!el.getAttribute)return;var a=(el.getAttribute('autocomplete')||'').toLowerCase();if(!KEEP[a])el.setAttribute('autocomplete','off');}
+  function scan(root){if(!root||!root.querySelectorAll)return;root.querySelectorAll('input,textarea,select').forEach(fix);}
+  scan(document);
+  if(window.MutationObserver&&document.body){new MutationObserver(function(ms){ms.forEach(function(m){if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType===1){fix(n);scan(n);}});});}).observe(document.body,{childList:true,subtree:true});}
+  document.addEventListener('focusin',function(e){fix(e.target);},true);
+}catch(e){}})();
