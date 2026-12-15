@@ -34,6 +34,7 @@ let currentSessionId = null;
 // Reminder state: session-close warnings + seen winning numbers
 const _agentRemind = { warned: {}, knownWins: {} };
 let saveInFlight = false; // double-tap guard
+let boardSaveInFlight = false; // Digital Board direct-save guard
 let pendingEntries = []; // typed but NOT yet saved: [{player_name, number, amount}]
 
 /** Add to pending, skipping exact duplicates (prevents double-add glitches). */
@@ -179,8 +180,9 @@ async function loginAsTenantAgent() {
     // If already logged in as the correct agent, skip
     const current = pb.getUser();
     if (current && current.email === email && pb.isLoggedIn()) return;
-    // Log out from any previous account (e.g., different agent or old format)
-    pb.logout();
+    // v193 (Pho Dec 15): do NOT logout first — a failed login (no line)
+    // used to destroy the good token and ask for the code again.
+    // pb.login overwrites the token on success; failure keeps the old one.
     await pb.login(email, agentPasswordForNum(tenantId, agentNum, secret));
 }
 
@@ -215,10 +217,17 @@ async function init() {
         await loginAsTenantAgent();
     } catch (e) {
         const code = localStorage.getItem(LS_TENANT);
-        if (code) {
+        const parsed = code ? parseAgentCode(code) : null;
+        const cur = pb.getUser();
+        const wrongUser = !!(parsed && cur && cur.email && cur.email !== agentEmailForNum(parsed.tenantId, parsed.agentNum));
+        const authDead = e && (e.code === 400 || e.code === 401 || e.code === 403);
+        if (code && (authDead || wrongUser)) {
             autoLoginFailed = true;
             autoLoginError = e.message || String(e);
         }
+        // else: no line / server hiccup with a saved code — enter the app
+        // anyway (Pho Dec 15: never ask again); login retries on
+        // reconnect / foreground below.
     }
     // Server-direct (Pho Oct 27): no local DB to open — PocketBase is the source of truth.
     const savedCode = localStorage.getItem(LS_TENANT) || '';
@@ -260,14 +269,20 @@ async function init() {
     updateSyncPill();
     // Server-direct backups (no polling): line back + foreground return
     // refresh the current view so stale data doesn't linger.
-    window.addEventListener('online', () => { if (pb.isLoggedIn()) refreshCurrentTab(); });
+    window.addEventListener('online', async () => {
+        try { await loginAsTenantAgent(); } catch (e) { /* retry next time */ }
+        if (pb.isLoggedIn()) refreshCurrentTab();
+    });
     window.addEventListener('offline', updateSyncPill);
     // Phone sleep → foreground: refresh immediately
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && pb.isLoggedIn()) {
-            checkAgentDisabled().then((disabled) => {
+        if (document.visibilityState === 'visible') {
+            (async () => {
+                try { await loginAsTenantAgent(); } catch (e) { /* keep app, retry later */ }
+                if (!pb.isLoggedIn()) return;
+                const disabled = await checkAgentDisabled();
                 if (!disabled) refreshCurrentTab();
-            });
+            })();
         }
     });
 }
@@ -1263,6 +1278,7 @@ window.savePendingBatch = async function savePendingBatch() {
         await renderEntryTable();
         updateSyncPill();
         showToast('✅ သိမ်းပြီးပြီ');
+        return true;
     } catch (e) {
         console.error('[agent] savePendingBatch failed', e);
         // Roll back this attempt's rows best-effort so a retry never
@@ -2244,7 +2260,11 @@ window.clearBoard = function clearBoard() {
 };
 
 window.saveBoard = async function saveBoard() {
-    if (saveInFlight) return;
+    if (boardSaveInFlight || saveInFlight) return;
+    boardSaveInFlight = true;
+    try { return await saveBoardDirect(); } finally { boardSaveInFlight = false; }
+};
+async function saveBoardDirect() {
     // Pho Oct 18: set the guard SYNCHRONOUSLY before any await.
     saveInFlight = true;
     // Lock-check failure here only stages pending entries — the save gate
@@ -2311,11 +2331,18 @@ window.saveBoard = async function saveBoard() {
             return false;
         });
         if (!allowedBoard.length) { saveInFlight = false; showToast('🚫 ဒိုင်ပိတ် ဂဏန်းတွေ ချည်း — တင် မရပါ'); return; }
-        let addedBoard = 0;
+        // Pho Dec 15: ONE board — save DIRECTLY under board-picked person;
+        // prior keyboard-staged rows preserved, not swept into this save.
+        const priorPending = pendingEntries;
+        pendingEntries = [];
         allowedBoard.forEach((it) => {
-            if (addPendingUnique(playerName, it.number, it.amount, it._fromFormula, it.formula_text, it.line_idx)) addedBoard++;
+            addPendingUnique(playerName, it.number, it.amount, it._fromFormula, it.formula_text, it.line_idx);
         });
+        saveInFlight = false; // final save owns the guard from here
+        const directOk = await window.savePendingBatch();
+        pendingEntries = priorPending;
         await renderEntryTable();
+        if (!directOk) return; // board text untouched — retry Save here
         const blkPartsB = [];
         if (blockedHitB.length) blkPartsB.push([...new Set(blockedHitB)].join(',') + ' ပိတ်');
         if (overHitB.length) blkPartsB.push([...new Set(overHitB)].join(',') + ' တကွက် ' + formatMoney(hotB.cap) + ' ကျော်');
@@ -2324,11 +2351,11 @@ window.saveBoard = async function saveBoard() {
             // Keep bad lines on the board for fixing; keep modal open.
             ta.value = badLines.join('\n');
             updateBoardPreview();
-            showToast('✅ ထည့်ပြီးပြီ · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsgB);
+            showToast('✅ သိမ်းပြီး · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsgB);
         } else {
             ta.value = '';
             closeBoard();
-            showToast('✅ ထည့်ပြီးပြီ' + blkMsgB);
+            if (blkMsgB) showToast('✅ သိမ်းပြီး' + blkMsgB);
         }
     } catch (e) {
         console.error('[agent] saveBoard failed', e);
