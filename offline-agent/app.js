@@ -34,7 +34,7 @@
  */
 
 import * as db from './lib/db.js?v=23';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=35';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=36';
 import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=23';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.41';
+const APP_VERSION = '1.0.42';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -77,10 +77,31 @@ function addPendingUnique(playerName, number, amount, fromFormula, formulaText, 
  *  ပါဝါ/ထိုင်းပါဝါ, ဘရိတ်/ပွင့်, ညီအစ်ကို, စုံစုံ, မမ, စုံမ, မစုံ,
  *  ထိပ်, နောက်. Only pure direct numbers are capped. အာ is NOT exempt
  *  (explicit-list reverse counts as direct, Pho Oct 29 15:06). */
-const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ'];
+const FORMULA_KEYWORDS = ['ပါ', 'ပူး', 'ခွေ', 'ပတ်', 'နက္ခတ်', 'နတ်ခတ်', 'နက်ခတ်', 'နတ်ခက်', 'နက်ခ', 'ထိုင်းနက္ခတ်', 'ထိုင်းနတ်ခတ်', 'ညီအစ်ကို', 'စုံမ', 'မစုံ', 'ထိပ်', 'နောက်', 'ဘရိတ်', 'ပွင့်', 'ပါဝါ', 'စုံစုံ', 'မမ'];
 function lineHasFormula(line) {
-    const s = String(line || '');
-    return FORMULA_KEYWORDS.some((kw) => s.includes(kw));
+    const str = String(line || '');
+    if (FORMULA_KEYWORDS.some((kw) => str.includes(kw))) return true;
+    // Pho Dec 15 (v34): separator-free 3+ digit run + r/@/အာ = ခွေ shorthand
+    // (427053r3000 = 30 perms), formula-exempt like explicit ခွေ. Separated
+    // pairs (42.70.53r3000) and straight+reverse amounts
+    // (427053=3000r1000 / 427053 3000r1000) stay direct, not exempt.
+    const s = str.replace(/[၀-၉]/g, (d) => '0123456789'['၀၁၂၃၄၅၆၇၈၉'.indexOf(d)])
+        .replace(/အာ|®|@/g, 'r');
+    const re = /(^|[\s/*=,.\-_])(\d{3,})(?:[\s.]*[-.,*_][\s.]*|\s*)(?:r|ရ)\s*\d/gi;
+    let m;
+    while ((m = re.exec(s))) {
+        const boundary = m[1];
+        const before = s.slice(0, m.index).trimEnd();
+        if (!boundary || boundary === '/' || boundary === '*') return true;
+        if (/[.,\-_]$/.test(boundary)) {
+            if (!/\d$/.test(before)) return true;
+            continue;
+        }
+        // Space / '=' boundary: only a following complete bet is a new khwe
+        // segment; otherwise the run is the straight amount before r.
+        if (!before || /(?:r\s*\d+|=\s*\d+|\d+\s+\d+)$/i.test(before)) return true;
+    }
+    return false;
 }
 
 /* ================= OFFLINE AUTH (device license + PIN) ================= */
