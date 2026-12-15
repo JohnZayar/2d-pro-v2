@@ -936,6 +936,9 @@ async function refreshEntryScreen() {
         '<option value="__new__">+ လူသစ်…</option>';
     if (prevPlayer && Array.from(pSel.options).some((o) => o.value === prevPlayer)) {
         pSel.value = prevPlayer;
+    } else {
+        const bv = ($('boardPlayer') || {}).value || '';
+        if (bv && bv !== '__new__' && Array.from(pSel.options).some((o) => o.value === bv)) pSel.value = bv;
     }
 
     // Session select — the dropdown must always show the session saves go
@@ -951,6 +954,7 @@ async function refreshEntryScreen() {
 
     await renderEntryTable();
     renderPlayerPanel('entry');
+    syncEntryBoardPerson('entry');
 }
 
 window.onEntrySessionChange = function onEntrySessionChange(sel) {
@@ -1969,10 +1973,13 @@ window.openBoard = function openBoard() {
 async function populateBoardPlayer() {
     const sel = $('boardPlayer');
     const players = await getPlayers();
+    const prevBoard = sel.value;
+    const entryVal = ($('entryPlayerSelect') || {}).value || '';
     sel.innerHTML = players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('') +
         '<option value="__new__">+ လူသစ်…</option>';
-    sel.value = players.length ? players[0].name : '';
+    sel.value = [entryVal, prevBoard].find((v) => v && players.some((p) => p.name === v)) || (players.length ? players[0].name : '');
     renderPlayerPanel('board');
+    syncEntryBoardPerson('board');
 }
 
 
@@ -1985,6 +1992,31 @@ async function populateBoardPlayer() {
    save as a player name (guards in submitEntry / saveBoard /
    savePendingBatch). Agent only — Master untouched. */
 let _inlinePrev = { entry: '', board: '' };
+
+/** Pho Dec 15: upper (entry) and lower (Digital Board) person are ONE
+ *  pick — SS above means SS on the board and the other way round. */
+/** Pho Dec 15 12:40: staged rows were entered under TL, he changes the
+ *  pick to SS — ALL staged rows follow the new pick, so Save files them
+ *  under SS, not TL. Explicit picks only; refresh / board-open sync
+ *  never retargets. */
+function retargetStagedPerson(name) {
+    if (!name || name === '__new__' || !pendingEntries.length) return;
+    pendingEntries.forEach((e) => { e.player_name = name; });
+    renderEntryTable();
+}
+
+function syncEntryBoardPerson(which) {
+    const src = _panelSel(which);
+    const other = which === 'board' ? 'entry' : 'board';
+    const dst = _panelSel(other);
+    if (!src || !dst) return;
+    const val = src.value || '';
+    if (!val || val === '__new__') return;
+    if (Array.from(dst.options || []).some((o) => o.value === val)) dst.value = val;
+    _inlinePrev[other] = val;
+    if (typeof paintPersonSelect === 'function') { paintPersonSelect(src); paintPersonSelect(dst); }
+    renderPlayerPanel(other);
+}
 
 function _inlineShow(which, show) {
     const row = $(which === 'board' ? 'boardNewPlayerInline' : 'newPlayerInline');
@@ -2000,6 +2032,8 @@ window.onEntryPlayerChange = function onEntryPlayerChange(sel) {
     }
     _inlinePrev.entry = sel.value || '';
     _inlineShow('entry', false);
+    syncEntryBoardPerson('entry');
+    retargetStagedPerson(sel.value);
 };
 
 window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
@@ -2011,6 +2045,8 @@ window.onBoardPlayerChange = function onBoardPlayerChange(sel) {
     }
     _inlinePrev.board = sel.value || '';
     _inlineShow('board', false);
+    syncEntryBoardPerson('board');
+    retargetStagedPerson(sel.value);
 };
 
 window.cancelInlinePlayer = function cancelInlinePlayer(which) {
@@ -2022,6 +2058,7 @@ window.cancelInlinePlayer = function cancelInlinePlayer(which) {
     const sel = $(selId);
     if (sel) sel.value = _inlinePrev[which] || '';
     renderPlayerPanel(which);
+    syncEntryBoardPerson(which);
 };
 
 window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
@@ -2069,6 +2106,8 @@ window.confirmInlinePlayer = async function confirmInlinePlayer(which) {
     const sel = $(selId);
     if (sel) sel.value = existing ? existing.name : name;
     renderPlayerPanel(which);
+    syncEntryBoardPerson(which);
+    retargetStagedPerson(existing ? existing.name : name);
     if (!isBoard) await renderEntryTable();
     _inlinePrev[which] = existing ? existing.name : name;
     _inlineShow(which, false);
