@@ -549,6 +549,7 @@ async function enterApp() {
     state.remindTimer = setInterval(() => { updateReminders().catch(() => {}); }, 30000);
     // Web Share Target still works offline (Viber share -> board).
     handleSharedText();
+    if (window.__boardRestoreTry) window.__boardRestoreTry();
 }
 
 /**
@@ -5275,3 +5276,109 @@ if (typeof window !== 'undefined') { window.openScanCamera = openScanCamera; win
   if(window.MutationObserver&&document.body){new MutationObserver(function(ms){ms.forEach(function(m){if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType===1){fix(n);scan(n);}});});}).observe(document.body,{childList:true,subtree:true});}
   document.addEventListener('focusin',function(e){fix(e.target);},true);
 }catch(e){}})();
+
+/* Board restore (Pho Dec 16): board/entry open -> Viber copy -> return.
+   If Android killed the tab meanwhile, reopening lands back on the same
+   board (same session + person + unsaved text) ready to Paste. Draft is
+   kept ONLY while board/entry is open; leaving it, logout/reset, another
+   account, another current session, or 12h expiry discards it. */
+(function () {
+  try {
+    var KEY = 'boardRestore_2dMasterOffline_v1', TTL = 12 * 60 * 60 * 1000;
+    var restoring = false, restoreDone = false, cancelled = false, lastCore = '';
+    function el(id) { return document.getElementById(id); }
+    function hash(s) { s = String(s || ''); var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+    function owner() { try { return hash(localStorage.getItem('off_install_id') || 'local'); } catch (e) { return ''; } }
+    function read() { try { var r = JSON.parse(localStorage.getItem(KEY) || 'null'); return (r && r.v === 1) ? r : null; } catch (e) { return null; } }
+    function clearSaved() { lastCore = ''; try { localStorage.removeItem(KEY); } catch (e) {} }
+    function capture() { var main = el('page-main');
+      if (!main || !main.classList.contains('active')) return null;
+      var boardOpen = !!(el('boardModal') && el('boardModal').classList.contains('open'));
+      var entryOpen = !!(el('tab-entry') && el('tab-entry').classList.contains('active'));
+      if (!boardOpen && !entryOpen) return null;
+      return {
+        view: boardOpen ? 'board' : 'entry',
+        session: state.activeSessionId || '',
+        person: boardOpen ? ((el('boardPlayerSelect') || {}).value || '') : ((el('entryPlayerSelect') || {}).value || ''),
+        text: boardOpen ? ((el('boardTextarea') || {}).value || '') : ''
+      }; }
+    function persist() {
+      if (restoring || !restoreDone) return;
+      var c = null;
+      try { c = capture(); } catch (e) { c = null; }
+      if (!c || !c.session) { if (read()) clearSaved(); return; }
+      if (c.person === '__new__') c.person = '';
+      c.text = String(c.text || '').slice(0, 500000);
+      c.v = 1; c.at = Date.now(); c.owner = owner();
+      var core = JSON.stringify([c.view, c.session, c.person, c.text, c.owner]);
+      if (core === lastCore) return;
+      lastCore = core;
+      try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {}
+    }
+    function schedule() { setTimeout(persist, 0); setTimeout(persist, 400); }
+    document.addEventListener('input', schedule, true);
+    document.addEventListener('change', schedule, true);
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('#logoutBtn,#resetAppBtn,#resetBtn,#nuclearWipeBtn,#serverLogoutBtn,[onclick*="disconnectAgent"]')) clearSaved();
+      if (!restoreDone && !restoring && t && t.closest &&
+          t.closest('[data-go],.back-btn,[onclick*="switchTab"],[onclick*="openScreen"],[onclick*="goHome"]')) {
+        cancelled = true; restoreDone = true;
+      }
+      schedule();
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') persist(); });
+    window.addEventListener('pagehide', persist);
+    setInterval(persist, 1000);
+    function finish() { restoreDone = true; lastCore = ''; persist(); }
+    function tryRestore() {
+      if (restoreDone || cancelled) return;
+      var saved = read();
+      if (!saved) { restoreDone = true; return; }
+      var shared = '';
+      try { shared = new URLSearchParams(location.search).get('text') || ''; } catch (e) {}
+      if (shared.trim()) { restoreDone = true; return; } // share target wins; persist overwrites
+      if (!saved.at || Date.now() - saved.at > TTL) { clearSaved(); restoreDone = true; return; }
+      var own = owner();
+      if (saved.owner && own && saved.owner !== own) { clearSaved(); restoreDone = true; return; }
+      restoring = true;
+      var done = function (ok) {
+        restoring = false;
+        if (ok === 'discard') clearSaved();
+        finish();
+      };
+      try {
+        var r = (async function () {
+        if (!state.sessions.length) return false;
+        if (!state.sessions.some(function (s) { return s.id === saved.session; })) return 'discard';
+        await openEntry(saved.session);
+        var person = saved.person || '';
+        var entrySel = el('entryPlayerSelect');
+        var hasPerson = !!(person && entrySel && Array.from(entrySel.options).some(function (o) { return o.value === person; }));
+        if (hasPerson) {
+          entrySel.value = person;
+          onEntryPersonPicked(); renderEntryPlayerPanel(); syncEntryBoardPerson('entry');
+        }
+        if (saved.view === 'board') {
+          openBoard();
+          var boardSel = el('boardPlayerSelect');
+          if (hasPerson && boardSel && Array.from(boardSel.options).some(function (o) { return o.value === person; })) {
+            boardSel.value = person;
+            onBoardPlayerPicked(); renderBoardPlayerPanel(); syncEntryBoardPerson('board');
+          }
+          var ta = el('boardTextarea');
+          if (ta) ta.value = saved.text || '';
+          updateBoardPreview();
+        }
+        return true;
+      })();
+        if (r && typeof r.then === 'function') r.then(done, function () { done(false); });
+        else done(r);
+      } catch (e) { done(false); }
+    }
+    window.__boardRestoreTry = tryRestore;
+    window.__boardRestore = { persist: persist, clear: clearSaved, read: read, tryRestore: tryRestore };
+    
+  } catch (e) {}
+})();
+

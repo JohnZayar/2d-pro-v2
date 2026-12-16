@@ -9,9 +9,6 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-}
 </script>
 <style>
 /* Scan original photo right side: textarea ~55% left, photo ~45% right tall.
@@ -311,7 +308,7 @@ if ('serviceWorker' in navigator) {
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v82</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v83</b></div>
       </section>
     </main>
   </div>
@@ -526,6 +523,31 @@ if ('serviceWorker' in navigator) {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v82"></script>
+<script type="module" src="app.js?v=v83"></script>
+<script>
+/* App-open cache registration (Pho Dec 16): instant reopen from Viber.
+   Reloads once onto a new shell only if nothing typed yet. */
+(function () {
+  if (!('serviceWorker' in navigator) || location.protocol.indexOf('http') !== 0) return;
+  var t0 = Date.now(), dirty = false;
+  ['input', 'change', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { dirty = true; }, true);
+  });
+  navigator.serviceWorker.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'shell-updated' || dirty) return;
+    if (Date.now() - t0 > 20000) return;
+    try {
+      if (sessionStorage.getItem('shellReloaded')) return;
+      sessionStorage.setItem('shellReloaded', '1');
+    } catch (err) {}
+    location.reload();
+  });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js')
+      .then(function (r) { if (r.update) r.update().catch(function () {}); })
+      .catch(function () {});
+  });
+})();
+</script>
 </body>
 </html>
