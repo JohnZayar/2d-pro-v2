@@ -62,7 +62,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.49 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.50 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -561,7 +561,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.49</b>
+            <b id="settingsAppVersion">v1.0.50</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -587,7 +587,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=49"></script>
+<script type="module" src="app.js?v=50"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
@@ -595,5 +595,30 @@ window.addEventListener('load', () => {
 <!-- Print-only receipt area -->
 <div id="printArea" class="print-area" aria-hidden="true"></div>
 
+<script>
+/* App-open cache registration (Pho Dec 16): instant reopen from Viber.
+   Reloads once onto a new shell only if nothing typed yet. */
+(function () {
+  if (!('serviceWorker' in navigator) || location.protocol.indexOf('http') !== 0) return;
+  var t0 = Date.now(), dirty = false;
+  ['input', 'change', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { dirty = true; }, true);
+  });
+  navigator.serviceWorker.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'shell-updated' || dirty) return;
+    if (Date.now() - t0 > 20000) return;
+    try {
+      if (sessionStorage.getItem('shellReloaded')) return;
+      sessionStorage.setItem('shellReloaded', '1');
+    } catch (err) {}
+    location.reload();
+  });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js')
+      .then(function (r) { if (r.update) r.update().catch(function () {}); })
+      .catch(function () {});
+  });
+})();
+</script>
 </body>
 </html>

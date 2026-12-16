@@ -1,29 +1,31 @@
-/* 2D Agent Offline v1.0.22 — caching service worker.
- * First load downloads the shell once; repeat opens serve from cache
- * (stale-while-revalidate), so the app opens instantly even offline or on
- * a 0.2KB/s link, and fixes still arrive automatically on the next load
- * after a deploy. Cache name is versioned — a new deploy's new SW
- * re-caches cleanly and deletes old caches on activate.
- * NOTE: the service worker only runs on the web (https origin). In the
- * APK WebView (file://) there is no serviceWorker, so registration in
- * app.js is guarded and the APK needs no cache at all (files are local). */
-const CACHE_NAME = 'a2d-shell-v1.0.22';
+/* App-open cache (Pho Dec 16): reopening from Viber must be instant.
+ * Stale-while-revalidate shell: cached index/app/style serve at once,
+ * network refreshes in the background; if the shell changed and the user
+ * has not typed yet, the page reloads once onto the new version.
+ * Same-origin GET only — PocketBase/bot API (cross-origin) never cached.
+ * Cache name is versioned per release; old caches deleted on activate.
+ * Web only: APK WebView (file://) has no serviceWorker, files are local. */
+const CACHE_NAME = 'a2d-shell-v1.0.50';
+const CACHE_PREFIX = 'a2d-shell-';
 const SHELL = [
     './',
     './index.html',
-    './app.js?v=23',
-    './style.css?v=23',
+    './app.js?v=50',
+    './style.css?v=29',
     './manifest.json',
-    './lib/db.js?v=23',
-    './lib/parser.js?v=23',
-    './lib/utils.js?v=23',
     './icon-192.png',
     './icon-512.png',
+    './lib/db.js?v=23',
+    './lib/parser.js?v=48',
+    './lib/utils.js?v=23',
 ];
 
 self.addEventListener('install', (e) => {
     e.waitUntil(
-        caches.open(CACHE_NAME).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())
+        caches.open(CACHE_NAME)
+            .then((c) => c.addAll(SHELL))
+            .then(() => self.skipWaiting())
+            .catch(() => self.skipWaiting())
     );
 });
 
@@ -31,7 +33,7 @@ self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys()
             .then((keys) => Promise.all(
-                keys.filter((k) => k.indexOf('a2d-shell-') === 0 && k !== CACHE_NAME)
+                keys.filter((k) => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_NAME)
                     .map((k) => caches.delete(k))
             ))
             .then(() => self.clients.claim())
@@ -43,16 +45,33 @@ self.addEventListener('fetch', (e) => {
     if (req.method !== 'GET') return;
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
+    if (req.headers.get('range')) return;
+    const isNav = req.mode === 'navigate';
     e.respondWith(
-        caches.match(req).then((cached) => {
-            const net = fetch(req).then((res) => {
-                if (res && res.ok) {
-                    caches.open(CACHE_NAME).then((c) => c.put(req, res.clone())).catch(() => {});
-                }
-                return res;
-            }).catch(() => undefined);
-            // Serve the cached shell at once; the network refreshes it in the background.
-            return cached || net;
-        })
+        caches.open(CACHE_NAME).then((cache) =>
+            cache.match(req, { ignoreSearch: isNav }).then((cached) => {
+                const net = fetch(req).then((res) => {
+                    if (res && res.ok) {
+                        const putReq = isNav ? new Request(new URL('./index.html', self.location.href).href) : req;
+                        const forCache = res.clone();
+                        const forCompare = res.clone();
+                        cache.put(putReq, forCache).catch(() => {});
+                        if (cached && (isNav || /\.(?:js|css|html)(?:\?|$)/.test(url.pathname + url.search))) {
+                            Promise.all([cached.clone().text(), forCompare.text()])
+                                .then(([oldText, newText]) => {
+                                    if (oldText !== newText) {
+                                        return self.clients.matchAll({ type: 'window' }).then((clients) => {
+                                            clients.forEach((cl) => cl.postMessage({ type: 'shell-updated' }));
+                                        });
+                                    }
+                                }).catch(() => {});
+                        }
+                    }
+                    return res;
+                }).catch(() => undefined);
+                e.waitUntil(net.catch(() => {}));
+                return cached || net.then((res) => res || cache.match('./index.html'));
+            })
+        )
     );
 });
