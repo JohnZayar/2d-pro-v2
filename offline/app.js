@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v90';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v92';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -2399,7 +2399,7 @@ async function renderLedger() {
         const a = agg[n] || 0;
         total += a;
         const cls = ['lcell'];
-        if (a) cls.push('has'); else cls.push('empty');
+        if (a) cls.push('has'); else cls.push('blank'); // v92: NOT 'empty' — global .empty{padding:36px} made rows with blank cells double-height
         if (a > limit) cls.push('over');
         if (winNums.has(n)) cls.push('win');
         cells += `<div class="${cls.join(' ')}"><span class="n">${n}</span><span class="a">${a ? formatMoney(a) : ''}</span></div>`;
@@ -3454,7 +3454,10 @@ async function openBigSmall(sessionId) {
                     '</table></div>' +
                     '<div class="bs-foot"><div class="bs-total">' +
                     '<div class="bs-trow"><span>TOTAL</span><span>' + formatMoney(total) + '</span></div>' +
-                    '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>' +
+                    // v92 (Pho Dec 17 20:52): အကျွံ/အကန် pane has no အကွက်ရေ row
+                    // (မလိုလို) — TOTAL + buttons only. လည်ဂျာ keeps it.
+                    (act === 'over' ? '' :
+                    '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>') +
                     '</div>' +
                     '<div class="bs-actions">' +
                     '<button type="button" data-bsact="copy-' + act + '">Copy</button>' +
@@ -3521,7 +3524,9 @@ async function openBigSmall(sessionId) {
         return [s ? sessionLabel(s) : '', (which === 'ledger' ? 'လည်ဂျာ' : 'အကျွံ') + ' · Limit ' + bsSplit.limit]
             .filter(Boolean)
             .concat(list.map((r) => r.n + ' = ' + r.a))
-            .concat(['TOTAL ' + total, 'အကွက်ရေ ' + (bsSplit.limit ? (total / bsSplit.limit).toFixed(1) : '0')]).join('\n');
+            // v92: share/copy text matches screen — အကျွံ has no အကွက်ရေ line.
+            .concat(which === 'over' ? ['TOTAL ' + total]
+                : ['TOTAL ' + total, 'အကွက်ရေ ' + (bsSplit.limit ? (total / bsSplit.limit).toFixed(1) : '0')]).join('\n');
     };
     on('bigsmallList', 'click', async (e) => {
         const btn = e && e.target && typeof e.target.closest === 'function'
