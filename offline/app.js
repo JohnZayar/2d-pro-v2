@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v97';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v98';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -268,6 +268,12 @@ function bindUI() {
 
     $('winSave').addEventListener('click', saveWinning);
     $('limitSave').addEventListener('click', saveLimit);
+    // v98: ledger အကွက် Limit dialog — live per keystroke, same as ကြီးငယ်.
+    $('limitInput').addEventListener('input', (e) => applyAppLimitLive(e.target.value));
+    $('limitInput').addEventListener('blur', (e) => {
+        flushLimitMirror();
+        if (String(e.target.value).trim() === '') e.target.value = '0';
+    });
     $('addAgentBtn').addEventListener('click', () => openAgentModal(null));
     $('agSave').addEventListener('click', saveAgent);
 
@@ -1053,6 +1059,7 @@ async function applyAppLimit(v) {
             await updateRecord('sessions', s);
         }
     }
+    _limitMirrored = v;
     await loadSessions();
     // Refresh every screen that shows/uses Limit, immediately.
     renderLedger();
@@ -1060,11 +1067,53 @@ async function applyAppLimit(v) {
     return v;
 }
 
+/* v98 (Pho Dec 17 23:15): Limit applies LIVE on every digit typed or
+   deleted — no Enter, no Save ("Saveစရာမလိုဘူး ဂဏန်းတလုံးစီထည့်တာနဲ့
+   Saveပြီးသားလို့အကုန်လိုက်ပြောင်းနေတာ"). Partial values apply as-is
+   (typing 5 -> 50 -> 500 -> 5000 re-splits at each step; deleting
+   5000 -> 500 applies 500); blank = 0. The single app-wide value is
+   persisted to localStorage on EVERY keystroke; the per-session record
+   mirror is coalesced (500ms) so typing does not spam sync queue ops. */
+function limitFromRaw(raw) {
+    const t = String(raw == null ? '' : raw).trim();
+    if (t === '') return 0; // blank = 0, live
+    const v = Number(t);
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+
+let _limitMirrorTimer = null;
+let _limitMirrored = null; // last value written onto session records
+function flushLimitMirror() {
+    if (_limitMirrorTimer) { clearTimeout(_limitMirrorTimer); _limitMirrorTimer = null; }
+    const v = appLimit();
+    if (v === null || v === _limitMirrored) return;
+    _limitMirrored = v;
+    for (const s of (state.sessions || [])) {
+        s.limit = v;
+        s._updated = Date.now();
+        Promise.resolve(updateRecord('sessions', s)).catch(() => {});
+    }
+}
+
+function applyAppLimitLive(raw) {
+    const v = limitFromRaw(raw);
+    // Persisted every keystroke — this is the app-wide source of truth.
+    try { localStorage.setItem('v2_app_limit', String(v)); } catch (e) {}
+    for (const s of (state.sessions || [])) s.limit = v; // in-memory mirror now
+    if (_limitMirrorTimer) clearTimeout(_limitMirrorTimer);
+    _limitMirrorTimer = setTimeout(flushLimitMirror, 500);
+    // Refresh every screen that shows/uses Limit, immediately.
+    renderLedger();
+    if ($('overContent')) renderOverlimit();
+    return v;
+}
+
 async function saveLimit() {
-    const raw = String($('limitInput').value).trim();
+    // v98: the dialog input already applied live per keystroke; the
+    // button only closes (label ပိတ်မည်). Flush the session mirror now.
+    flushLimitMirror();
     const s0 = state.sessions.find((x) => x.id === state.activeSessionId);
-    // Blank keeps the current Limit (no silent clobber); typed 0 saves 0.
-    const v = await applyAppLimit(raw === '' ? sessionLimit(s0) : Math.max(0, Number(raw) || 0));
+    const v = sessionLimit(s0);
     closeModal('modal-limit');
     showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
     if ($('bigsmallList') && window._bsSessionId) openBigSmall(window._bsSessionId);
@@ -3482,7 +3531,7 @@ async function openBigSmall(sessionId) {
         return list.filter((r) => r.a !== 0)
             .slice().sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
     };
-    const renderBigSmall = () => {
+    const renderBigSmall = (keepInput) => {
         const sel = '__all'; // v88: no person selector — always အားလုံး
         // v50: အားလုံး = ledger remaining (bettors − akan deducted), same
         // netting as calcOverlimit — already-hedged amounts must not show
@@ -3546,26 +3595,34 @@ async function openBigSmall(sessionId) {
             };
             // v91 amend (Pho Dec 17 20:39-20:40): Limit box INSIDE the
             // ကြီးငယ် panel, ledger sumbox style, type the number directly
-            // (no pencil/dialog text). Applies app-wide on change/Enter/blur.
+            // (no pencil/dialog text).
+            // v98 (Pho Dec 17 23:15): LIVE per keystroke — every digit
+            // typed/deleted applies + saves at once, panes re-split
+            // immediately, no Enter/Save. Re-render touches ONLY the
+            // panes (.bs-split), never the input, so focus/cursor stay.
+            const splitHtml = half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
+                half('over', 'အကျွံ', over, 'over');
+            const splitEl = keepInput ? document.querySelector('#bigsmallList .bs-split') : null;
+            if (splitEl && $('bsLimitInput')) {
+                splitEl.innerHTML = splitHtml;
+                return;
+            }
             $('bigsmallList').innerHTML =
                 '<div class="bs-panel">' +
                 '<label class="bs-limit-box"><span>Limit</span>' +
                 '<input id="bsLimitInput" type="number" inputmode="numeric" min="0" autocomplete="off" value="' + limit + '"></label>' +
-                '<div class="bs-split">' + half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
-                half('over', 'အကျွံ', over, 'over') + '</div></div>';
+                '<div class="bs-split">' + splitHtml + '</div></div>';
             const bsLim = $('bsLimitInput');
             if (bsLim) {
-                const applyBsLimit = async () => {
-                    const raw = String(bsLim.value).trim();
-                    if (raw === '') { bsLim.value = sessionLimit(s); return; }
-                    const v = Math.max(0, Number(raw) || 0);
-                    if (v === sessionLimit(s)) { bsLim.value = v; return; }
-                    await applyAppLimit(v);
-                    showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
-                    renderBigSmall();
-                };
-                bsLim.addEventListener('change', applyBsLimit);
+                bsLim.addEventListener('input', () => {
+                    applyAppLimitLive(bsLim.value); // blank = 0, partial applies
+                    renderBigSmall(true); // panes only — cursor stays put
+                });
                 bsLim.addEventListener('keydown', (e) => { if (e.key === 'Enter') bsLim.blur(); });
+                bsLim.addEventListener('blur', () => {
+                    flushLimitMirror();
+                    if (String(bsLim.value).trim() === '') bsLim.value = '0';
+                });
             }
             return;
         }
