@@ -1466,13 +1466,217 @@ function _parseLineRaw(line) {
 // Pho Dec 14 (v31): ပူးပါ = အပူးပါ (alias above). Guard: any line whose
 // expansion contains an @0 (or negative) amount item is INVALID whole —
 // green-but-wrong protection, never silently drop the @0 tail.
+
+/** Pho Dec 17 23:41 (parser v39): a single digit inside a SEPARATED pair
+ * list is a typo (a missing digit), NOT အပါ — "9.63.95=5500" and
+ * "8.90.87=500" were green-but-wrong (9အပါ + 63 + 95). The whole line is
+ * RED, never entered, never guessed. Legit single digits stay green:
+ * digit-set formulas (9အပါ500, 5p500, 2/3/4ပါ3000, 5ထိပ်500, 5နောက်500,
+ * 2-7-4-10-bk-1000, 6.4.5ထိပ်1000, 90.5နောက်500), a lone single-digit bet
+ * (8@1000, 9=500, 9=50, slash/star/space-separated complete bets), and a
+ * bare all-single list with no pair token (9.6=500, 2/3/4=3000).
+ * Method: tokenize the normalized line into number runs ("segments")
+ * bounded by formula keywords / r-markers / complete-bet amounts; a
+ * segment holding BOTH a 1-digit token and a 2-digit pair token is bad,
+ * unless the segment is a digit set before a digit-set keyword
+ * (ထိပ်/နောက်/ပါ/ဘရိတ်/bk/ပွင့်/ခွေ/စုံကပ်/မကပ်) or the 2-digit token is
+ * the segment's final amount (9=50). Amounts of 3+ digits close a bet
+ * only across an entry separator (/ * = space), so dot/dash/comma lists
+ * stay one segment; a 2-digit amount closes a bet across / or * when it
+ * was not itself slash-separated (45=50/9=50 green, 9/50/63/500 red). */
+function _hasSeparatedSingleDigitPair(line) {
+    let s = applyCustomRules((line || '').trim());
+    if (!s) return false;
+    s = s.replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
+        .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
+        .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်')
+        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်');
+    s = _normWordAmounts(_normKhwe(convertMyanmarNumbers(s)));
+    s = s.replace(/ဘူဘရိတ်/g, '0ဘရိတ်');
+    s = s.replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*ပါ/g, 'ခွေပူး');
+    // v37 aliases, same shapes as _parseLineRaw: N=နက္ခတ်, p/P=ပါ, B/b=ဘရိတ်
+    s = s.replace(/ထိုင်း\s*[nN](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, 'ထိုင်းနက္ခတ်')
+        .replace(/(^|[\s\/*=\-])([nN])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1နက္ခတ်')
+        .replace(/([\d][\d\s,\.\-\/*]*?)\s*[pP](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ပါ')
+        .replace(/([\d][\d\s,\.\-\/*]*?)[\s\-]*[bB](?![kK])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ဘရိတ်');
+    const digitKw = ['ထိပ်', 'နောက်', 'အပတ်', 'ပတ်', 'အပါ', 'ပါ', 'ဘရိတ်', 'ပွင့်',
+        'အခွေပူး', 'ခွေပူး', 'အခွေ', 'ခွေ', 'စုံကပ်', 'မကပ်'];
+    const setKw = ['ထိုင်းနက္ခတ်', 'ထိုင်းပါဝါ', 'အပူးထည့်ပါ', 'အပူးပါ', 'ပူးပါ',
+        'အပူးယူ', 'ညီအစ်ကို', 'နက္ခတ်', 'အပူးစုံ', 'ပူးစုံ', 'အပူး', 'ပူး', 'ပါဝါ', 'စုံစုံ', 'စုံမ', 'မစုံ', 'မမ'];
+    const otherKw = ['ဒဲ့', 'ကွက်', 'မှ', 'ထိ'];
+    const allKw = [...digitKw, ...setKw, ...otherKw].sort((a, b) => b.length - a.length);
+    const toks = [];
+    let sep = '';
+    let i = 0;
+    while (i < s.length) {
+        const ch = s[i];
+        if (/\d/.test(ch)) {
+            let j = i;
+            while (j < s.length && /\d/.test(s[j])) j++;
+            toks.push({ type: 'num', text: s.slice(i, j), sepBefore: sep });
+            sep = ''; i = j;
+        } else if (/[\u1000-\u109f]/.test(ch)) {
+            const kw = allKw.find((k) => s.startsWith(k, i));
+            if (kw) {
+                toks.push({ type: digitKw.includes(kw) ? 'digitKw' : 'kw', text: kw, sepBefore: sep });
+                sep = ''; i += kw.length;
+            } else if (s.startsWith('အာ', i)) {
+                toks.push({ type: 'marker', text: 'အာ', sepBefore: sep });
+                sep = ''; i += 2;
+            } else if (ch === 'ရ') {
+                toks.push({ type: 'marker', text: 'ရ', sepBefore: sep });
+                sep = ''; i += 1;
+            } else {
+                let j = i;
+                while (j < s.length && /[\u1000-\u109f]/.test(s[j])) j++;
+                toks.push({ type: 'other', text: s.slice(i, j), sepBefore: sep });
+                sep = ''; i = j;
+            }
+        } else if (/[A-Za-z]/.test(ch)) {
+            let j = i;
+            while (j < s.length && /[A-Za-z]/.test(s[j])) j++;
+            const w = s.slice(i, j);
+            const type = /^bk$/i.test(w) ? 'digitKw' : (/^[rRdD]$/.test(w) ? 'marker' : 'other');
+            toks.push({ type, text: w, sepBefore: sep });
+            sep = ''; i = j;
+        } else if (ch === '@' || ch === '®') {
+            toks.push({ type: 'marker', text: ch, sepBefore: sep });
+            sep = ''; i += 1;
+        } else {
+            sep += ch; i += 1;
+        }
+    }
+    const segBad = (nums, terminator) => {
+        if (!nums.length || terminator === 'digitKw') return false;
+        let eff = nums;
+        // Final 2-digit token is the amount (9=50), not a pair member —
+        // only at line end or where it closed the bet across / or *.
+        if ((terminator === 'end' || terminator === 'amount')
+            && nums.length >= 2 && nums[nums.length - 1].length === 2) {
+            eff = nums.slice(0, -1);
+        }
+        return eff.some((t) => t.length === 1) && eff.some((t) => t.length === 2);
+    };
+    let seg = [];
+    for (let k = 0; k < toks.length; k++) {
+        const tok = toks[k];
+        if (tok.type !== 'num') {
+            if (segBad(seg, tok.type)) return true;
+            seg = [];
+            continue;
+        }
+        seg.push(tok.text);
+        const next = toks[k + 1];
+        const sepAfter = next ? next.sepBefore : '';
+        if (tok.text.length >= 3 && (!next || next.type === 'num' || next.type === 'other')
+            && (!next || next.type === 'other' || /[\s\/*=]/.test(sepAfter))) {
+            // 3+ digit amount closes a complete bet across an entry
+            // separator; before a keyword/marker it is a digit run
+            // (123ခွေ, 427053r) and dot/dash/comma lists stay one segment.
+            if (segBad(seg, 'amount')) return true;
+            seg = [];
+        } else if (tok.text.length === 2 && seg.length >= 2 && next && next.type === 'num'
+            && !/[\/*]/.test(tok.sepBefore)
+            && (/=/.test(tok.sepBefore) || /[\/*]/.test(sepAfter))) {
+            // 2-digit amount closing a bet across / or * (45=50/9=50).
+            if (segBad(seg, 'amount')) return true;
+            seg = [];
+        }
+    }
+    return segBad(seg, 'end');
+}
+
+
+/** Pho Dec 17 23:50-52 (parser v40): strict whitelist — a form Pho has
+ * not taught is RED whole line, never green-but-wrong. Families closed:
+ * chained bare amounts (69=5800=9600=6800=9600 was 4/34,600), amount
+ * not a multiple of 50 / under 50 (56=67=78, 45=123), all-single-digit
+ * separated list with no formula word (9.6=500, 2/3/4=3000 — single
+ * digit is a typo, not အပါ; lone 9=500 / 8@2500 kept), unknown word
+ * anywhere (အပူးxyz500, 45ထိပ်xyz500, နက္ခတ်xyz500), bare digit-needing
+ * formula with no digit (ထိပ်500, ခွေ500 defaults), set formula after a
+ * pair (45ပါဝါ500, 45ပူး500), double/trailing reverse markers
+ * (45@@500, 45rr500, 45=500@, 45r500r200, 45@500@200), trailing-r then
+ * =amount (45 5000r=2000). Known canon kept: 21*29=3000=1000,
+ * 45=500r200, 45=500=600 (straight+reverse), 39r5000=34r2500,
+ * 55-35000/2-7-Bk-500, slips 325/310,150. */
+function _hasUnknownForm(line, items) {
+    let s = applyCustomRules((line || '').trim());
+    if (!s) return false;
+    s = convertMyanmarNumbers(s);
+    s = _normWordAmounts(_normKhwe(s));
+    // aliases -> canonical keywords (same shapes as _parseLineRaw)
+    s = s.replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
+        .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
+        .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်')
+        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်')
+        .replace(/ဘူဘရိတ်/g, '0ဘရိတ်');
+    s = s.replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*မပါ/g, 'ခွေ')
+        .replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*ပါ/g, 'ခွေပူး');
+    s = s.replace(/ထိုင်း\s*[nN](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, 'ထိုင်းနက္ခတ်')
+        .replace(/(^|[\s\/*=\-])([nN])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1နက္ခတ်')
+        .replace(/([\d][\d\s,\.\-\/*]*?)\s*[pP](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ပါ')
+        .replace(/([\d][\d\s,\.\-\/*]*?)[\s\-]*[bB](?![kK])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ဘရိတ်');
+    const KW = ['ထိုင်းနက္ခတ်', 'ထိုင်းပါဝါ', 'အပူးထည့်ပါ', 'အပူးပါ', 'ပူးပါ', 'အပူးယူ',
+        'ညီအစ်ကို', 'နက္ခတ်', 'အပူးစုံ', 'ပူးစုံ', 'အပူး', 'ပူး', 'ပါဝါ', 'စုံစုံ', 'စုံမ', 'မစုံ', 'မမ',
+        'ထိပ်', 'နောက်', 'အပတ်', 'ပတ်', 'အပါ', 'ပါ', 'ဘရိတ်', 'ပွင့်',
+        'အခွေပူး', 'ခွေပူး', 'အခွေ', 'ခွေ', 'စုံကပ်', 'မကပ်', 'ဒဲ့', 'ကွက်', 'မှ', 'ထိ', 'စီ', 'အာ'];
+    // unknown word anywhere (Latin or Myanmar) -> red
+    let t = s;
+    for (const k of KW) t = t.split(k).join(' ');
+    t = t.replace(/\bbk\b/gi, ' ').replace(/(\d)bk/gi, '$1 ').replace(/[rRdD](?=[\s=\-\.]*(?:\d|$))/g, ' ')
+        .replace(/(^|[\s\/*=\-])[rRdD](?=[\s=\-]*\d)/g, '$1 ');
+    if (/[A-Za-z\u1000-\u109f]/.test(t)) return true;
+    // double reverse marker / trailing @ or အာ (trailing r is canon)
+    if (/(?:[rR@®]|အာ)\s*(?:[rR@®]|အာ)/.test(s)) return true;
+    if (/(?:@|®)\s*$/.test(s.trim())) return true;
+    // marker-amount-marker-amount in one segment (45r500r200, 45@500@200)
+    for (const seg of s.split(/[\/=\s*]/)) {
+        const marks = seg.match(/(?:[rR@®]|အာ)\s*(?:\d{3,}|50)(?!\d)/g) || [];
+        if (marks.length >= 2) return true;
+        if (/(?:^|[\s\-])(?:[rR@®]|အာ)\s*(?:\d{3,}|50)\s+(?:[rR@®]|အာ)/.test(seg)) return true;
+    }
+    // trailing-r amount then =amount (45 5000r=2000)
+    if (/\d\s*(?:[rR]|အာ)\s*=\s*(?:\d{3,}|50)\b/.test(s)) return true;
+    // chained bare amounts: 3+ consecutive amount tokens across =
+    const eqToks = s.split('=').map((x) => x.trim());
+    let run = 0;
+    for (const tok of eqToks) {
+        if (/^(?:\d{3,}|50)$/.test(tok)) { run++; if (run >= 3) return true; }
+        else run = 0;
+    }
+    // all-single-digit separated list, no formula word (9.6=500, 2/3/4=3000)
+    if (!KW.some((k) => s.includes(k)) && !/\bbk\b/i.test(s) && !/[@®rR]/.test(s)) {
+        const nums = s.split(/[\s.,\-\/*=:@®~_'"]+|\[|\]|\(|\)|\{|\}/).filter((x) => /^\d+$/.test(x));
+        const singles = nums.filter((x) => x.length === 1);
+        if (singles.length >= 2 && !nums.some((x) => x.length === 2)) return true;
+    }
+    if (eqToks.length >= 3 && eqToks.every((x) => /^\d{2}$/.test(x))) return true;
+    // amount-like tokens chained in a pair list (98.9800 7600 6500):
+    // 3+ consecutive 3+-digit tokens, separators only between -> RED
+    if (/(?:^|[^\d])\d{3,}[\s.,\-\/*=:@~_'\"()\{\}\[\]]+\d{3,}[\s.,\-\/*=:@~_'\"()\{\}\[\]]+\d{3,}(?![\d])/.test(s)) return true;
+    // bare digit-needing formula at line start (ထိပ်500, ခွေ500 defaults)
+    if (/^\s*(?:ထိပ်|နောက်|အပါ|ပါ|ဘရိတ်|ပွင့်|အခွေ|ခွေ)(?=[\s=\-]*(?:\d{3,}|50)\b)/.test(s)) return true;
+    // set formula right after a pair (45ပါဝါ500, 45ပူး500, 45နက္ခတ်500)
+    if (/(?:^|[\s\/=])\d{2}\s*(?:အပူး|ပူး|ပါဝါ|နက္ခတ်|ညီအစ်ကို|စုံစုံ|မမ|စုံမ|မစုံ)/.test(s)) return true;
+    return false;
+}
+
 export function parseLine(line) {
+    // Pho Dec 17 23:41 (v39): separated single digit in a pair list
+    // is a typo — whole line red, never အပါ, never partially entered.
+    if (_hasSeparatedSingleDigitPair(line)) return [];
     const items = _parseLineRaw(line);
     // Pho Dec 17 (v38) unknown-formula guard: a line is valid WHOLE or
     // invalid WHOLE — any item that is not a real 2-digit number with
     // amount > 0 (unknown formula echoed as a "number", @0 tail) makes
     // the whole line red. Never guess, never partially enter.
     if (items.some((it) => !/^\d{2}$/.test(String(it.number)) || !(Number(it.amount) > 0))) return [];
+    // Pho Dec 17 23:52 (v40) strict whitelist: untaught form = RED whole.
+    if (items.length && _hasUnknownForm(line, items)) return [];
     return items;
 }
 
