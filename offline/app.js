@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v88';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v89';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -4570,9 +4570,9 @@ async function renderOverlimit() {
         state.lastOverText = '';
         return;
     }
-    const { limit, over } = await calcOverlimit(sid);
-    const oll = $('overLimitLine');
-    if (oll) oll.innerHTML = '<button type="button" class="vnav-back" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button>';
+    // Pho Dec 17 20:15: no Limit button on the အကျွံ screen — Limit is
+    // edited in ကြီးငယ် / လယ်ဂျာ box only (one app-wide value).
+    const { over } = await calcOverlimit(sid);
 
     if (!over.length) {
         box.innerHTML = '<div class="empty">✅ အကျွံ မရှိပါ</div>';
@@ -4598,6 +4598,16 @@ async function copyOverlimit() {
     if (!t) { showToast('အကျွံ မရှိပါ'); return; }
     const ok = await copyTextHelper(t);
     showToast(ok ? '✅ အကျွံစာရင်း ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+    // v89 (Pho Dec 17 20:07): Copy path gets the same deduct prompt as
+    // Share, in its proper place (sticky bar above the list) — he used to
+    // copy the list and deduct manually because the prompt was buried at
+    // the bottom. Only when a bookie is picked; copy itself never blocks.
+    if (!ok) return;
+    const bookie = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim() || null;
+    const sid = state.activeSessionId;
+    if (!bookie || !sid) return;
+    const { over } = await calcOverlimit(sid);
+    if (over.length) stageOverConfirm(bookie, over, null, sid);
 }
 
 /** v30 — over-limit share text (Pho Dec 9 21:15): bookie name on top, then
@@ -4646,19 +4656,27 @@ async function shareOverRows(rows, partLabel) {
     // Cancelled share stages nothing (bridge cannot report cancel — the
     // confirm bar's ✕ covers that path, as before).
     if (res === 'cancelled') { showToast('❌ မျှဝေမရပါ — မပို့ရသေးပါ'); return; }
+    stageOverConfirm(bookie, rows, partLabel, sid);
+}
+
+/** v89: stage exactly these rows for the deduct prompt and show the bar
+ *  (sticky above the chunk list — visible without scrolling). Shared by
+ *  Share and Copy; nothing is deducted until ✅ နှုတ်မယ်. */
+function stageOverConfirm(bookie, rows, partLabel, sid) {
     rows.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
     const items = akanPending.filter((e) =>
         (e.player_name || '') === bookie &&
         rows.some((o) =>
             String(o.number).padStart(2, '0') === String(e.number).padStart(2, '0') &&
             (Number(o.excess) || 0) === (Number(e.amount) || 0)));
-    if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
+    if (!items.length) { showToast('အကျွံ မရှိပါ'); return false; }
     const total = items.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     overConfirm = { sessionId: sid, bookie, items, total };
     const sub = $('overConfirmSub');
     if (sub) sub.textContent = bookie + (partLabel ? ' · ' + partLabel : '') +
         ' · ' + formatMoney(total) + ' · ' + items.length + ' ကွက်';
     showOverConfirmBar();
+    return true;
 }
 
 async function sendOverToAkan() {
