@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v89';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v90';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -953,7 +953,13 @@ window.doLogout = doLogout;
 function fitOpenSheets() {
     if (!window.visualViewport) return;
     const h = Math.floor(window.visualViewport.height * 0.92);
-    document.querySelectorAll('.modal.open .sheet').forEach((sh) => { sh.style.maxHeight = h + 'px'; });
+    // v90 (Pho Dec 17 20:19 "အောက်အပြည့်ဆင်းမယ်လေ"): the ကြီးငယ်
+    // fullscreen sheet must reach the bottom edge — the 92% cap left a
+    // gap with the page peeking behind. Skip it, clear any stale cap.
+    document.querySelectorAll('.modal.open .sheet').forEach((sh) => {
+        if (sh.closest('.bs-fullscreen')) { sh.style.maxHeight = ''; return; }
+        sh.style.maxHeight = h + 'px';
+    });
 }
 
 function openModal(id) {
@@ -3447,7 +3453,7 @@ async function openBigSmall(sessionId) {
                     '</div></div>';
             };
             $('bigsmallList').innerHTML =
-                '<div class="bs-limitrow"><button type="button" class="vnav-back bs-limit-pill" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button></div>' +
+                '<div class="bs-limitrow"><span class="bs-limit-text" role="button" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</span></div>' +
                 '<div class="bs-split">' + half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
                 half('over', 'အကျွံ', over, 'over') + '</div>';
             return;
