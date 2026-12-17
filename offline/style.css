@@ -1363,3 +1363,44 @@ main:has(#tab-ledger.active){padding-bottom:8px}
 #entryKeypad .ob-fscroll .fkey{height:32px;padding:0 12px}
 #entryKeypad .ob-bsp{height:32px}
 #entryKeypad .ob-grid .ob-key{height:38px;padding:0}
+
+/* ===== v102 keyboard BIG again (Pho Dec 18 00:08: "ကီးဘုတ်ကို
+   အဲ့လောက်မသေးနဲ့ ရိုက်မရဘူး ဘုတ်နဲ့ ကြိုပြနဲ့ အောက်ကဟာတွေ
+   ကီးဘုတ်ဖုံးရင်ဖုံးပစေ ဆွဲတင်မယ်" + 00:09: "Digitalboard ကြိုပြ
+   စကန်တွေမူလအတိုင်းထား အပေါ်ဆွဲကြည့်မယ်"): ONLY the keyboard
+   gets bigger — digit key 60px, formula key 52px (v84 original was
+   ~54/~42; v85-v101 shrank to 38/32, too small to type). Keypad
+   ~344px fixed-bottom overlay; covering board/preview/buttons is
+   FINE, Pho scrolls up. Board/preview/Scan keep ORIGINAL (kb-closed)
+   sizes: one-board keeps its full height, preview back to 26dvh,
+   buttons back to original padding — nothing shrinks to fit the
+   keyboard. Page scrolls; JS padding-bottom = keypad height lets
+   everything be pulled up above the keyboard. ===== */
+#entryKeypad{padding:10px 8px calc(10px + env(safe-area-inset-bottom));gap:8px;border-radius:16px 16px 0 0;max-height:80vh;max-height:80dvh}
+#entryKeypad .ob-frow{height:52px;gap:8px}
+#entryKeypad .ob-fscroll{gap:8px}
+#entryKeypad .ob-fscroll .fkey{height:52px;padding:0 18px;font-size:17px;border-radius:12px}
+#entryKeypad .ob-fscroll .fkey-r{min-width:76px}
+#entryKeypad .ob-bsp{flex-basis:76px;height:52px;font-size:22px;border-radius:12px}
+#entryKeypad .ob-grid{gap:8px}
+#entryKeypad .ob-grid .ob-key{height:60px;padding:0;font-size:26px;border-radius:13px}
+#entryKeypad .ob-grid .ob-space{font-size:18px}
+#tab-entry.active.kb-open{height:auto;min-height:calc(100vh - 60px);min-height:calc(100dvh - 60px)}
+#tab-entry.kb-open .one-board{flex:0 0 auto;height:calc(100vh - 116px);height:calc(100dvh - 116px)}
+#tab-entry.kb-open .one-board .board-preview{flex:0 0 auto;max-height:26vh;max-height:26dvh;margin-top:6px}
+#tab-entry.kb-open .one-board .board-btns{margin-top:12px;gap:10px}
+#tab-entry.kb-open .one-board .board-btns button{padding:12px 8px;font-size:15px}
+
+/* ===== v102 amend (Pho Dec 18 00:09: "မူလအတိုင်းဆိုတာ Digital
+   ဘုတ်အကြီး ကြိုပြ အနေတော်"): original = Digital board BIG,
+   preview MODERATE. Preview capped 162px (~5.5 preview lines at
+   13px/1.6 + Total row pinned visible, rows scroll inside) instead
+   of 26dvh (~9-10 lines); the freed space goes to the board
+   (~594px/18 lines at 932px tall, ~486px/15 lines at 824px).
+   Board text back to original 20px even with keyboard open (was
+   shrunk to 18px). Keyboard stays BIG 60px overlay, scroll up. ===== */
+.one-board .board-preview,#tab-entry.kb-open .one-board .board-preview{flex:0 1 auto;min-height:0;height:auto;max-height:162px;margin-top:6px}
+.one-board .board-preview .brows{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.one-board .board-preview .bline.total{flex:0 0 auto}
+.one-board .board-textarea-wrap{flex:1 1 auto;min-height:0}
+#tab-entry.kb-open textarea.one-board-text{font-size:20px;padding:14px 16px}
