@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=44">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -274,7 +274,6 @@
           <button class="back-btn" onclick="switchTab('sessions')">‹ ပွဲများ</button>
           <span class="sess-label">အကျွံ</span>
         </div>
-        <div id="overLimitLine" style="text-align:center;margin:6px 0"></div>
         <div class="over-pickers">
           <select id="overBookieSelect" class="field-input player-select" autocomplete="off">
             <option value="">-- အကန်ဒိုင်ရွေးရန် --</option>
@@ -285,11 +284,6 @@
           <button class="chunk-pill" id="overChunk20" type="button">20</button>
           <button class="chunk-pill" id="overChunk30" type="button">30</button>
         </div>
-        <div id="overContent"></div>
-        <div class="over-btnrow">
-          <button class="btn gold" id="overCopyBtn">Copy အကျွံ</button>
-          <button class="btn gold" id="overToAkanBtn">Share အကျွံ</button>
-        </div>
         <div id="overConfirmBar" class="over-confirm" style="display:none">
           <b>ပို့ပြီးပြီလား — လည်ဂျာက နှုတ်မလား?</b>
           <div class="small" id="overConfirmSub"></div>
@@ -297,6 +291,11 @@
             <button class="btn small" id="overConfirmYes" type="button">✅ နှုတ်မယ်</button>
             <button class="btn small gray" id="overConfirmNo" type="button">✕ မနှုတ်ဘူး</button>
           </div>
+        </div>
+        <div id="overContent"></div>
+        <div class="over-btnrow">
+          <button class="btn gold" id="overCopyBtn">Copy အကျွံ</button>
+          <button class="btn gold" id="overToAkanBtn">Share အကျွံ</button>
         </div>
       </section>
       <section id="tab-weekly" class="tabpane">
@@ -341,7 +340,7 @@
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v88</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v89</b></div>
       </section>
     </main>
   </div>
@@ -504,7 +503,7 @@
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v88"></script>
+<script type="module" src="app.js?v=v89"></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
    Reloads once onto a new shell only if nothing typed yet. */
