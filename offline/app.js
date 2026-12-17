@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v98';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v99';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -1511,11 +1511,30 @@ function entryClearBoxes() {
  * digits first, so they never start it). Any other key, a cursor
  * move, or phone-keyboard typing ends it; the zeros already shown
  * are real text and stay. */
-let boardAutoZeros = null; /* { pos: cursor after zeros, count: 2|1 } */
+let boardAutoZeros = null; /* { pos, count: 2|1, space?: bool, digits?: n } */
 const BOARD_AMOUNT_FORMULAS = ['ခွေပူးမပါ', 'ခွေပူးပါ', 'ညီအစ်ကို', 'နက္ခတ်', 'အပူး', 'စုံစုံ', 'စုံမ', 'မစုံ', 'ပါဝါ', 'ပူး', 'မမ'];
 function boardAmountStart(before) {
     if (/[=rR@]$/.test(before) || before.endsWith('အာ')) return true;
     return BOARD_AMOUNT_FORMULAS.some(f => before.endsWith(f));
+}
+/* v99 (Pho Dec 17 23:25-23:29): space is ONLY a pair separator —
+ * "45 56 78" stays clean, no zeros ever stick after a space.
+ * Amount is written with / or = : "45/5" -> "45/500",
+ * "45 /5" -> "45 /500", "45 =5" -> "45 =500" (= already covered
+ * by boardAmountStart). Slash amount starts only when the line
+ * carries no amount yet and the token before / is a pair / pair
+ * list / formula — so a completed bet's next entry after /
+ * (55-2000/76@5000) never gets zeros on its pair. */
+function boardSlashAmountStart(before) {
+    if (!before.endsWith('/')) return false;
+    const line = before.slice(before.lastIndexOf('\n') + 1, -1).trimEnd();
+    if (!line || /[=@]/.test(line) || /(^|[^0-9])r[0-9]/.test(line)) return false;
+    if (/\/[0-9]/.test(line)) return false;
+    const tok = line.split(/\s+/).pop();
+    if (/^\d{2}([.\-]\d{2})*$/.test(tok)) return true;
+    if (/^(\d{2}){2,}$/.test(tok)) return true;
+    if (BOARD_AMOUNT_FORMULAS.some(f => tok.endsWith(f))) return true;
+    return /\d(ထိပ်|နောက်|ပတ်|ဘရိတ်|ခွေ)$/.test(tok);
 }
 function boardAutoLive(ta) {
     if (!boardAutoZeros) return false;
@@ -1539,6 +1558,7 @@ function insertBoardText(t) {
         const at = st - boardAutoZeros.count;
         ta.value = ta.value.slice(0, at) + t + ta.value.slice(at);
         boardAutoZeros.pos = st + t.length;
+        boardAutoZeros.digits = (boardAutoZeros.digits || 1) + t.length;
         try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
         try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (e) {}
         updateBoardPreview();
@@ -1547,14 +1567,15 @@ function insertBoardText(t) {
     }
     boardAutoZeros = null;
     const after = ta.value.slice(en);
+    const before = ta.value.slice(0, st);
     const startZeros = /^[1-9]$/.test(t) && st === en &&
         (after === '' || /^[\s]/.test(after)) &&
-        boardAmountStart(ta.value.slice(0, st));
+        (boardAmountStart(before) || boardSlashAmountStart(before));
     const ins = startZeros ? t + '00' : t;
     ta.value = ta.value.slice(0, st) + ins + ta.value.slice(en);
     try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
     try { ta.selectionStart = ta.selectionEnd = st + ins.length; } catch (e) {}
-    if (startZeros) boardAutoZeros = { pos: st + ins.length, count: 2 };
+    if (startZeros) boardAutoZeros = { pos: st + ins.length, count: 2, digits: 1 };
     updateBoardPreview();
     syncEntrySaveGate();
 }
