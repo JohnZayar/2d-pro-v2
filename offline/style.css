@@ -1338,3 +1338,28 @@ main:has(#tab-entry.active){padding-bottom:8px}
 main:has(#tab-ledger.active){padding-bottom:8px}
 #ledgerHead,#ledgerSummary{flex:0 0 auto}
 #ledgerGrid{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;align-content:start}
+
+/* ===== v100 board height (Pho Dec 17 23:49: "ငါ့ဘုတ်လဲကြည့်ပါဦး
+   လက်တလုံးလောက်ပဲရှိတော့တယ်"): keyboard open, the board was
+   squeezed to ~3 lines. Causes: person button text wrapped to 2-3
+   lines (bar ~90px), preview capped 17dvh but its .brows/total were
+   not a flex column so it took full content height, keypad height
+   floated with font metrics. Fix back to v85 proportions: person bar
+   ONE line (nowrap+ellipsis, fixed 48px), preview 13dvh with rows
+   scrolling inside and Total pinned, buttons compact, keypad rows
+   fixed height (~206px docked bottom), board flexes into ALL the
+   remaining space (~43-48% of screen height, 8+ lines visible). */
+#tab-entry .entry-playerbar{flex:0 0 auto;height:48px;align-items:stretch}
+#tab-entry .entry-player-fieldwrap{display:flex}
+#tab-entry .entry-playerbar .player-select{height:48px;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:48px}
+#tab-entry .entry-playerbar .kb-toggle-btn{height:48px;padding:0}
+#tab-entry .entry-playerbar .btn-save-top{height:48px;padding:0 24px}
+.one-board .board-preview{display:flex;flex-direction:column}
+.one-board .board-preview .brows{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.one-board .board-preview .bline.total{flex:0 0 auto}
+#tab-entry.kb-open .one-board .board-preview{flex:0 1 auto;max-height:13vh;max-height:13dvh}
+#tab-entry.kb-open .one-board .board-btns button{padding:7px 4px;font-size:14px}
+#entryKeypad .ob-frow{height:32px}
+#entryKeypad .ob-fscroll .fkey{height:32px;padding:0 12px}
+#entryKeypad .ob-bsp{height:32px}
+#entryKeypad .ob-grid .ob-key{height:38px;padding:0}
