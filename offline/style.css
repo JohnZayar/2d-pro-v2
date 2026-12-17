@@ -803,9 +803,15 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .v-tfoot-actions .v-tfoot-btn { background: none; border: none; padding: 4px 2px; font-size: 22px; line-height: 1; cursor: pointer; min-width: 28px; min-height: 28px; flex: none; }
 
 /* v30 — over-limit confirm bar (Pho Dec 9 21:21, option B): gold bar on the
-   over screen asking whether to deduct after sharing. */
+   over screen asking whether to deduct after sharing.
+   v89 (Pho Dec 17 20:07): bar sat at the very bottom of the long chunk
+   list, so he thought it was missing. It now lives ABOVE the list
+   (below the chunk pills) and sticks under the header while scrolling —
+   visible immediately after Share/Copy of any chunk, no scroll needed. */
 .over-confirm {
-    margin-top: 10px; padding: 12px; border-radius: 10px;
+    position: sticky; top: 64px; z-index: 45;
+    margin: 10px 0; padding: 12px; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
     background: linear-gradient(135deg, var(--yellow), #d97706);
     color: #17181c;
 }
