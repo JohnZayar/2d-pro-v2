@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v87';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v88';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -965,7 +965,7 @@ function openModal(id) {
 }
 function closeModal(id) {
     if (id === 'boardModal') clearScanPhoto();
-    const _m = $(id); if (_m) _m.classList.remove('open');
+    const _m = $(id); if (_m) { _m.classList.remove('open'); _m.classList.remove('bs-fullscreen'); }
     // v39: closing the agent modal WITHOUT saving cancels the picker
     // return (the × button closes via data-close, not via closeModal —
     // see bindUI — so both paths must clear the flag).
@@ -977,7 +977,11 @@ function closeModal(id) {
     }
 }
 
-function openGeneric(title, html) {
+function openGeneric(title, html, cls) {
+    // v88: cls 'bs-fullscreen' makes the generic sheet full-height
+    // (ကြီးငယ် စခရင်အပြည့်); other callers keep the bottom sheet.
+    const m = $('modal-generic');
+    if (m) m.classList.toggle('bs-fullscreen', cls === 'bs-fullscreen');
     $('genTitle').textContent = title;
     $('genBody').innerHTML = html;
     openModal('modal-generic');
@@ -3375,20 +3379,16 @@ async function openBigSmall(sessionId) {
         if (!seen[k]) { seen[k] = 1; order.push(k); }
     });
     const label = escHtml(s ? sessionLabel(s) : '');
-    openGeneric('⚖️ ကြီးငယ်', `
-        <div class="muted small" style="margin-bottom:8px">${label}</div>
-        <div class="field"><label>လူရွေးရန်</label>
-            <select id="bigsmallPerson">
-                <option value="__all" selected>အားလုံး</option>
-                ${order.map((k) => `<option value="${escHtml(k)}">${escHtml(voucherPersonLabel(k))}</option>`).join('')}
-            </select>
-        </div>
-        <div id="bigsmallList"></div>`);
+    // v88 (Pho Dec 17 19:58 marked screenshot): top block removed —
+    // no date line, no လူရွေးရန်, no အားလုံး/person dropdown. Full-screen
+    // panes; computation is always အားလုံး (bettors − akan). Per-person
+    // branch below kept harmless but has no UI selector anymore.
+    openGeneric('⚖️ ကြီးငယ်', `<div id="bigsmallList" class="bs-full"></div>`, 'bs-fullscreen');
     let bsRows = [];
     let bsPerson = 'အားလုံး';
     let bsSplit = null; // v87 All view halves {limit, ledger:[{n,a}], over:[{n,a}]}
     const renderBigSmall = () => {
-        const sel = $('bigsmallPerson').value;
+        const sel = '__all'; // v88: no person selector — always အားလုံး
         // v50: အားလုံး = ledger remaining (bettors − akan deducted), same
         // netting as calcOverlimit — already-hedged amounts must not show
         // again or they get hedged twice (Pho Dec 11). Per-person = stake as-is.
@@ -3431,10 +3431,10 @@ async function openBigSmall(sessionId) {
                 const boxes = limit ? (total / limit).toFixed(1) : '0';
                 return '<div class="bs-half ' + cls + '">' +
                     '<div class="bs-half-head">' + title + '</div>' +
-                    '<table><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr>' +
+                    '<div class="bs-scroll"><table><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr>' +
                     list.map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
                         (r.a !== 0 ? formatMoney(r.a) : '') + '</td></tr>').join('') +
-                    '</table>' +
+                    '</table></div>' +
                     '<div class="bs-total">' +
                     '<div class="bs-trow"><span>TOTAL</span><span>' + formatMoney(total) + '</span></div>' +
                     '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>' +
@@ -3443,10 +3443,11 @@ async function openBigSmall(sessionId) {
                     '<button type="button" data-bsact="copy-' + act + '">Copy</button>' +
                     '<button type="button" data-bsact="print-' + act + '">Print</button>' +
                     '<button type="button" data-bsact="share-' + act + '">Share</button>' +
+                    (act === 'over' ? '<button type="button" class="bs-deduct" data-bsact="deduct-over">နှုတ်</button>' : '') +
                     '</div></div>';
             };
             $('bigsmallList').innerHTML =
-                '<div class="muted small" style="text-align:center;margin-bottom:8px"><button type="button" class="vnav-back" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button></div>' +
+                '<div class="bs-limitrow"><button type="button" class="vnav-back bs-limit-pill" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button></div>' +
                 '<div class="bs-split">' + half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
                 half('over', 'အကျွံ', over, 'over') + '</div>';
             return;
@@ -3461,7 +3462,6 @@ async function openBigSmall(sessionId) {
             '<button class="btn gold" id="bigsmallShare" type="button">Share</button></div>';
         wireBsCopyShare();
     };
-    $('bigsmallPerson').addEventListener('change', renderBigSmall);
     // v56 (Pho Dec 12): Copy/Share the shown list as-is (per-person = stake).
     const bsText = () => [label ? (s ? sessionLabel(s) : '') : '', bsPerson]
         .filter(Boolean)
@@ -3492,13 +3492,45 @@ async function openBigSmall(sessionId) {
             ? e.target.closest('[data-bsact]') : null;
         if (!btn || !bsSplit) return;
         const [act, which] = btn.getAttribute('data-bsact').split('-');
+        if (act === 'deduct') {
+            // v88 (Pho Dec 17 19:59): အကျွံ pane နှုတ် button — Viber share
+            // already works, but there was no deduct here so he copied the
+            // list and deducted manually elsewhere. Reuse the EXISTING
+            // over-screen deduct semantics exactly: stage akan rows for the
+            // picked bookie, then confirmOverDeduct() fresh-recomputes, caps
+            // at current excess, saves akan records via saveAkanEntries.
+            // Double-deduct impossible: after deduct the over list is empty
+            // (fresh recompute) and akanSaveInFlight guards rapid taps.
+            if (btn.disabled) return;
+            btn.disabled = true;
+            try {
+                const { over } = await calcOverlimit(sessionId);
+                if (!over.length) { showToast('အကျွံ မရှိပါ — နှုတ်စရာ မရှိ'); return; }
+                const picked = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim();
+                const firstAkan = (state.agents || []).find((a) => (a.person_type || 'agent') === 'akan');
+                const bookie = (prompt('အကန်ဒိုင် နာမည်', picked || (firstAkan ? firstAkan.name : '')) || '').trim();
+                if (!bookie) return;
+                const total = over.reduce((x, o) => x + o.excess, 0);
+                if (!confirm(bookie + ' ဆီ အကျွံ ' + over.length + ' ကွက်\nTOTAL ' + formatMoney(total) + ' နှုတ်မလား?')) return;
+                over.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
+                const items = akanPending.filter((en) =>
+                    (en.player_name || '') === bookie &&
+                    over.some((o) => String(o.number).padStart(2, '0') === String(en.number).padStart(2, '0') &&
+                        (Number(o.excess) || 0) === (Number(en.amount) || 0)));
+                if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
+                overConfirm = { sessionId, bookie, items, total: items.reduce((x, en) => x + (Number(en.amount) || 0), 0) };
+                await confirmOverDeduct();
+                await openBigSmall(sessionId); // refresh panes: over empties, ledger stays
+            } finally { btn.disabled = false; }
+            return;
+        }
         const text = bsHalfText(which);
         if (!text) { showToast('စာရင်း မရှိသေးပါ'); return; }
         if (act === 'copy') {
             const ok = await copyTextHelper(text);
             showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
         } else if (act === 'print') printVoucherText(text);
-        else if (act === 'share') await shareTextBest(text, '⚖️ ကြီးငယ်');
+        else if (act === 'share') await shareTextBest(text, which === 'over' ? 'အကျွံ' : 'လည်ဂျာ'); // v88: အကျွံ Share = over-only list for Viber
     });
     renderBigSmall();
 }
