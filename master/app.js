@@ -5,7 +5,7 @@
  */
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=37';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=38';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -2074,7 +2074,7 @@ window.submitEntryRow = async function submitEntryRow() {
     }
 
     const { items, invalidLines } = parseBoardReport(line);
-    const validItems = items.filter((it) => /^\d{2}$/.test(String(it.number)));
+    const validItems = items.filter((it) => /^\d{2}$/.test(String(it.number)) && (Number(it.amount) || 0) > 0); // v38 guard parity
     if (!validItems.length) {
         showToast('❌ ဖော်မြူလာ မသိပါ (ဂဏန်း မှားနေတယ်)' + (invalidLines.length ? ': ' + invalidLines[0] : ''));
         return;
