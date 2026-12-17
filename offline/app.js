@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v96';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v97';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -3473,18 +3473,14 @@ async function openBigSmall(sessionId) {
     let bsRows = [];
     let bsPerson = 'အားလုံး';
     let bsSplit = null; // v87 All view halves {limit, ledger:[{n,a}], over:[{n,a}]}
-    // v93 (Pho Dec 17 21:11 + 21:12 + 22:02 correction): Limit > 0 —
-    // လည်ဂျာ pane sequential 00-99 skipping zero/no-money numbers;
-    // အကျွံ/အကန် pane ကြီးငယ်အရှိ (amount descending, ties number
-    // ascending), also skipping zero. Limit = 0: လည်ဂျာ ONLY စဆုံး
-    // အစဉ်လိုက် (sequential 00-99 complete, no skipping); အကျွံ stays
-    // ကြီးငယ်အလိုက် (descending, skip zero) — NOT sequential all.
+    // v97 (Pho Dec 17 23:04 "လည်ဂျာကိုလဲကြီးငယ်ပဲစီပေးပါ"): BOTH panes
+    // ကြီးငယ် (amount descending, ties number ascending), skip zero.
+    // Limit = 0 keeps his 22:02 canon: လည်ဂျာ ONLY စဆုံး အစဉ်လိုက်
+    // (sequential 00-99 complete, no skipping); အကျွံ descending skip zero.
     const bsOrdered = (list, which, limit) => {
-        if (which === 'over') {
-            return list.filter((r) => r.a !== 0)
-                .slice().sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
-        }
-        return limit ? list.filter((r) => r.a !== 0) : list;
+        if (which === 'ledger' && !limit) return list;
+        return list.filter((r) => r.a !== 0)
+            .slice().sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
     };
     const renderBigSmall = () => {
         const sel = '__all'; // v88: no person selector — always အားလုံး
@@ -3543,8 +3539,8 @@ async function openBigSmall(sessionId) {
                     '</div>' +
                     '<div class="bs-actions">' +
                     '<button type="button" data-bsact="copy-' + act + '">Copy</button>' +
-                    '<button type="button" data-bsact="print-' + act + '">Print</button>' +
-                    '<button type="button" data-bsact="share-' + act + '">Share</button>' +
+                    // v97 amend (Pho Dec 17 23:06): အကန် pane Share label = တင်
+                    '<button type="button" data-bsact="share-' + act + '">' + (act === 'over' ? 'တင်' : 'Share') + '</button>' +
                     (act === 'over' ? '<button type="button" class="bs-deduct" data-bsact="deduct-over">နှုတ်</button>' : '') +
                     '</div></div></div>';
             };
@@ -3598,7 +3594,7 @@ async function openBigSmall(sessionId) {
             await shareTextBest(bsText(), '⚖️ ကြီးငယ်');
         });
     }
-    // v87: per-half Copy/Print/Share (screenshot bottom icons per half).
+    // v97 (Pho Dec 17 23:04): per-half Copy/Share only — Print removed both panes.
     const bsHalfText = (which) => {
         if (!bsSplit) return '';
         const list = bsOrdered(bsSplit[which], which, bsSplit.limit);
@@ -3689,8 +3685,7 @@ async function openBigSmall(sessionId) {
         if (act === 'copy') {
             const ok = await copyTextHelper(text);
             showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
-        } else if (act === 'print') printVoucherText(text);
-        else if (act === 'share') await shareTextBest(text, which === 'over' ? 'အကျွံ' : 'လည်ဂျာ'); // v88: အကျွံ Share = over-only list for Viber
+        } else if (act === 'share') await shareTextBest(text, which === 'over' ? 'အကျွံ' : 'လည်ဂျာ'); // v88: အကျွံ Share = over-only list for Viber
     });
     renderBigSmall();
 }
