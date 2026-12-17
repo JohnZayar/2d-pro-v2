@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="style.css?v=41">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -51,14 +51,21 @@
 
   <!-- ============ MAIN ============ -->
   <div id="page-main" class="page">
+    <!-- v85 top one row (Pho Dec 17 14:48: "အပေါ်၂တန်းကိုတတန်းပဲထားမယ်
+         Offline ခလုတ်ကလိုမှမလိုတာ သူ့နေရာမှာပွဲရွေးဖို့ထားလိုက်"):
+         the Offline pill is gone; the session picker sits in its place
+         (tap -> session list to pick a session). The entry tab's own
+         entry-topbar row is removed — session label + akan badge live
+         in this single header row. -->
     <header class="topbar">
       <div class="topbar-left">
         <button class="menu-icon" onclick="toggleDrawer()" aria-label="မီနူး">☰</button>
         <span class="title">📴 2D Master Offline</span>
       </div>
       <div class="topbar-right">
+        <span id="entryOutBadge" class="out-badge" style="display:none">⬆️ အထွက်</span>
         <button id="backBtn" class="hdr-back-btn" onclick="goBack()" aria-label="နောက်ပြန်" style="display:none">←</button>
-        <span id="syncPill" class="off" title="Offline">📴</span>
+        <button id="hdrSessionBtn" class="hdr-session-btn" type="button" onclick="switchTab('sessions')" title="ပွဲရွေးရန်"><span id="entrySessionLabel">ပွဲရွေးရန်</span><span class="hdr-session-caret">▾</span></button>
       </div>
     </header>
     <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
@@ -122,12 +129,8 @@
 
       <!-- ===== TAB: ENTRY (ထိုးကွက် — 3D-style board, v37 Pho Dec 10 07:51) ===== -->
       <section id="tab-entry" class="tabpane">
-        <div class="entry-topbar">
-          <button class="back-btn" onclick="switchTab('sessions')">‹ ပွဲများ</button>
-          <span id="entrySessionLabel" class="sess-label">Session</span>
-          <span id="entryOutBadge" class="out-badge" style="display:none">⬆️ အထွက်</span>
-        </div>
-
+        <!-- v85: no entry-topbar row here anymore — merged into the single
+             header row above (session picker in the Offline pill's place). -->
         <div class="entry-playerbar" id="entryPlayerbar">
           <select id="entryPlayerSelect" class="field-input player-select" hidden autocomplete="off">
             <option value="">-- ထိုးသား ရွေးပါ --</option>
@@ -341,7 +344,7 @@
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v84</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v85</b></div>
       </section>
     </main>
   </div>
@@ -434,6 +437,19 @@
     </div>
   </div>
 
+  <!-- v85 (Pho Dec 17 14:43): Save -> THIS voucher shows at once so he
+       can check right/wrong, then close it himself ("မှန်မှားစစ်ပြီးမှ
+       ပိတ်မယ်"). Static above scripts; JS null-safe if absent. -->
+  <div id="modal-saved-voucher" class="modal">
+    <div class="sheet">
+      <button class="close-x" type="button" onclick="closeSavedVoucher()" aria-label="ပိတ်">×</button>
+      <h2>🧾 ဘောက်ချာ</h2>
+      <div class="sv-note">မှန် / မှား စစ်ပြီး ပိတ်ပါ</div>
+      <div id="savedVoucherContent"></div>
+      <button type="button" class="sv-close-btn" onclick="closeSavedVoucher()">ပိတ်မည်</button>
+    </div>
+  </div>
+
   <div id="printArea" class="print-area" aria-hidden="true"></div>
 
   <!-- ===== Fixed bottom keypads (3rd layer): direct children of #app so no
@@ -491,7 +507,7 @@
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v84"></script>
+<script type="module" src="app.js?v=v85"></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
    Reloads once onto a new shell only if nothing typed yet. */

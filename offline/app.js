@@ -231,7 +231,7 @@ function bindUI() {
         if (!row) return;
         pickBoardPanelPlayer(Number(row.getAttribute('data-pidx')));
     });
-    on('boardTextarea', 'input', () => { updateBoardPreview(); syncEntrySaveGate(); });
+    on('boardTextarea', 'input', () => { boardAutoZeros = null; updateBoardPreview(); syncEntrySaveGate(); });
     document.addEventListener('click', (e) => {
         const panel = $('boardPlayerPanel');
         if (!panel || panel.style.display !== 'block') return;
@@ -285,6 +285,7 @@ function bindUI() {
     // header "NO n" + "Copy" TEXT button (gold pill); Total row left = Share
     // + Print icons ONLY (no text, no Copy); right = "Total {amount}".
     on('voucherContent', 'click', onVoucherContentClick);
+    on('savedVoucherContent', 'click', onSavedVoucherClick); // v85 overlay
     $('wkPrev').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) - 1; renderWeekly(); });
     $('wkNext').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) + 1; renderWeekly(); });
     $('overCopyBtn').addEventListener('click', copyOverlimit);
@@ -795,7 +796,11 @@ async function fullSync(manual) {
 
 
 async function updateSyncPill(force, text) {
+    // v85: the Offline pill is removed from the header (Pho Dec 17 —
+    // session picker sits in its place); callers stay, this is a no-op
+    // when the pill element is absent (also stale-HTML safe).
     const pill = $('syncPill');
+    if (!pill) return;
     if (force) { pill.className = force; pill.textContent = text; return; }
     const pending = await db.count('sync_queue').catch(() => 0);
     if (!sync.isOnline()) { pill.className = 'off'; pill.textContent = '🔴 Offline'; }
@@ -1038,7 +1043,18 @@ function sessionLabel(s) {
     return s.name || s.date || 'ပွဲ';
 }
 
+/** v85 top one row: the header session picker (in the old Offline pill's
+ * place) shows the active session; tap goes to the session list.
+ * Null-safe for stale HTML without the picker. */
+function updateHdrSessionLabel() {
+    const el = $('entrySessionLabel');
+    if (!el) return;
+    const s = (state.sessions || []).find((x) => x.id === state.activeSessionId);
+    el.textContent = s ? sessionLabel(s) : 'ပွဲရွေးရန်';
+}
+
 async function renderSessions() {
+    updateHdrSessionLabel();
     const box = $('sessionList');
     if (!state.sessions.length) {
         box.innerHTML = '<div class="empty">ပွဲ မရှိသေးပါ<br>“+” နှိပ်ပြီး အသစ်ဖန်တီးပါ</div>';
@@ -1114,6 +1130,7 @@ async function toggleSessionClose(id) {
 function setActiveSession(id) {
     state.activeSessionId = id;
     localStorage.setItem('v2_active_session', id);
+    updateHdrSessionLabel();
 }
 
 function openSessionModal() {
@@ -1385,14 +1402,63 @@ function entryClearBoxes() {
 /** v84 one-board keyboard (Pho Dec 17): every key types INTO the one
  *  board at the cursor — formula row, digits, = . / space ↵, R, ⌫.
  *  Inserting fires the same preview + Save gate as typing/pasting. */
+/* v85 amount auto-zeros (Pho Dec 17 14:57-14:58): typing an amount
+ * shows two zeros at once — 5 -> 500, 10 -> 1000, 15 -> 1500,
+ * 65 -> 6500 — cursor stays stuck right after the zeros, so one
+ * backspace drops one zero: 6500 -> 650. While the auto zeros are
+ * live, the next digit goes in BEFORE them (1|00 then 5 -> 15|00 =
+ * 1500) and the cursor returns to right after the zeros.
+ * Starts ONLY in a clear amount position — right after = r R @ အာ
+ * or an amount formula (အပူး ပူး ပါဝါ နက္ခတ် စုံစုံ မမ စုံမ မစုံ
+ * ညီအစ်ကို ခွေပူးပါ ခွေပူးမပါ) — never in a number position
+ * (45 46 stays 45 46; ထိပ်/နောက်/ပတ်/ဘရိတ်/ခွေ take a digit or
+ * digits first, so they never start it). Any other key, a cursor
+ * move, or phone-keyboard typing ends it; the zeros already shown
+ * are real text and stay. */
+let boardAutoZeros = null; /* { pos: cursor after zeros, count: 2|1 } */
+const BOARD_AMOUNT_FORMULAS = ['ခွေပူးမပါ', 'ခွေပူးပါ', 'ညီအစ်ကို', 'နက္ခတ်', 'အပူး', 'စုံစုံ', 'စုံမ', 'မစုံ', 'ပါဝါ', 'ပူး', 'မမ'];
+function boardAmountStart(before) {
+    if (/[=rR@]$/.test(before) || before.endsWith('အာ')) return true;
+    return BOARD_AMOUNT_FORMULAS.some(f => before.endsWith(f));
+}
+function boardAutoLive(ta) {
+    if (!boardAutoZeros) return false;
+    const st = ta.selectionStart, en = ta.selectionEnd;
+    const zeros = '0'.repeat(boardAutoZeros.count);
+    if (st !== boardAutoZeros.pos || en !== st ||
+        ta.value.slice(st - boardAutoZeros.count, st) !== zeros) {
+        boardAutoZeros = null;
+        return false;
+    }
+    return true;
+}
 function insertBoardText(t) {
     const ta = $('boardTextarea');
     if (!ta) return;
     const st = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
     const en = ta.selectionEnd == null ? st : ta.selectionEnd;
-    ta.value = ta.value.slice(0, st) + t + ta.value.slice(en);
+    const isDigitKey = /^[0-9]$/.test(t) || t === '00';
+    if (isDigitKey && st === en && boardAutoLive(ta)) {
+        /* digit goes before the auto zeros; cursor back after them */
+        const at = st - boardAutoZeros.count;
+        ta.value = ta.value.slice(0, at) + t + ta.value.slice(at);
+        boardAutoZeros.pos = st + t.length;
+        try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
+        try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (e) {}
+        updateBoardPreview();
+        syncEntrySaveGate();
+        return;
+    }
+    boardAutoZeros = null;
+    const after = ta.value.slice(en);
+    const startZeros = /^[1-9]$/.test(t) && st === en &&
+        (after === '' || /^[\s]/.test(after)) &&
+        boardAmountStart(ta.value.slice(0, st));
+    const ins = startZeros ? t + '00' : t;
+    ta.value = ta.value.slice(0, st) + ins + ta.value.slice(en);
     try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
-    try { ta.selectionStart = ta.selectionEnd = st + t.length; } catch (e) {}
+    try { ta.selectionStart = ta.selectionEnd = st + ins.length; } catch (e) {}
+    if (startZeros) boardAutoZeros = { pos: st + ins.length, count: 2 };
     updateBoardPreview();
     syncEntrySaveGate();
 }
@@ -1404,9 +1470,17 @@ window.entryBoardBackspace = function entryBoardBackspace() {
     const en = ta.selectionEnd == null ? st : ta.selectionEnd;
     if (st === en && st === 0) return;
     const from = st === en ? st - 1 : st;
+    /* backspace with auto zeros live drops ONE zero (6500 -> 650);
+     * dropping the last one ends the auto state. */
+    const wasAuto = st === en && boardAutoLive(ta);
     ta.value = ta.value.slice(0, from) + ta.value.slice(en);
     try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
     try { ta.selectionStart = ta.selectionEnd = from; } catch (e) {}
+    if (wasAuto) {
+        boardAutoZeros.count -= 1;
+        boardAutoZeros.pos = from;
+        if (boardAutoZeros.count <= 0) boardAutoZeros = null;
+    } else boardAutoZeros = null;
     updateBoardPreview();
     syncEntrySaveGate();
 };
@@ -1541,7 +1615,7 @@ function hideEntryKeyboard() {
     const btn = $('entryKbToggle');
     if (btn) btn.classList.remove('active');
     const tab = $('tab-entry');
-    if (tab) tab.style.paddingBottom = '';
+    if (tab) { tab.style.paddingBottom = ''; tab.classList.remove('kb-open'); }
     const ta = $('boardTextarea');
     if (ta) ta.removeAttribute('inputmode');
 }
@@ -1553,12 +1627,25 @@ window.toggleEntryKeyboard = function toggleEntryKeyboard() {
     const btn = $('entryKbToggle');
     if (btn) btn.classList.add('active');
     const tab = $('tab-entry');
-    if (tab) tab.style.paddingBottom = ((kp.offsetHeight || 0) + 12) + 'px';
+    if (tab) {
+        tab.classList.add('kb-open'); // v85: board/preview shrink, entered lines stay visible
+        tab.style.paddingBottom = ((kp.offsetHeight || 0) + 8) + 'px';
+    }
     const ta = $('boardTextarea');
     if (ta) {
         ta.setAttribute('inputmode', 'none');
         if (document.activeElement === ta) ta.blur();
     }
+    // v85 (Pho: "အပေါ်ကထိုးထားတာသေချာမမြင်ရလို့"): pull the person bar +
+    // board top up under the sticky header so what he entered is in view
+    // above the keyboard, never hidden behind it.
+    try {
+        const bar = $('entryPlayerbar');
+        if (bar && bar.getBoundingClientRect && window.scrollTo) {
+            const y = bar.getBoundingClientRect().top + (window.scrollY || 0) - 64;
+            if (y > 0) window.scrollTo(0, y);
+        }
+    } catch (e) { /* scroll is cosmetic — never block the keyboard */ }
 };
 
 /* ---------- custom person picker (2D Agent Offline pattern, v37) ----------
@@ -1722,8 +1809,7 @@ async function openEntry(sessionId) {
 
 /** Refresh entry screen: session label, person picker + panel, line check, Last. */
 async function renderEntry() {
-    const s = state.sessions.find((x) => x.id === state.activeSessionId);
-    $('entrySessionLabel').textContent = s ? sessionLabel(s) : 'Session မရှိပါ';
+    updateHdrSessionLabel();
 
     await renderEntryPersonOptions();
     renderEntryPlayerPanel();
@@ -1805,8 +1891,14 @@ async function isSessionLocked(sessionId) {
  *  Save works even when the picker is now empty. record_type follows the
  *  staged row (bettor -> 'pos', akan -> 'akan'). The toast shows the voucher
  *  number ("NO n သိမ်းပြီး"). */
+/* v85: the batches the last entry Save just wrote — showSavedVoucher()
+   renders exactly those as the check-before-close voucher overlay. */
+let lastSavedVoucher = null;
+let savedVoucherTexts = [];
+let savedVoucherKbWasOpen = false;
 window.saveEntryBatch = async function saveEntryBatch() {
     if (entrySaveInFlight) return;
+    lastSavedVoucher = null;
     // v44: staged rows carry their person (stamped at stage time, and
     // retargeted when Pho changes the pick — Dec 15), so a Save with
     // staged rows works even when the picker is now empty.
@@ -1830,9 +1922,11 @@ window.saveEntryBatch = async function saveEntryBatch() {
             groups.get(k).items.push({ number: e.number, amount: e.amount, formula_text: e.formula_text || '', record_type: e.record_type || 'pos' });
         }
         const createdIds = [];
+        const savedGroups = [];
         try {
         for (const g of groups.values()) {
             const batchNo = 'B' + Date.now().toString(36) + (entryBatchSeq++).toString(36);
+            savedGroups.push({ session: g.session, personId: g.personId, personName: g.personName, batchNo });
             const sess = sessOf(g.session);
             for (const it of g.items) {
                 const _recId = uid(); createdIds.push(_recId);
@@ -1879,7 +1973,12 @@ window.saveEntryBatch = async function saveEntryBatch() {
         await updateEntryLast();
         const panel = $('entryPlayerPanel');
         if (panel) panel.style.display = 'none';
-        showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : ''));
+        lastSavedVoucher = { groups: savedGroups, noNum, akan: primaryAkan };
+        // v85: the saved voucher itself is the confirmation — the NO toast
+        // only shows when the overlay cannot (stale cached HTML).
+        if (!$('modal-saved-voucher')) {
+            showToast('NO ' + noNum + ' သိမ်းပြီး' + (primaryAkan ? ' (⬆️ အထွက်)' : ''));
+        }
         var _directOk = true;
         await loadSessions();
         renderSessions();
@@ -2190,6 +2289,9 @@ window.saveBoard = async function saveBoard() {
             clearScanPhoto();
             if (blkMsg) showToast('✅ သိမ်းပြီး' + blkMsg);
         }
+        // v85: show the just-saved voucher for checking; closing it returns
+        // to this board (bad lines, if any, are still here to fix).
+        await showSavedVoucher();
     } finally {
         boardSaveInFlight = false;
     }
@@ -2201,7 +2303,11 @@ window.saveBoard = async function saveBoard() {
 window.saveOneBoard = async function saveOneBoard() {
     const ta = $('boardTextarea');
     if (ta && ta.value.trim()) { await window.saveBoard(); return; }
-    if ((state.entryStaged || []).length) { await saveEntryBatch(); return; }
+    if ((state.entryStaged || []).length) {
+        const ok = await saveEntryBatch();
+        if (ok) await showSavedVoucher();
+        return;
+    }
     showToast('စာရွက် လွတ်နေတယ်');
 };
 
@@ -3811,6 +3917,130 @@ function onVoucherContentClick(e) {
     if (act === 'copy') copyVoucherBatch(idx);
     else if (act === 'print') printVoucherBatch(idx);
     else if (act === 'share') shareVoucherBatch(idx);
+}
+
+/* v85 (Pho Dec 17 14:43 — "Saveလိုက်ရင် စာရင်းဝင်သွားတယ်။
+   ဘောက်ချာမှာသွားရှာကြည့်နေရတယ်။ Saveလိုက်ရင် အဲ့ဘောက်ချာ
+   ပြပေးပါ။ မှန်မှားစစ်ပြီးမှ ပိတ်မယ်"): after an entry Save, the
+   just-saved batch(es) render HERE as a closable voucher overlay —
+   same table/Copy/Share/Print as the voucher tab, formula rows tap to
+   expand, long-press edit/delete still works. Closing returns to the
+   entry board (keyboard restored if it was open). Null-safe: stale
+   cached HTML without the modal = no-op, toast already covered it. */
+async function showSavedVoucher() {
+    const modal = $('modal-saved-voucher');
+    const box = $('savedVoucherContent');
+    const info = lastSavedVoucher;
+    if (!modal || !box || !info || !info.groups || !info.groups.length) return false;
+    try {
+        savedVoucherTexts = [];
+        let html = '';
+        for (const g of info.groups) {
+            const recs = await sessionRecordsOrdered(g.session);
+            const key = voucherPersonKey({ person_id: g.personId, agent_name: g.personName, player_name: g.personName });
+            const mine = recs.filter((r) => voucherPersonKey(r) === key);
+            const batchOrder = [];
+            const byBatch = {};
+            mine.forEach((r) => {
+                const b = (r.batch_no === undefined || r.batch_no === null) ? '__none__' : String(r.batch_no);
+                if (!byBatch[b]) { byBatch[b] = []; batchOrder.push(b); }
+                byBatch[b].push(r);
+            });
+            const items = byBatch[String(g.batchNo)] || [];
+            if (!items.length) continue;
+            const bIdx = batchOrder.indexOf(String(g.batchNo));
+            const wins = await _getWins(g.session);
+            const nw = newestWinRow(wins);
+            const winNums = nw ? new Set([String(nw.number).padStart(2, '0')]) : new Set();
+            const isAkan = items.every((r) => r.record_type === 'akan');
+            const p = { key, label: voucherPersonLabel(key), isAkan };
+            const b = { label: 'NO ' + ((bIdx >= 0 ? bIdx : batchOrder.length - 1) + 1), items };
+            const tIdx = savedVoucherTexts.length;
+            savedVoucherTexts.push(voucherBatchText(p, b));
+            const bTotal = items.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+            const byFormula = {};
+            const formulaOrder = [];
+            items.forEach((r) => {
+                const ft = (r.formula_text || '').trim();
+                const fk = ft || ('__single__' + r.id);
+                if (!byFormula[fk]) { byFormula[fk] = []; formulaOrder.push(fk); }
+                byFormula[fk].push(r);
+            });
+            const rowsHtml = formulaOrder.map((fk) => {
+                const grp = sortVoucherGroup(byFormula[fk], (byFormula[fk][0].formula_text || '').trim());
+                if (grp.length > 1) {
+                    const ft = (grp[0].formula_text || '').trim();
+                    const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                    const ids = grp.map((r) => r.id).join(',');
+                    return '<tr data-rids="' + escHtml(ids) + '" style="user-select:none;-webkit-user-select:none;"><td>' + escHtml(ft) + '</td>' +
+                        '<td>(' + grp.length + ') ' + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
+                }
+                const r = grp[0];
+                const numStr = String(r.number).padStart(2, '0');
+                const isWin = winNums.has(numStr);
+                return '<tr data-rid="' + escHtml(r.id) + '"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
+                    escHtml(numStr) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
+            }).join('');
+            html += '<div class="v-player-block"><div class="v-player-name">' +
+                (isAkan ? '⬆️ ' : '') + escHtml(p.label) +
+                (isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</div>' +
+                '<div class="v-batch"><div class="v-batch-no"><span>' + escHtml(b.label) + '</span>' +
+                '<button type="button" class="v-batch-copy" data-svact="copy" data-bidx="' + tIdx + '" aria-label="ကူးရန်" title="ကူးရန်">Copy</button></div>' +
+                '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+                rowsHtml +
+                '</tbody><tfoot><tr><td><span class="v-tfoot-actions">' +
+                '<button type="button" class="v-tfoot-btn" data-svact="share" data-bidx="' + tIdx + '" aria-label="Share" title="Share">📤</button>' +
+                '<button type="button" class="v-tfoot-btn" data-svact="print" data-bidx="' + tIdx + '" aria-label="Print" title="Print">🖨️</button>' +
+                '</span></td><td>Total ' + formatMoney(bTotal) + '</td></tr></tfoot></table></div></div>';
+            state.voucherSessionId = g.session; // print subtitle + voucher tab follow
+        }
+        if (!html) return false;
+        box.innerHTML = html;
+        const kp = $('entryKeypad');
+        savedVoucherKbWasOpen = !!(kp && !kp.hidden);
+        openModal('modal-saved-voucher'); // hides the keypad while checking
+        const sheet = modal.querySelector ? modal.querySelector('.sheet') : null;
+        if (sheet) sheet.scrollTop = 0;
+        return true;
+    } catch (e) {
+        showToast('NO ' + (info.noNum || '') + ' သိမ်းပြီး');
+        return false;
+    }
+}
+window.showSavedVoucher = showSavedVoucher;
+
+/** Close the saved-voucher overlay; restore the app keyboard if it was
+    open before Save, so the next entry continues without re-tapping ⌨. */
+window.closeSavedVoucher = function closeSavedVoucher() {
+    const m = $('modal-saved-voucher');
+    if (m) m.classList.remove('open');
+    if (savedVoucherKbWasOpen) {
+        savedVoucherKbWasOpen = false;
+        const kp = $('entryKeypad');
+        if (kp && kp.hidden && currentTab === 'entry') window.toggleEntryKeyboard();
+    }
+};
+
+function onSavedVoucherClick(e) {
+    const t = e && e.target;
+    const btn = (t && typeof t.closest === 'function') ? t.closest('[data-svact]') : null;
+    if (!btn) return;
+    const idx = Number(btn.getAttribute('data-bidx'));
+    const text = Number.isFinite(idx) ? (savedVoucherTexts || [])[idx] : null;
+    if (!text) return;
+    const act = btn.getAttribute('data-svact');
+    if (act === 'copy') {
+        copyTextHelper(text).then((ok) => showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ'));
+    } else if (act === 'print') {
+        printVoucherText(text);
+    } else if (act === 'share') {
+        (async () => {
+            const model = buildVoucherReceiptModel(text);
+            const dataUrl = model ? drawReceiptImage(model) : null;
+            if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', text, '🧾 ဘောက်ချာ'); return; }
+            await shareTextBest(text, '🧾 ဘောက်ချာ');
+        })();
+    }
 }
 
 async function copyVoucher() {

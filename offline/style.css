@@ -1128,3 +1128,73 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 .ob-grid .ob-key{padding:15px 0;font-size:23px;border-radius:12px}
 .ob-grid .ob-sym{color:#facc15}
 .ob-grid .ob-space{font-size:17px;color:#cbd5e1}
+
+/* ===== v85 (Pho Dec 17 14:42 — "ကီးဘုတ်အောက်ချမယ် သေးမယ်
+   အပေါ်ကထိုးထားတာသေချာမမြင်ရလို့"): keyboard SMALLER and pinned to
+   the very bottom edge; while it is open (kb-open) the board/preview/
+   buttons shrink so the entered lines above stay clearly visible.
+   Key height ~41px (was ~54px) — still easy to tap. ===== */
+#entryKeypad{padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:5px;border-radius:12px 12px 0 0}
+.ob-frow{gap:5px}
+.ob-fscroll{gap:5px;padding-bottom:0}
+.ob-fscroll .fkey{padding:7px 12px;font-size:14px;border-radius:9px}
+.ob-fscroll .fkey-r{min-width:56px}
+.ob-bsp{flex-basis:56px;font-size:16px;border-radius:9px}
+.ob-grid{gap:5px}
+.ob-grid .ob-key{padding:9px 0;font-size:19px;border-radius:10px}
+.ob-grid .ob-space{font-size:14px}
+#tab-entry.kb-open .one-board .board-textarea-wrap{min-height:110px}
+#tab-entry.kb-open textarea.one-board-text{min-height:110px;font-size:18px;padding:10px 12px}
+#tab-entry.kb-open .one-board .board-preview{max-height:16vh;max-height:16dvh;margin-top:4px}
+#tab-entry.kb-open .one-board .board-btns{margin-top:6px;gap:6px}
+#tab-entry.kb-open .one-board .board-btns button{padding:8px 4px;font-size:14px}
+
+/* ===== v85 saved-voucher overlay (Save -> check -> ပိတ်မည်) ===== */
+#modal-saved-voucher .sheet{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+#modal-saved-voucher h2{margin-bottom:2px}
+#modal-saved-voucher .sv-note{color:var(--muted);font-size:13px;margin-bottom:10px}
+#modal-saved-voucher .sv-close-btn{position:sticky;bottom:0;width:100%;margin-top:12px;padding:14px;border:none;border-radius:12px;background:#16a34a;color:#fff;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 -6px 18px rgba(0,0,0,.45)}
+#modal-saved-voucher .sv-close-btn:active{transform:scale(.98)}
+
+/* ===== v85 top ONE row (Pho Dec 17 14:48: "အပေါ်၂တန်းကိုတတန်းပဲ
+   ထားမယ် Offline ခလုတ်ကလိုမှမလိုတာ သူ့နေရာမှာပွဲရွေးဖို့ထားလိုက်"):
+   header is the only top row — Offline pill gone, session picker pill in
+   its place (tap -> session list), entry tab's entry-topbar row removed.
+   Title never wraps to a 2nd line; it ellipsizes before the session
+   date does. ===== */
+header.topbar{padding:8px 10px;gap:8px}
+.topbar-left{flex:1;min-width:0;gap:6px}
+.topbar .title{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar-right{flex:0 1 auto;min-width:0;gap:6px}
+.topbar .menu-icon{padding:4px 4px;flex:0 0 auto}
+.topbar .out-badge{flex:0 0 auto;white-space:nowrap}
+.hdr-session-btn{display:flex;align-items:center;gap:4px;max-width:44vw;background:var(--card2);border:1px solid var(--border);border-radius:20px;padding:6px 10px;color:var(--yellow);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.hdr-session-btn #entrySessionLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hdr-session-caret{flex:0 0 auto;color:var(--muted)}
+.hdr-session-btn:active{transform:scale(.96)}
+#tab-entry .entry-playerbar{margin-top:0}
+
+/* ===== v85 proportions (Pho Dec 17 14:54 marked screenshot, "ပုံကို
+   ကြည့်ပါ မြင်ရလား အချိုး" + "လုပ်"): white box = person + board +
+   preview is the MAIN region and must fill the screen down to the
+   keyboard (no empty gap above the keyboard); green box = keyboard
+   ~22% at the very bottom; orange row = အကုန်ဖျက်/Paste/Scan buttons
+   just above the keyboard. Measured on his 1024x2048 mark: white
+   21.7-68.1%, green 69.7-91.5%, orange 93.4-97.7%. With the top rows
+   merged into one header the white region starts higher, so the board
+   absorbs that space instead of leaving it empty: entry tab now fills
+   the viewport under the header (100dvh - 60px header/main-top), the
+   board flexes to fill, preview is capped at the marked ~17dvh while
+   the keyboard is open, and the keyboard keys shrink a little more
+   (digit padding 9px -> 7px, formula 7px -> 6px) so the whole keypad
+   is ~212px (~23% of a 932px-tall phone, ~26% of an 824px one). ===== */
+#tab-entry.active{height:calc(100vh - 60px);height:calc(100dvh - 60px);min-height:0}
+main:has(#tab-entry.active){padding-bottom:8px}
+.one-board .board-textarea-wrap{min-height:0}
+.one-board textarea.one-board-text{min-height:0}
+.one-board .board-scan-photowrap{min-height:0}
+#tab-entry.kb-open .one-board .board-textarea-wrap{min-height:0}
+#tab-entry.kb-open textarea.one-board-text{min-height:0}
+#tab-entry.kb-open .one-board .board-preview{max-height:17vh;max-height:17dvh}
+.ob-grid .ob-key{padding:7px 0}
+.ob-fscroll .fkey{padding:6px 12px}
