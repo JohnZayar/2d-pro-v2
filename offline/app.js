@@ -271,7 +271,7 @@ function bindUI() {
     if (pinChangeBtn) pinChangeBtn.addEventListener('click', () => window.offChangePin());
 
     // vouchers / overlimit
-    $('voucherSession').addEventListener('change', () => { state.voucherSessionId = $('voucherSession').value; renderVouchers(); });
+    // v91: no voucher session selector — header session is the one session.
     $('homeDailyDate').addEventListener('change', (e) => { _homeDailyDate = e.target.value; renderHomeDaily(); });
     // v27 — per-voucher Total-row buttons (Pho Dec 9 13:31/13:33:
     // under EACH voucher sheet, in the Total row). The buttons are
@@ -1032,13 +1032,10 @@ async function openLimitDialog() {
 }
 window.openLimitDialog = openLimitDialog;
 
-async function saveLimit() {
-    const raw = String($('limitInput').value).trim();
-    const s0 = state.sessions.find((x) => x.id === state.activeSessionId);
-    // Blank keeps the current Limit (no silent clobber); typed 0 saves 0.
-    const v = raw === '' ? sessionLimit(s0) : Math.max(0, Number(raw) || 0);
+async function applyAppLimit(v) {
     // v87: ONE app-wide Limit — persist the single value and mirror it onto
     // EVERY session, so no screen/session can show a different Limit.
+    v = Math.max(0, Number(v) || 0); // Limit 0 is valid (hedge all)
     try { localStorage.setItem('v2_app_limit', String(v)); } catch (e) {}
     for (const s of (state.sessions || [])) {
         if (Number(s.limit) !== v) {
@@ -1048,11 +1045,19 @@ async function saveLimit() {
         }
     }
     await loadSessions();
-    closeModal('modal-limit');
-    showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
     // Refresh every screen that shows/uses Limit, immediately.
     renderLedger();
     if ($('overContent')) renderOverlimit();
+    return v;
+}
+
+async function saveLimit() {
+    const raw = String($('limitInput').value).trim();
+    const s0 = state.sessions.find((x) => x.id === state.activeSessionId);
+    // Blank keeps the current Limit (no silent clobber); typed 0 saves 0.
+    const v = await applyAppLimit(raw === '' ? sessionLimit(s0) : Math.max(0, Number(raw) || 0));
+    closeModal('modal-limit');
+    showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
     if ($('bigsmallList') && window._bsSessionId) openBigSmall(window._bsSessionId);
 }
 
@@ -1161,6 +1166,9 @@ function setActiveSession(id) {
     state.activeSessionId = id;
     localStorage.setItem('v2_active_session', id);
     updateHdrSessionLabel();
+    // v91: voucher/ledger follow header session immediately if on screen.
+    if (typeof currentTab !== 'undefined' && currentTab === 'vouchers') renderVouchers();
+    if (typeof currentTab !== 'undefined' && currentTab === 'ledger') renderLedger();
 }
 
 function openSessionModal() {
@@ -2391,15 +2399,18 @@ async function renderLedger() {
         const a = agg[n] || 0;
         total += a;
         const cls = ['lcell'];
+        if (a) cls.push('has'); else cls.push('empty');
         if (a > limit) cls.push('over');
         if (winNums.has(n)) cls.push('win');
         cells += `<div class="${cls.join(' ')}"><span class="n">${n}</span><span class="a">${a ? formatMoney(a) : ''}</span></div>`;
     }
     const personOpts = `<option value="__all">👥 All</option>` +
         persons.map((p) => `<option value="${escHtml(p)}"${p === _ledgerPerson ? ' selected' : ''}>${escHtml(voucherPersonLabel(p))}</option>`).join('');
-    head.innerHTML = `<div class="card"><div class="row"><b>${escHtml(sessionLabel(s))}</b>
+    // v91 (Pho Dec 17 20:34): no day/date label here — header picker already
+    // shows the chosen session. Person filter + board button stay.
+    head.innerHTML = `<div class="ledger-tools">
         <select id="ledgerPersonSel" class="input" style="max-width:160px">${personOpts}</select>
-        <button class="btn small" id="ledgerBoardBtn">📝 ထိုးကွက်</button></div></div>`;
+        <button class="btn small" id="ledgerBoardBtn">📝 ထိုးကွက်</button></div>`;
     $('ledgerBoardBtn').addEventListener('click', () => openEntry(s.id));
     $('ledgerPersonSel').addEventListener('change', (e) => {
         _ledgerPerson = e.target.value;
@@ -3441,7 +3452,7 @@ async function openBigSmall(sessionId) {
                     list.map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
                         (r.a !== 0 ? formatMoney(r.a) : '') + '</td></tr>').join('') +
                     '</table></div>' +
-                    '<div class="bs-total">' +
+                    '<div class="bs-foot"><div class="bs-total">' +
                     '<div class="bs-trow"><span>TOTAL</span><span>' + formatMoney(total) + '</span></div>' +
                     '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>' +
                     '</div>' +
@@ -3450,12 +3461,31 @@ async function openBigSmall(sessionId) {
                     '<button type="button" data-bsact="print-' + act + '">Print</button>' +
                     '<button type="button" data-bsact="share-' + act + '">Share</button>' +
                     (act === 'over' ? '<button type="button" class="bs-deduct" data-bsact="deduct-over">နှုတ်</button>' : '') +
-                    '</div></div>';
+                    '</div></div></div>';
             };
+            // v91 amend (Pho Dec 17 20:39-20:40): Limit box INSIDE the
+            // ကြီးငယ် panel, ledger sumbox style, type the number directly
+            // (no pencil/dialog text). Applies app-wide on change/Enter/blur.
             $('bigsmallList').innerHTML =
-                '<div class="bs-limitrow"><span class="bs-limit-text" role="button" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</span></div>' +
+                '<div class="bs-panel">' +
+                '<label class="bs-limit-box"><span>Limit</span>' +
+                '<input id="bsLimitInput" type="number" inputmode="numeric" min="0" autocomplete="off" value="' + limit + '"></label>' +
                 '<div class="bs-split">' + half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
-                half('over', 'အကျွံ', over, 'over') + '</div>';
+                half('over', 'အကျွံ', over, 'over') + '</div></div>';
+            const bsLim = $('bsLimitInput');
+            if (bsLim) {
+                const applyBsLimit = async () => {
+                    const raw = String(bsLim.value).trim();
+                    if (raw === '') { bsLim.value = sessionLimit(s); return; }
+                    const v = Math.max(0, Number(raw) || 0);
+                    if (v === sessionLimit(s)) { bsLim.value = v; return; }
+                    await applyAppLimit(v);
+                    showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
+                    renderBigSmall();
+                };
+                bsLim.addEventListener('change', applyBsLimit);
+                bsLim.addEventListener('keydown', (e) => { if (e.key === 'Enter') bsLim.blur(); });
+            }
             return;
         }
         bsSplit = null;
@@ -3499,34 +3529,71 @@ async function openBigSmall(sessionId) {
         if (!btn || !bsSplit) return;
         const [act, which] = btn.getAttribute('data-bsact').split('-');
         if (act === 'deduct') {
-            // v88 (Pho Dec 17 19:59): အကျွံ pane နှုတ် button — Viber share
-            // already works, but there was no deduct here so he copied the
-            // list and deducted manually elsewhere. Reuse the EXISTING
-            // over-screen deduct semantics exactly: stage akan rows for the
-            // picked bookie, then confirmOverDeduct() fresh-recomputes, caps
-            // at current excess, saves akan records via saveAkanEntries.
-            // Double-deduct impossible: after deduct the over list is empty
-            // (fresh recompute) and akanSaveInFlight guards rapid taps.
+            // v88 (Pho Dec 17 19:59) + v91 amend (20:42): အကျွံ pane နှုတ်.
+            // Native prompt() name-typing replaced — Pho: "ဒီဟာလူ
+            // အကန်ဒိုင်ကရွေးမရ" (cannot SELECT the akan dealer). In-app
+            // picker panel: akan people orange, tap to select, then in-app
+            // confirm (TOTAL/count). No native prompt/alert in this flow.
+            // Deduct semantics unchanged: stage akan rows, confirmOverDeduct
+            // fresh-recomputes + caps, saveAkanEntries (session-lock guard).
             if (btn.disabled) return;
             btn.disabled = true;
             try {
                 const { over } = await calcOverlimit(sessionId);
                 if (!over.length) { showToast('အကျွံ မရှိပါ — နှုတ်စရာ မရှိ'); return; }
-                const picked = (($('overBookieSelect') && $('overBookieSelect').value) || '').trim();
-                const firstAkan = (state.agents || []).find((a) => (a.person_type || 'agent') === 'akan');
-                const bookie = (prompt('အကန်ဒိုင် နာမည်', picked || (firstAkan ? firstAkan.name : '')) || '').trim();
-                if (!bookie) return;
                 const total = over.reduce((x, o) => x + o.excess, 0);
-                if (!confirm(bookie + ' ဆီ အကျွံ ' + over.length + ' ကွက်\nTOTAL ' + formatMoney(total) + ' နှုတ်မလား?')) return;
-                over.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
-                const items = akanPending.filter((en) =>
-                    (en.player_name || '') === bookie &&
-                    over.some((o) => String(o.number).padStart(2, '0') === String(en.number).padStart(2, '0') &&
-                        (Number(o.excess) || 0) === (Number(en.amount) || 0)));
-                if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
-                overConfirm = { sessionId, bookie, items, total: items.reduce((x, en) => x + (Number(en.amount) || 0), 0) };
-                await confirmOverDeduct();
-                await openBigSmall(sessionId); // refresh panes: over empties, ledger stays
+                // akan names: registered အကန်ဒိုင် persons + prior akan
+                // record names + over-screen picker options (same sources
+                // as renderAkanBookieOptions), A-B-C, orange rows.
+                const seen = new Set(); const names = [];
+                const addName = (k) => { k = (k || '').trim(); if (k && !seen.has(k)) { seen.add(k); names.push(k); } };
+                (state.agents || []).forEach((a) => { if ((a.person_type || 'agent') === 'akan') addName(a.name); });
+                recs.forEach((r) => { if (r.record_type === 'akan') addName(r.player_name || r.agent_name); });
+                const selEl = $('overBookieSelect');
+                if (selEl) Array.from(selEl.options || []).forEach((o) => addName(o.value));
+                names.sort(nameCmp);
+                const panel = $('bigsmallList') && $('bigsmallList').querySelector('.bs-panel');
+                if (!panel) return;
+                const oldPick = panel.querySelector('.bs-picker');
+                if (oldPick) oldPick.remove();
+                const pick = document.createElement('div');
+                pick.className = 'bs-picker';
+                pick.innerHTML = '<div class="bs-picker-card">' +
+                    '<div class="bs-picker-title">အကန်ဒိုင် ရွေးပါ</div>' +
+                    '<div class="bs-picker-sub">အကျွံ ' + over.length + ' ကွက် · TOTAL ' + formatMoney(total) + '</div>' +
+                    (names.length
+                        ? '<div class="bs-picker-list">' + names.map((k) =>
+                            '<button type="button" class="bs-picker-row" data-bsbookie="' + escHtml(k) + '">' + escHtml(k) + ' <span>(အကန်)</span></button>').join('') + '</div>'
+                        : '<div class="bs-picker-empty">အကန်ဒိုင် မရှိသေးပါ — လူစာရင်းမှာ အကန်ဒိုင် အရင် ထည့်ပါ</div>') +
+                    '<button type="button" class="bs-picker-cancel" data-bspick="cancel">✕ ပိတ်မည်</button></div>';
+                panel.appendChild(pick);
+                pick.addEventListener('click', async (ev) => {
+                    const t = ev.target;
+                    if (t === pick || (t.closest && t.closest('[data-bspick="cancel"]'))) { pick.remove(); return; }
+                    const row = t.closest ? t.closest('[data-bsbookie]') : null;
+                    if (row) {
+                        const bookie = row.getAttribute('data-bsbookie');
+                        pick.querySelector('.bs-picker-card').innerHTML =
+                            '<div class="bs-picker-title">' + escHtml(bookie) + ' ဆီ နှုတ်မလား?</div>' +
+                            '<div class="bs-picker-sub">အကျွံ ' + over.length + ' ကွက် · TOTAL ' + formatMoney(total) + '</div>' +
+                            '<div class="bs-picker-btns">' +
+                            '<button type="button" class="bs-picker-yes" data-bspick="yes">✅ နှုတ်မယ်</button>' +
+                            '<button type="button" class="bs-picker-no" data-bspick="cancel">✕ မနှုတ်ဘူး</button></div>';
+                        pick.querySelector('[data-bspick="yes"]').addEventListener('click', async (e2) => {
+                            e2.currentTarget.disabled = true;
+                            pick.remove();
+                            over.forEach((o) => addAkanUnique(bookie, o.number, o.excess));
+                            const items = akanPending.filter((en) =>
+                                (en.player_name || '') === bookie &&
+                                over.some((o) => String(o.number).padStart(2, '0') === String(en.number).padStart(2, '0') &&
+                                    (Number(o.excess) || 0) === (Number(en.amount) || 0)));
+                            if (!items.length) { showToast('အကျွံ မရှိပါ'); return; }
+                            overConfirm = { sessionId, bookie, items, total: items.reduce((x, en) => x + (Number(en.amount) || 0), 0) };
+                            await confirmOverDeduct();
+                            await openBigSmall(sessionId); // refresh: over empties, ledger stays
+                        });
+                    }
+                });
             } finally { btn.disabled = false; }
             return;
         }
@@ -3744,12 +3811,10 @@ function voucherCommissionPct(key, label) {
 }
 
 async function renderVouchers() {
-    const sessSel = $('voucherSession');
-    if (!state.voucherSessionId || !state.sessions.find((x) => x.id === state.voucherSessionId)) {
-        state.voucherSessionId = state.activeSessionId;
-    }
-    fillSessionSelect(sessSel, state.voucherSessionId);
-    const sid = sessSel.value;
+    // v91 (Pho Dec 17 20:34): session already chosen in header picker —
+    // vouchers always follow it, no second day/date selector.
+    const sid = state.activeSessionId;
+    if (sid !== state.voucherSessionId) voucherNav = { person: null, batch: null };
     state.voucherSessionId = sid;
     if (!sid) {
         $('voucherContent').innerHTML = '<div class="empty">ပွဲ မရှိသေးပါ</div>';
@@ -3804,7 +3869,8 @@ function voucherExpandRow(grp, winNums) {
 }
 
 async function renderVoucherContent() {
-    const sid = $('voucherSession').value;
+    const sid = state.activeSessionId; // v91: header session only
+    state.voucherSessionId = sid;
     const box = $('voucherContent');
     state.voucherBatchTexts = [];
     if (!sid) { box.innerHTML = ''; state.lastVoucherText = ''; return; }
@@ -3867,9 +3933,9 @@ async function renderVoucherContent() {
                 (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) + (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</span>' +
                 '<span class="vnav-count">ဘောက်ချာ ' + p.batches.length + ' စောင်</span></span>' +
                 '<span class="vnav-nums">' +
-                '<div><small>တက်ငွေ</small><b>' + formatMoney(total) + '</b></div>' +
-                '<div><small>ကော် ' + pct + '%</small><b>' + formatMoney(comm) + '</b></div>' +
-                '<div><small>ကျန်ငွေ</small><b>' + formatMoney(total - comm) + '</b></div>' +
+                '<div class="vnav-num stake"><small>တက်ငွေ</small><b>' + formatMoney(total) + '</b></div>' +
+                '<div class="vnav-num comm"><small>ကော် ' + pct + '%</small><b>' + formatMoney(comm) + '</b></div>' +
+                '<div class="vnav-num remain"><small>ကျန်ငွေ</small><b>' + formatMoney(total - comm) + '</b></div>' +
                 '</span></button>';
         }).join('');
         state.lastVoucherText = '';
