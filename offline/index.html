@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0b0f17">
 <title>2D Master Offline</title>
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
@@ -136,19 +136,52 @@
             <button type="button" id="entryPlayerField" class="field-input player-select" onclick="toggleEntryPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
             <div id="entryPlayerPanel" class="entry-player-panel" style="display:none"></div>
           </div>
-          <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨️</button>
-          <button class="top-btn" id="entryBoardBtn" type="button" onclick="openBoard()" title="Digital Board">📋</button>
-          <button class="top-btn btn-save-top" id="entrySaveTopBtn" type="button" onclick="saveEntryBatch()" disabled>💾 Save</button>
+          <button class="top-btn kb-toggle-btn" id="entryKbToggle" type="button" onclick="toggleEntryKeyboard()" title="ကီးဘုတ် ဖွင့်/ပိတ်">⌨</button>
+          <button class="top-btn btn-save-top" id="entrySaveTopBtn" type="button" onclick="saveOneBoard()">Save</button>
         </div>
 
-        <!-- v47 (Pho Dec 10 11:50–11:51 — "ဒီအတိုင်းပဲပြန်ထားလိုက်တော့":
-             entry screen is EXACTLY the Agent Offline picture — person bar
-             → staged table → fixed keyboard. NO textarea, NO status row,
-             NO Paste/သိမ်းမည် footer on the main screen (v46's stacked
-             table + big empty textarea was "မသေမသပ်နဲ့"). Text entry lives
-             in the 📋 Digital board modal. Save stores staged rows ONLY
-             in ONE batch. -->
-        <div class="entry-staged-wrap">
+        <!-- v84 one-board (Pho Dec 17: "3Dဘုတ်လို တခုပဲ" + mockup approved
+             "ဆောက်"): person + Save + ⌨ on top, ONE big board below —
+             type with the app keyboard, Paste and Scan land in this same
+             board, preview under it, Save once saves directly (saveBoard).
+             No Digital-board modal, no ဂဏန်း/ဒဲ့/အပြန် boxes, no ထည့်မည်.
+             The staged table below stays ONLY as a safety net for rows
+             staged before this version; it is hidden while empty. -->
+        <div class="one-board">
+          <!-- Hidden sync picker: saveBoard/preview still read
+               boardPlayerSelect; it mirrors the ONE visible entry picker
+               (Pho Dec 15 same-person rule). Never shown, never picked. -->
+          <select id="boardPlayerSelect" class="field-input player-select" hidden autocomplete="off">
+            <option value="" disabled>-- ထိုးသား ရွေးပါ --</option>
+          </select>
+          <div id="boardPlayerFieldWrap" hidden>
+            <button type="button" id="boardPlayerField" class="field-input player-select" onclick="toggleBoardPlayerPanel()">-- ထိုးသား ရွေးပါ -- ▾</button>
+            <div id="boardPlayerPanel" class="entry-player-panel" style="display:none"></div>
+          </div>
+          <div id="boardNewPlayerInline" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
+            <input id="boardNewNameInput" class="field-input" type="text" placeholder="လူသစ် အမည်" autocomplete="off">
+            <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" autocomplete="off">
+            <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="0%" autocomplete="off">
+            <button type="button" class="btn gold" onclick="confirmBoardInlinePerson()">ထည့်မည်</button>
+          </div>
+          <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea one-board-text" placeholder="ဒီဘုတ်ထဲမှာပဲ ရိုက်ပါ / Paste လုပ်ပါ&#10;45=1000&#10;67r500&#10;အပူး500" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
+          </div>
+          <div id="boardPreview" class="board-preview" style="display:none"></div>
+          <div class="board-btns">
+            <button type="button" class="btn-back" onclick="clearBoard()">အကုန်ဖျက်</button>
+            <button type="button" class="btn-paste" onclick="pasteToBoard()">📋 Paste</button>
+            <button type="button" class="btn-paste" id="scanBtn">📷 Scan</button>
+          </div>
+          <div id="scanChoice" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">
+            <button type="button" class="btn-paste" id="scanCamBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">📷 ကင်မရာ</button>
+            <button type="button" class="btn-paste" id="scanPhotoBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">🖼 Photo</button>
+            <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
+          </div>
+          <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
+          <input type="file" id="scanCam" accept="image/*" hidden autocomplete="off">
+          <input type="file" id="scanFile" accept="image/*" hidden autocomplete="off">
+        </div>
+        <div class="entry-staged-wrap" id="entryStagedWrap" style="display:none">
           <table class="entry-staged-table">
             <thead>
               <tr>
@@ -308,7 +341,7 @@
         <div class="card">
           <button id="resetAppBtn" class="btn gray block">🔄 App Reset (cache ရှင်း)</button>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v83</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>Offline v84</b></div>
       </section>
     </main>
   </div>
@@ -401,129 +434,64 @@
     </div>
   </div>
 
-  <!-- 📋 Digital board modal — v47 (Pho Dec 10 11:50–11:51: text entry lives
-       here, copied from the 2D Agent Offline #boardModal pattern). Own
-       person picker (akan orange + inline new-person, bettor-only) +
-       editable textarea + live ✅/❌ preview + total + buttons
-       အကုန်ဖျက် | Paste | 💾 Save. Modal Save stages valid lines into the
-       staged table; bad lines stay in the textarea for fixing. -->
-  <div class="modal" id="boardModal">
-    <div class="sheet board-sheet">
-      <button class="close-x" data-close>×</button>
-      <h2>📋 Digital Board</h2>
-      <div class="board-player-row">
-        <label class="field-label" for="boardPlayerField">ထိုးသား / အကန်ဒိုင်</label>
-        <select id="boardPlayerSelect" class="field-input player-select" hidden autocomplete="off">
-          <option value="" disabled>-- ထိုးသား ရွေးပါ --</option>
-        </select>
-        <div class="board-top-row">
-          <div class="entry-player-fieldwrap" id="boardPlayerFieldWrap" style="position:relative;">
-            <button type="button" id="boardPlayerField" class="field-input player-select" onclick="toggleBoardPlayerPanel()" style="width:100%;text-align:left;">-- ထိုးသား ရွေးပါ -- ▾</button>
-            <div id="boardPlayerPanel" class="entry-player-panel" style="display:none"></div>
-          </div>
-          <button type="button" class="btn-save board-save-top" onclick="saveBoard()">💾 Save</button>
-        </div>
-        <div id="boardNewPlayerInline" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;">
-          <input id="boardNewNameInput" class="field-input" type="text" placeholder="လူသစ် အမည်" style="flex:2 1 120px;min-width:120px;" autocomplete="off">
-          <input id="boardNewMultInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="80" style="flex:1 1 56px;min-width:56px;" title="အလျော်နှုန်း" autocomplete="off">
-          <input id="boardNewCommInput" class="field-input np-def" type="number" inputmode="numeric" placeholder="0%" style="flex:1 1 56px;min-width:56px;" title="ကော်မရှင် %" autocomplete="off">
-          <button type="button" class="btn gold" onclick="confirmBoardInlinePerson()">ထည့်မည်</button>
-        </div>
-      </div>
-      <div class="board-textarea-wrap board-scan-split" id="boardScanSplit"><div id="boardScanTextWrap" class="board-scan-textwrap"><textarea id="boardTextarea" class="board-textarea" placeholder="ဥပမာ: 12=500 / 34r 1000 / 6ထိပ် 7000 / ဒါမှမဟုတ် paste လုပ်ပါ…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div><div id="boardScanPhotoWrap" class="board-scan-photowrap" hidden style="display:none"><div class="board-scan-photo-hint">မူရင်းပုံ · နှိပ်ချဲ့</div><img id="boardScanPhoto" class="board-scan-photo" alt="မူရင်းပုံ"></div>
-      </div>
-      <div id="boardPreview" class="board-preview" style="display:none"></div>
-      <div class="board-btns">
-        <button type="button" class="btn-back" onclick="clearBoard()">အကုန်ဖျက်</button>
-        <button type="button" class="btn-paste" onclick="pasteToBoard()">Paste</button>
-        <button type="button" class="btn-paste" id="scanBtn">📷 Scan</button>
-      </div>
-        <div id="scanChoice" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap">
-          <button type="button" class="btn-paste" id="scanCamBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">📷 ကင်မရာ</button>
-          <button type="button" class="btn-paste" id="scanPhotoBtn" style="flex:1;padding:12px;border-radius:10px;border:none;font-weight:700">🖼 Photo</button>
-          <button type="button" class="btn-back" id="scanChoiceClose" style="padding:12px;border-radius:10px;border:none;font-weight:700">✕</button>
-        </div>
-        <div id="scanStatus" style="display:none;margin-top:8px;font-size:14px;line-height:1.5"></div>
-        <input type="file" id="scanCam" accept="image/*" hidden autocomplete="off">
-        <input type="file" id="scanFile" accept="image/*" hidden autocomplete="off">
-
-    </div>
-  </div>
-
   <div id="printArea" class="print-area" aria-hidden="true"></div>
 
   <!-- ===== Fixed bottom keypads (3rd layer): direct children of #app so no
        tab-section ancestor can ever break position:fixed. Toggled by ⌨️. ===== -->
-        <!-- v44 (Pho Dec 10 10:30–10:45 — the 3D keyboard copy was WRONG
-             for 2D; "2D ကီးဘုတ်ကဒါ / အမြန်ထိုးဘုတ်"): the entry keyboard
-             IS the 2D Agent Offline quick-entry board, copied exactly
-             (colors + layout + behavior from 2d-agent-offline):
-             TWO colorful formula rows in AGENT order (စုံမ/မစုံ FIRST —
-             this supersedes v42's last-order) → three boxes ဂဏန်း/ဒဲ့/
-             အပြန် + blue R beside them → numpad 1–9 + 00/0/⌫ + tall
-             blue ထည့်မည်. Formula keys insert into the ဂဏန်း box, then
-             focus moves to ဒဲ့; R toggles အပြန် to 'R'/''; digits append
-             to the focused box; ⌫ backspaces the focused box; ထည့်မည်
-             stages parsed rows into the table above. The keyboard serves
-             ONLY the three boxes (v45) — there is NO textarea on the main
-             screen anymore (v47); the Digital board modal's textarea is an
-             editable typing surface by design, and the keyboard never types
-             into it.
-             The 3D keyboard is GONE: NO =, ., /, ⏎ side column; NO 000;
-             NO space; NO fixed ⌫ beside the formula row. No =, ., /,
-             space, or ⏎ key anywhere — Pho Dec 10 10:44 ("=မှမလို တာ
-             ဖော်မြူလာဘုတ်"): the formula board needs no "=". -->
+        <!-- v84 one-board keyboard (3D board pattern, Pho Dec 17):
+             formula row swipes left/right with ⌫ fixed at the right end;
+             every key types INTO the one board at the cursor. Formula
+             set = every 2D formula button from before + အပူး label +
+             ခွေပူးမပါ. Bare စုံ is NOT a button: parser reads စုံ500 as
+             1 ကွက် (green-but-wrong); စုံမ/မစုံ/စုံစုံ/မမ cover it. -->
         <div class="keypad-panel" id="entryKeypad" hidden>
-          <div class="quick-btns-grid entry-formula-grid">
-            <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('စုံမ')">စုံမ</button>
-            <button class="q-btn c-cyan" type="button" onclick="entryApplyFormula('မစုံ')">မစုံ</button>
-            <button class="q-btn c-blue" type="button" onclick="entryApplyFormula('ထိပ်')">ထိပ်</button>
-            <button class="q-btn c-lblue" type="button" onclick="entryApplyFormula('နောက်')">နောက်</button>
-            <button class="q-btn c-green" type="button" onclick="entryApplyFormula('ပတ်')">ပတ်</button>
-            <button class="q-btn c-orange" type="button" onclick="entryApplyFormula('ပူး')">ပူး</button>
-            <button class="q-btn c-pink" type="button" onclick="entryApplyFormula('ပါဝါ')">ပါဝါ</button>
-            <button class="q-btn c-lpink" type="button" onclick="entryApplyFormula('နက္ခတ်')">နက္ခတ်</button>
-            <button class="q-btn c-rose" type="button" onclick="entryApplyFormula('ဘရိတ်')">ဘရိတ်</button>
-            <button class="q-btn c-peach" type="button" onclick="entryApplyFormula('ခွေ')">ခွေ</button>
-            <button class="q-btn c-yellow" type="button" onclick="entryApplyFormula('ခွေပူးပါ')">ခွေပူးပါ</button>
-            <button class="q-btn c-yellow" type="button" onclick="entryApplyFormula('ညီအစ်ကို')">ညီအစ်ကို</button>
-            <button class="q-btn c-dorange" type="button" onclick="entryApplyFormula('စုံစုံ')">စုံစုံ</button>
-            <button class="q-btn c-dgreen" type="button" onclick="entryApplyFormula('မမ')">မမ</button>
-          </div>
-
-          <div class="input-row-3box">
-            <div class="box-wrap"><input type="text" id="entryBoxNo" class="mbox active-box" placeholder="ဂဏန်း" readonly onclick="setEntryFocusBox('no')" autocomplete="off"></div>
-            <div class="box-wrap"><input type="text" id="entryBoxAmt" class="mbox" placeholder="ဒဲ့" readonly onclick="setEntryFocusBox('amt')" autocomplete="off"></div>
-            <div class="box-wrap"><input type="text" id="entryBoxRev" class="mbox" placeholder="အပြန်" readonly onclick="setEntryFocusBox('rev')" autocomplete="off"></div>
-            <button class="btn-r-box" id="entryRBtn" type="button" onclick="entryToggleR()">R</button>
-          </div>
-
-          <div class="numpad-grid-wrapper">
-            <div class="numpad">
-              <button class="num-btn" type="button" onclick="entryAppendNum('1')">1</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('2')">2</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('3')">3</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('4')">4</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('5')">5</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('6')">6</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('7')">7</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('8')">8</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('9')">9</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('00')">00</button>
-              <button class="num-btn" type="button" onclick="entryAppendNum('0')">0</button>
-              <button class="num-btn" type="button" onclick="entryBackspace()">⌫</button>
+          <div class="ob-frow">
+            <div class="ob-fscroll">
+              <button class="fkey fkey-r" type="button" onclick="entryBoardKey('r')">R</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ထိပ်')">ထိပ်</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('နောက်')">နောက်</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('စုံမ')">စုံမ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('မစုံ')">မစုံ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ပတ်')">ပတ်</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('အပူး')">အပူး</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ပါဝါ')">ပါဝါ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('နက္ခတ်')">နက္ခတ်</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ဘရိတ်')">ဘရိတ်</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ခွေ')">ခွေ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ခွေပူးပါ')">ခွေပူးပါ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ခွေပူးမပါ')">ခွေပူးမပါ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('ညီအစ်ကို')">ညီအစ်ကို</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('စုံစုံ')">စုံစုံ</button>
+              <button class="fkey " type="button" onclick="entryApplyFormula('မမ')">မမ</button>
             </div>
-            <button class="num-btn submit-btn" id="entrySubmitBtn" type="button" onclick="submitEntryStage()">ထည့်မည်</button>
+            <button class="ob-bsp" type="button" onclick="entryBoardBackspace()" title="ဖျက်">⌫</button>
+          </div>
+          <div class="ob-grid">
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('7')">7</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('8')">8</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('9')">9</button>
+            <button class="num-btn ob-key ob-sym" type="button" onclick="entryBoardKey('=')">=</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('4')">4</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('5')">5</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('6')">6</button>
+            <button class="num-btn ob-key ob-sym" type="button" onclick="entryBoardKey('.')">.</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('1')">1</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('2')">2</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('3')">3</button>
+            <button class="num-btn ob-key ob-sym" type="button" onclick="entryBoardKey('/')">/</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('0')">0</button>
+            <button class="num-btn ob-key" type="button" onclick="entryBoardKey('00')">00</button>
+            <button class="num-btn ob-key ob-space" type="button" onclick="entryBoardKey(' ')">space</button>
+            <button class="num-btn ob-key ob-sym" type="button" onclick="entryBoardKey('\n')">↵</button>
           </div>
         </div>
-
 
 </div>
 <!-- Scan original photo enlarge overlay (above scripts, hidden default) -->
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v83"></script>
+<script type="module" src="app.js?v=v84"></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
    Reloads once onto a new shell only if nothing typed yet. */

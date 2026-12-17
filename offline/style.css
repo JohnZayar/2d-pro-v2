@@ -1102,3 +1102,29 @@ tr.win-row td { background: rgba(250,204,21,.15); }
 #boardModal .board-btns button {
     min-height: 40px; padding-top: 7px; padding-bottom: 7px;
 }
+
+/* ===== v84 one-board (Pho Dec 17, 3D-board pattern) ===== */
+.entry-playerbar .btn-save-top{background:#16a34a;color:#fff;border:none;border-radius:12px;padding:10px 26px;font-size:17px;font-weight:800;box-shadow:0 4px 12px rgba(22,163,74,.4)}
+.entry-playerbar .kb-toggle-btn{background:#eab308;color:#1c1603;border:none;border-radius:12px;width:52px;padding:10px 0;font-size:19px}
+.entry-playerbar .kb-toggle-btn.active{background:#a16207;color:#fff;box-shadow:none}
+.entry-playerbar .player-select{font-size:16px;padding:11px 12px;border-radius:12px}
+.one-board{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-top:8px}
+.one-board .board-textarea-wrap{flex:1 1 auto;min-height:180px;margin-top:0;display:flex}
+.one-board .board-scan-textwrap{min-height:0}
+.one-board textarea.one-board-text{flex:1 1 auto;height:auto;min-height:180px;resize:none;border:2px solid #dbe7f5;border-radius:16px;background:#141f33;color:#fff;font-size:20px;line-height:1.55;font-family:inherit;padding:14px 16px}
+.one-board textarea.one-board-text:focus{border-color:#38bdf8}
+.one-board .board-scan-photowrap{max-height:none}
+.one-board .board-preview{flex:0 0 auto;max-height:26vh;overflow-y:auto;margin-top:6px}
+.one-board .board-preview .bline{font-size:13px}
+.one-board .board-btns{flex:0 0 auto}
+.ob-frow{display:flex;gap:7px}
+.ob-fscroll{display:flex;gap:7px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.ob-fscroll::-webkit-scrollbar{display:none}
+.ob-fscroll .fkey{flex:0 0 auto;background:#2a2410;color:#facc15;border:1px solid #4a3f16;border-radius:11px;padding:11px 16px;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap}
+.ob-fscroll .fkey-r{background:#3a2f08;border-bottom:3px solid #facc15;min-width:74px}
+.ob-fscroll .fkey:active,.ob-grid .ob-key:active{filter:brightness(1.5)}
+.ob-bsp{flex:0 0 74px;background:#1e293b;color:#facc15;border:1px solid #334155;border-radius:11px;font-size:19px;cursor:pointer}
+.ob-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ob-grid .ob-key{padding:15px 0;font-size:23px;border-radius:12px}
+.ob-grid .ob-sym{color:#facc15}
+.ob-grid .ob-space{font-size:17px;color:#cbd5e1}

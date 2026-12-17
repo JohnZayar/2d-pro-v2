@@ -231,7 +231,7 @@ function bindUI() {
         if (!row) return;
         pickBoardPanelPlayer(Number(row.getAttribute('data-pidx')));
     });
-    on('boardTextarea', 'input', () => { updateBoardPreview(); });
+    on('boardTextarea', 'input', () => { updateBoardPreview(); syncEntrySaveGate(); });
     document.addEventListener('click', (e) => {
         const panel = $('boardPlayerPanel');
         if (!panel || panel.style.display !== 'block') return;
@@ -568,7 +568,7 @@ function handleSharedText() {
     // into the Digital board modal (the entry board now), pre-filled with
     // the live preview already run.
     openEntry(sid);
-    openBoard();
+    window.openBoard();
     const ta = $('boardTextarea');
     if (ta) {
         ta.value = text.trim();
@@ -911,8 +911,7 @@ function switchTab(name, opts) {
     document.querySelectorAll('.tabpane').forEach((p) => p.classList.remove('active'));
     $('tab-' + name).classList.add('active');
     // The entry keypad is a fixed overlay — hide it whenever leaving the entry tab.
-    const ekp = $('entryKeypad');
-    if (ekp && name !== 'entry' && !ekp.hidden) { ekp.hidden = true; $('entryKbToggle')?.classList.remove('active'); }
+    if (name !== 'entry') hideEntryKeyboard();
     if (name === 'ledger') renderLedger();
     if (name === 'entry') renderEntry();
     if (name === 'agents') renderAgents();
@@ -956,14 +955,13 @@ function fitOpenSheets() {
 function openModal(id) {
     // The formula keypads are fixed overlays (z-index 900) that would cover the
     // modal sheet — hide them whenever any modal opens (e.g. 🏆 ပေါက်သီး).
-    const ekp = $('entryKeypad');
-    if (ekp && !ekp.hidden) { ekp.hidden = true; $('entryKbToggle')?.classList.remove('active'); }
+    hideEntryKeyboard();
     $(id).classList.add('open');
     fitOpenSheets();
 }
 function closeModal(id) {
     if (id === 'boardModal') clearScanPhoto();
-    $(id).classList.remove('open');
+    const _m = $(id); if (_m) _m.classList.remove('open');
     // v39: closing the agent modal WITHOUT saving cancels the picker
     // return (the × button closes via data-close, not via closeModal —
     // see bindUI — so both paths must clear the flag).
@@ -971,7 +969,7 @@ function closeModal(id) {
     if (id === 'modal-agent') {
         state.agentModalReturnToEntry = false;
         state.agentModalQuick = false;
-        $(id).classList.remove('quick');
+        if (_m) _m.classList.remove('quick');
     }
 }
 
@@ -1059,16 +1057,16 @@ async function renderSessions() {
         html += `<div class="card session-card">
             <div class="sname">${escHtml(sessionLabel(s))}</div>
             <div class="smeta">${recs.length} မှတ်တမ်း · စုစုပေါင်း ${formatMoney(total)}</div>
+            <!-- v84 (Pho Dec 17 compact): no ပေါက်သီး here (drawer 🎯 tab keeps it — was 2 places), no 🔴 ပိတ်; 🔓 ဖွင့် only if already closed. ဒိုင်ပိတ် untouched. -->
             <div class="btn-grid">
                 <button class="btn small" data-act="board" data-id="${s.id}">📝 ထိုးကွက်</button>
                 <button class="btn small gray" data-act="ledger" data-id="${s.id}">📊 လယ်ဂျာ</button>
-                <button class="btn small gray" data-act="win" data-id="${s.id}">🏆 ပေါက်သီး</button>
                 <button class="btn small gray" data-act="daily" data-id="${s.id}">📑 Daily</button>
                 <button class="btn small gray" data-act="vouchers" data-id="${s.id}">🧾 ဘောက်ချာများ</button>
                 <button class="btn small gray" data-act="overlimit" data-id="${s.id}">🔴 အကျွံ</button>
                 <button class="btn small gray" data-act="bigsmall" data-id="${s.id}">⚖️ ကြီးငယ်</button>
                 <button class="btn small gray" data-act="blocked" data-id="${s.id}">🚫 ဒိုင်ပိတ်</button>
-                <button class="btn small ${s.closed ? 'gray' : 'red'}" data-act="toggleclose" data-id="${s.id}">${s.closed ? '🔓 ဖွင့်' : '🔴 ပိတ်'}</button>
+                ${s.closed ? `<button class="btn small gray" data-act="toggleclose" data-id="${s.id}">🔓 ဖွင့်</button>` : ''}
                 <button class="btn small gray" data-act="hide" data-id="${s.id}">Hide</button>
             </div>
         </div>`;
@@ -1337,7 +1335,7 @@ function lineHasFormula(line) {
 const ENTRY_FORMULA_INSERT = {
     'ထိပ်': 'ထိပ်', 'နောက်': 'နောက်', 'ပတ်': 'ပတ်', 'ပူး': 'ပူး',
     'ပါဝါ': 'ပါဝါ', 'နက္ခတ်': 'နက္ခတ်', 'ဘရိတ်': 'ဘရိတ်',
-    'ခွေ': 'ခွေ', 'ခွေပူးပါ': 'ခွေပူးပါ', 'ညီအစ်ကို': 'ညီအစ်ကို',
+    'ခွေ': 'ခွေ', 'ခွေပူးပါ': 'ခွေပူးပါ', 'ခွေပူးမပါ': 'ခွေပူးမပါ', 'ညီအစ်ကို': 'ညီအစ်ကို', 'အပူး': 'အပူး',
     'စုံစုံ': 'စုံစုံ', 'မမ': 'မမ', 'စုံမ': 'စုံမ', 'မစုံ': 'မစုံ'
 };
 
@@ -1384,37 +1382,41 @@ function entryClearBoxes() {
     setEntryFocusBox('no');
 }
 
-/** Formula key → into the ဂဏန်း box (then focus moves to ဒဲ့, Agent
- *  applyFormula). v45: never the textarea (Pho Dec 10 11:12). */
+/** v84 one-board keyboard (Pho Dec 17): every key types INTO the one
+ *  board at the cursor — formula row, digits, = . / space ↵, R, ⌫.
+ *  Inserting fires the same preview + Save gate as typing/pasting. */
+function insertBoardText(t) {
+    const ta = $('boardTextarea');
+    if (!ta) return;
+    const st = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
+    const en = ta.selectionEnd == null ? st : ta.selectionEnd;
+    ta.value = ta.value.slice(0, st) + t + ta.value.slice(en);
+    try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
+    try { ta.selectionStart = ta.selectionEnd = st + t.length; } catch (e) {}
+    updateBoardPreview();
+    syncEntrySaveGate();
+}
+window.entryBoardKey = function entryBoardKey(t) { insertBoardText(t); };
+window.entryBoardBackspace = function entryBoardBackspace() {
+    const ta = $('boardTextarea');
+    if (!ta) return;
+    const st = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
+    const en = ta.selectionEnd == null ? st : ta.selectionEnd;
+    if (st === en && st === 0) return;
+    const from = st === en ? st - 1 : st;
+    ta.value = ta.value.slice(0, from) + ta.value.slice(en);
+    try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
+    try { ta.selectionStart = ta.selectionEnd = from; } catch (e) {}
+    updateBoardPreview();
+    syncEntrySaveGate();
+};
 window.entryApplyFormula = function entryApplyFormula(fName) {
-    const insert = ENTRY_FORMULA_INSERT[fName] || fName;
-    const box = entryBoxNo();
-    if (!box) return;
-    const cur = (box.value || '').trim();
-    box.value = cur ? cur + insert : insert;
-    setEntryFocusBox('amt');
+    insertBoardText(ENTRY_FORMULA_INSERT[fName] || fName);
 };
-
-/** Digit key → into the focused box (ဂဏန်း by default). v45: never the
- *  textarea (Pho Dec 10 11:12). */
-window.entryAppendNum = function entryAppendNum(val) {
-    const box = entryFocusedBox();
-    if (box) box.value = (box.value || '') + val;
-};
-
-window.entryBackspace = function entryBackspace() {
-    const box = entryFocusedBox();
-    if (box) box.value = (box.value || '').slice(0, -1);
-};
-
-/** R key → toggles the အပြန် box between '' and 'R' (Agent toggleRVal).
- *  v45: never inserts into the textarea (Pho Dec 10 11:12). v42's "R
- *  slightly bigger in the formula row" is superseded — R now lives
- *  beside the boxes. */
-window.entryToggleR = function entryToggleR() {
-    const box = entryBoxRev();
-    if (box) box.value = (box.value || '').trim() ? '' : 'R';
-};
+/* Stale-HTML aliases: old cached index may still call these names. */
+window.entryAppendNum = function entryAppendNum(val) { insertBoardText(val); };
+window.entryBackspace = function entryBackspace() { window.entryBoardBackspace(); };
+window.entryToggleR = function entryToggleR() { insertBoardText('r'); };
 
 /** The Save gate (v46, kept in v47): the top Save is DISABLED whenever the
  *  staged table is empty and ENABLED once a row is staged. Called from
@@ -1422,7 +1424,10 @@ window.entryToggleR = function entryToggleR() {
  *  is not re-rendered. */
 function syncEntrySaveGate() {
     const topBtn = $('entrySaveTopBtn');
-    if (topBtn) topBtn.disabled = !(state.entryStaged || []).length;
+    if (!topBtn) return;
+    const ta = $('boardTextarea');
+    const hasText = !!(ta && ta.value.trim());
+    topBtn.disabled = !(hasText || (state.entryStaged || []).length);
 }
 
 /** Render the staged (pending) table — one row per staged item (Agent
@@ -1431,8 +1436,10 @@ function syncEntrySaveGate() {
  *  row deletes ONLY that row (delegated in bindUI via data-sidx). */
 function renderEntryStagedTable() {
     const body = $('entryStagedBody');
-    if (!body) return;
     const staged = state.entryStaged || [];
+    const wrap = $('entryStagedWrap');
+    if (wrap) wrap.style.display = staged.length ? '' : 'none';
+    if (!body) { syncEntrySaveGate(); return; }
     if (!staged.length) {
         body.innerHTML = '<tr><td colspan="4" class="empty-cell">စာရင်း မရှိသေးပါ။</td></tr>';
     } else {
@@ -1523,17 +1530,35 @@ window.submitEntryStage = async function submitEntryStage() {
         (skipped ? ' (⚠️ ' + skipped + ' လိုင်း ကျန်)' : '') + blkMsg);
 };
 
-/** Toggle the entry-screen keypad (fixed bottom overlay, same as Agent).
- *  While open, the entry tab gets bottom padding so the textarea + Save
- *  stay visible above the keypad (3D pattern). */
+/** v84: ⌨ toggles the app keyboard under the one board. While it is
+ *  open the board gets inputmode="none" so the Android keyboard never
+ *  covers it (cursor still moves by tap); closing it restores normal
+ *  editing/paste with the phone keyboard. No auto-focus either way —
+ *  the phone keyboard appears only when Pho taps the board himself. */
+function hideEntryKeyboard() {
+    const kp = $('entryKeypad');
+    if (kp) kp.hidden = true;
+    const btn = $('entryKbToggle');
+    if (btn) btn.classList.remove('active');
+    const tab = $('tab-entry');
+    if (tab) tab.style.paddingBottom = '';
+    const ta = $('boardTextarea');
+    if (ta) ta.removeAttribute('inputmode');
+}
 window.toggleEntryKeyboard = function toggleEntryKeyboard() {
     const kp = $('entryKeypad');
     if (!kp) return;
-    kp.hidden = !kp.hidden;
+    if (!kp.hidden) { hideEntryKeyboard(); return; }
+    kp.hidden = false;
     const btn = $('entryKbToggle');
-    if (btn) btn.classList.toggle('active', !kp.hidden);
+    if (btn) btn.classList.add('active');
     const tab = $('tab-entry');
-    if (tab) tab.style.paddingBottom = !kp.hidden ? ((kp.offsetHeight || 0) + 12) + 'px' : '';
+    if (tab) tab.style.paddingBottom = ((kp.offsetHeight || 0) + 12) + 'px';
+    const ta = $('boardTextarea');
+    if (ta) {
+        ta.setAttribute('inputmode', 'none');
+        if (document.activeElement === ta) ta.blur();
+    }
 };
 
 /* ---------- custom person picker (2D Agent Offline pattern, v37) ----------
@@ -1702,6 +1727,7 @@ async function renderEntry() {
 
     await renderEntryPersonOptions();
     renderEntryPlayerPanel();
+    updateBoardPreview();
     syncEntrySaveGate();
     renderEntryStagedTable();
     await updateEntryLast();
@@ -1892,24 +1918,14 @@ let boardSaveInFlight = false;
 window.openBoard = function openBoard() {
     if (!state.activeSessionId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     populateBoardPlayer();
-    const bp = $('boardPlayerPanel');
-    if (bp) bp.style.display = 'none';
-    const row = $('boardNewPlayerInline');
-    if (row) row.style.display = 'none';
-    ['boardNewNameInput', 'boardNewMultInput', 'boardNewCommInput'].forEach((id) => { const el = $(id); if (el) el.value = ''; });
-    const ta = $('boardTextarea');
-    if (ta) ta.value = '';
-    clearScanPhoto();
+    if (currentTab !== 'entry') switchTab('entry');
     updateBoardPreview();
-    openModal('boardModal');
-    // v48 (Pho Dec 10 13:55 — the keyboard must appear ONLY when he taps
-    // inside the Digital board, never by itself): NO auto-focus here. The
-    // old delayed focus call opened the Android system keyboard the moment
-    // the modal opened, covering the preview + buttons. The keyboard now
-    // appears ONLY when Pho taps the textarea himself (his action, not
-    // automatic). The textarea stays fully editable.
+    syncEntrySaveGate();
+    // v84: board text is NEVER cleared here (typed/pasted/scanned lines
+    // stay until Save or အကုန်ဖျက်). No auto-focus: phone keyboard only
+    // when Pho taps the board himself.
 };
-window.closeBoard = function closeBoard() { closeModal('boardModal'); };
+window.closeBoard = function closeBoard() { /* one board: nothing to close */ };
 
 /** Build the modal picker's hidden select: placeholder first, then
  *  bettors A-B-C, then akan A-B-C (orange + (အကန်) suffix). Mirrors
@@ -2064,9 +2080,12 @@ function updateBoardPreview() {
     if (!ta || !box) return;
     const text = ta.value;
     if (!text.trim()) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const eSel = $('entryPlayerSelect');
+    const eAgent = eSel && eSel.value ? (state.agents || []).find((a) => a.id === eSel.value) : null;
     const bSel = $('boardPlayerSelect');
     const bOpt = bSel && bSel.options ? bSel.options[bSel.selectedIndex] : null;
-    const isHedge = !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
+    const isHedge = eAgent ? isAkanPerson(eAgent)
+        : !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
     let html = '';
     let totCount = 0, totMoney = 0;
     for (const _g of boardLineGroups(text)) { // v27 groups
@@ -2101,6 +2120,7 @@ window.pasteToBoard = async function pasteToBoard() {
     if (!ta) return;
     ta.value = (ta.value ? ta.value + '\n' : '') + text.trim();
     updateBoardPreview();
+    syncEntrySaveGate();
 };
 
 /** Clear the modal textarea + preview (အကုန်ဖျက်). No confirm. */
@@ -2109,6 +2129,7 @@ window.clearBoard = function clearBoard() {
     if (ta) ta.value = '';
     clearScanPhoto();
     updateBoardPreview();
+    syncEntrySaveGate();
 };
 
 /** Modal Save (💾): parse the modal textarea lines and STAGE the valid
@@ -2125,9 +2146,14 @@ window.saveBoard = async function saveBoard() {
     const ta = $('boardTextarea');
     const text = ta ? ta.value : '';
     if (!text.trim()) { showToast('စာရွက် လွတ်နေတယ်'); return; }
-    const selId = $('boardPlayerSelect') ? $('boardPlayerSelect').value : null;
+    // v84 one board: the ONE visible entry picker is the authority —
+    // no name picked = nothing saved (never default to first person).
+    const selId = $('entryPlayerSelect') ? $('entryPlayerSelect').value : null;
     const selAgent = selId ? (state.agents || []).find((a) => a.id === selId) : null;
     if (!selAgent) { showToast('❌ အမည် ရွေးပါ — အရင် လူ ရွေးပါ'); return; }
+    populateBoardPlayer();
+    const _bSel = $('boardPlayerSelect');
+    if (_bSel) _bSel.value = selId;
     boardSaveInFlight = true;
     try {
         const { okItems, badLines } = parseBoardLines(text);
@@ -2155,17 +2181,28 @@ window.saveBoard = async function saveBoard() {
         if (badLines.length) {
             ta.value = badLines.join('\n');
             updateBoardPreview();
+            syncEntrySaveGate();
             showToast('✅ သိမ်းပြီး' + (rType === 'akan' ? ' (⬆️ အထွက်)' : '') + ' · ❌ ' + badLines.length + ' လိုင်း ကျန် — ပြင်ပြီး Save ပြန်နှိပ်' + blkMsg);
         } else {
             ta.value = '';
             updateBoardPreview();
+            syncEntrySaveGate();
             clearScanPhoto();
-            closeModal('boardModal');
             if (blkMsg) showToast('✅ သိမ်းပြီး' + blkMsg);
         }
     } finally {
         boardSaveInFlight = false;
     }
+};
+
+/** v84 top Save: board text saves directly (saveBoard, one tap);
+ *  legacy staged rows (pre-v84) save via saveEntryBatch when the
+ *  board is empty, so nothing staged can ever be stranded. */
+window.saveOneBoard = async function saveOneBoard() {
+    const ta = $('boardTextarea');
+    if (ta && ta.value.trim()) { await window.saveBoard(); return; }
+    if ((state.entryStaged || []).length) { await saveEntryBatch(); return; }
+    showToast('စာရွက် လွတ်နေတယ်');
 };
 
 /* ================= LEDGER ================= */
@@ -3992,11 +4029,11 @@ window.readClipboardOnTap = readClipboardOnTap; // harness + console (v36)
 window.parseBoardLines = parseBoardLines; // harness + console (v36)
 window.filterBoardItems = filterBoardItems; // harness + console (v36)
 window.updateBoardPreview = updateBoardPreview; // harness + console (v47)
-window.openBoard = openBoard; // harness + console (v47)
-window.saveBoard = saveBoard; // harness + console (v47)
-window.pasteToBoard = pasteToBoard; // harness + console (v47)
-window.clearBoard = clearBoard; // harness + console (v47)
-window.closeBoard = closeBoard; // harness + console (v47)
+/* window.openBoard already set above */ // harness + console (v47)
+/* window.saveBoard already set above */ // harness + console (v47)
+/* window.pasteToBoard already set above */ // harness + console (v47)
+/* window.clearBoard already set above */ // harness + console (v47)
+/* window.closeBoard already set above */ // harness + console (v47)
 window.renderEntryPlayerPanel = renderEntryPlayerPanel; // harness + console (v37)
 window.onEntryPersonPicked = onEntryPersonPicked; // harness + console (v37)
 window.updateEntryLast = updateEntryLast; // harness + console (v37)
@@ -5066,6 +5103,7 @@ on('boardScanPhotoClose', 'click', function (e) { if (e && e.stopPropagation) e.
     if (b64) showScanPhoto(b64); // original photo right side for compare
     ta.value = (ta.value && ta.value.trim() ? ta.value.replace(/\n*$/, '\n') : '') + lines.join('\n');
     updateBoardPreview();
+    if (typeof syncEntrySaveGate === 'function') syncEntrySaveGate();
     var chk = scanParsedTotal(lines);
     var written = scanNum(data.written_total);
     // One concise line below check board (Pho Dec 14 23:16).
@@ -5293,14 +5331,13 @@ if (typeof window !== 'undefined') { window.openScanCamera = openScanCamera; win
     function clearSaved() { lastCore = ''; try { localStorage.removeItem(KEY); } catch (e) {} }
     function capture() { var main = el('page-main');
       if (!main || !main.classList.contains('active')) return null;
-      var boardOpen = !!(el('boardModal') && el('boardModal').classList.contains('open'));
       var entryOpen = !!(el('tab-entry') && el('tab-entry').classList.contains('active'));
-      if (!boardOpen && !entryOpen) return null;
+      if (!entryOpen) return null;
       return {
-        view: boardOpen ? 'board' : 'entry',
+        view: 'entry',
         session: state.activeSessionId || '',
-        person: boardOpen ? ((el('boardPlayerSelect') || {}).value || '') : ((el('entryPlayerSelect') || {}).value || ''),
-        text: boardOpen ? ((el('boardTextarea') || {}).value || '') : ''
+        person: (el('entryPlayerSelect') || {}).value || '',
+        text: (el('boardTextarea') || {}).value || ''
       }; }
     function persist() {
       if (restoring || !restoreDone) return;
@@ -5359,16 +5396,11 @@ if (typeof window !== 'undefined') { window.openScanCamera = openScanCamera; win
           entrySel.value = person;
           onEntryPersonPicked(); renderEntryPlayerPanel(); syncEntryBoardPerson('entry');
         }
-        if (saved.view === 'board') {
-          openBoard();
-          var boardSel = el('boardPlayerSelect');
-          if (hasPerson && boardSel && Array.from(boardSel.options).some(function (o) { return o.value === person; })) {
-            boardSel.value = person;
-            onBoardPlayerPicked(); renderBoardPlayerPanel(); syncEntryBoardPerson('board');
-          }
+        if (saved.text) {
           var ta = el('boardTextarea');
           if (ta) ta.value = saved.text || '';
           updateBoardPreview();
+          if (typeof syncEntrySaveGate === 'function') syncEntrySaveGate();
         }
         return true;
       })();
