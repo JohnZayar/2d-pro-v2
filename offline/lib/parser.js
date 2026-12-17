@@ -187,7 +187,7 @@ function sepRegex() {
  */
 export function expandFormula(fullNoText) {
     const generatedNums = [];
-    let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ)/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
+    let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 17: ဘရိတ်/ပွင့်/Bk — Nဘရိတ် = pairs where (d1+d2)%10 == N (10 numbers per digit)
     // e.g. 1ဘရိတ် → 01 10 29 92 38 83 47 74 56 65; 123bk → 30 numbers
@@ -657,7 +657,7 @@ function _parseLineRaw(line) {
     cleanLine = cleanLine
         .replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
-        .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ)/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
+        .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
         .replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Dec 11 (v25): ညီကို = ညီအစ်ကို
 
     // Pho Oct 26 Fix 3: a trailing separator at line end is never meaningful.
@@ -672,6 +672,27 @@ function _parseLineRaw(line) {
     // "66_500" = 66 @500 — was invalid with number "11_"; "အပူး_ 500"
     // already worked and keeps working).
     convertedLine = convertedLine.replace(/_/g, ' ');
+
+    // Pho Dec 17 (v37): aliases p/P=အပါ, B/b=ဘရိတ်, N/n=နက္ခတ်
+    // (ထိုင်းN/ထိုင်းနခက် included), ပွင့်=ပွင့်; separators are ignored
+    // delimiters — take the numbers and money values between them.
+    convertedLine = convertedLine.replace(/ပွင့်/g, 'ပွင့်');
+    // ပူး၁၀ကွက်၅၀၀စီ = အပူး @500 (10 doubles). A different count is not
+    // a known form: leave it untouched so the guard below rejects it red,
+    // never green-but-wrong as a single 00.
+    convertedLine = convertedLine.replace(/(?:အပူး|ပူး)(?:စုံ)?\s*10\s*ကွက်\s*[=\s\-]*(\d{3,}|50)\s*(?:စီ)?/g, 'အပူး$1');
+    if (/(?:အပူး|ပူး)(?:စုံ)?\s*\d+\s*ကွက်/.test(convertedLine)) return results;
+    // ထိုင်းN / bare N before an amount = နက္ခတ် set.
+    convertedLine = convertedLine
+        .replace(/ထိုင်း\s*[nN](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, 'ထိုင်းနက္ခတ်')
+        .replace(/(^|[\s\/*=\-])([nN])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1နက္ခတ်');
+    // Digit list + p/P + amount = အပါ sets (5p500, 2/3/4p3000).
+    convertedLine = convertedLine.replace(/([\d][\d\s,\.\-\/*]*?)\s*[pP](?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ပါ');
+    // Digit list + single B/b + amount = ဘရိတ် sets (5B500, 2-7-B-500).
+    // Bk is untouched: B here is never followed by k.
+    convertedLine = convertedLine.replace(/([\d][\d\s,\.\-\/*]*?)[\s\-]*[bB](?![kK])(?=[\s=\-]*(?:\d{3,}|50)(?:$|[\s\/*]))/g, '$1ဘရိတ်');
+    // Colon is just another separator between numbers / before money.
+    convertedLine = convertedLine.replace(/:/g, ',');
 
     // Pho Dec 15 (v36): ခွေပူးမပါ = ခွေ (perms, NO doubles — "01234ခွေပူးမပါ35000"
     // = 20/700,000; was green-but-wrong 120 because မပါ contains ပါ);
@@ -704,6 +725,13 @@ function _parseLineRaw(line) {
     // (150/250/950 yes; 110/120/130/160/360 never), 50 itself is money.
     // Anything else with these chars (amount not money, bracket around a
     // list, 3-digit groups "987~369~150") stays red, never guessed.
+    // Brackets around/between number groups are ignored delimiters:
+    // "45[46]500" / "{45,46}500" / "(45)(46)500" = 45,46 @500.
+    convertedLine = convertedLine
+        .replace(/^(\s*)[\(\{\[]+/, '$1')
+        .replace(/(\d)[\)\}\]]+[\(\{\[]+(?=\d)/g, '$1,')
+        .replace(/(\d)[\)\}\]]+(?=\d{2}(?:$|[^\d]))/g, '$1,')
+        .replace(/[\(\{\[]+(?=\d{2}(?:$|[^\d]))/g, ',');
     if (/[~'"•`´\(\)\{\}\[\]]/.test(convertedLine)) {
         const isMoney = (g) => !!g && (g.length >= 3 || g === '50') && parseInt(g, 10) % 50 === 0;
         let sepBad = false;
@@ -964,7 +992,12 @@ function _parseLineRaw(line) {
             const lastIsBareAmt = /^\d+$/.test(lastP);
             const lastHasGroupKw = /ခွေ/.test(lastP);
             const lastHasSetKw = !lastHasGroupKw && !/ပါဝါ/.test(lastP) && /(ထိပ်|နောက်|အပတ်|ပတ်|အပါ|ပါ|ဘရိတ်|ပွင့်|bk)/i.test(lastP);
-            const earlierBareDigits = sParts.slice(0, -1).every((p) => /^\d+$/.test(p.replace(/[\s,\-\.]+/g, '')));
+            const earlierBareDigits = sParts.slice(0, -1).every((p) => /^\d+$/.test(p.replace(/[\s,\-\.]+/g, '')))
+                // Pho Dec 17 (v37) green-but-wrong guard: an earlier part
+                // carrying a money group (3+ digits) is a COMPLETE bet, not
+                // a digit list — "55-35000/2-7-Bk-500" must split at "/"
+                // (55@35000 + ဘရိတ်2,7@500), never eat 35000 as break digits.
+                && !sParts.slice(0, -1).some((p) => p.split(/[\s,\-\.\/*=]+/).some((g) => /^\d{3,}$/.test(g)));
             const isDigitList = lastHasSetKw && earlierBareDigits;
             if (!lastIsBareAmt && !isDigitList) {
                 // Keyword + amount to lend to digits-only parts (longest keyword first)
