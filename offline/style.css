@@ -1270,12 +1270,16 @@ main:has(#tab-entry.active){padding-bottom:8px}
 .ledger-tools{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:10px}
 .sumbox{border-radius:14px;background:rgba(34,211,238,.10);border:1px solid rgba(34,211,238,.45)}
 .lcell{border-radius:12px}
-.lcell.has{background:rgba(248,113,113,.16);border:1px solid rgba(248,113,113,.55)}
-.lcell.has .a{color:#fca5a5;font-weight:700}
-.lcell.empty{background:rgba(255,255,255,.03);border:1px solid rgba(148,163,184,.22)}
-.lcell.empty .n{color:var(--muted)}
-.lcell.over{background:rgba(239,68,68,.28);border-color:var(--red2)}
-.lcell.win{background:rgba(250,204,21,.30);border:1px solid #facc15}
+/* Pho Dec 17 20:56: နဂိုလိုပဲ — ကျွံမှနီ, ပေါက်ဂဏန်းမှ ကာလာပြ။
+   Normal amount cell = original neutral (var(--bg2)/var(--border),
+   amount muted); ONLY over-Limit red, ONLY winning highlighted. */
+.lcell.has{background:var(--bg2);border:1px solid var(--border)}
+.lcell.has .a{color:var(--muted)}
+.lcell.blank{background:rgba(255,255,255,.03);border:1px solid rgba(148,163,184,.22)}
+.lcell.blank .n{color:var(--muted)}
+.lcell.over{background:rgba(239,68,68,.18);border-color:var(--red2)}
+.lcell.over .a{color:var(--red);font-weight:700}
+.lcell.win{background:rgba(250,204,21,.25);border:1px solid #facc15}
 
 /* ---------- v91 amend Pho Dec 17 20:39-20:40: Limit box INSIDE ကြီးငယ်
    panel (ledger sumbox style, type directly), ~18 rows visible ---------- */
@@ -1310,3 +1314,27 @@ main:has(#tab-entry.active){padding-bottom:8px}
 .bs-picker-btns{display:flex;gap:8px}
 .bs-picker-yes{flex:1;padding:13px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-size:16px;font-weight:800;cursor:pointer}
 .bs-picker-no{flex:1;padding:13px;border:1px solid var(--border);border-radius:10px;background:none;color:var(--text);font-weight:700;cursor:pointer}
+
+/* ---------- v92 Pho Dec 17 20:50: ledger cells uniform height ----------
+   Root cause: v91 blank cells used class 'empty', colliding with the
+   global empty-state .empty{padding:36px 16px} (same specificity, later
+   in file) — any row containing a blank cell stretched double-height.
+   Renamed to .blank above; fixed row/cell height guards it for good. */
+/* Pho 20:53 ပထမအနေပဲလေ: original proportions restored — cell
+   height = original content height (pad 7+6 + 18px n + 12px a + border
+   = 54px), original fonts/padding, colour+rounded only. Uniform guard
+   stops blank rows stretching (~126px before). */
+#ledgerGrid{grid-auto-rows:54px}
+#ledgerGrid .lcell{height:54px;padding:7px 2px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+
+/* Pho Dec 17 20:57: ledger frame bottom too short / empty space below,
+   cells only appear after pulling up. Cause: #tab-ledger was a plain
+   block in main (padding-bottom:40px) so the grid frame height was
+   content-height and the PAGE scrolled — frame bottom sat below the
+   fold with dead space under it. Fix like entry tab: ledger fills the
+   viewport under the header, head+summary fixed, grid frame flexes to
+   the screen bottom and cells scroll INSIDE the full-height frame. */
+#tab-ledger.active{display:flex;flex-direction:column;height:calc(100vh - 60px);height:calc(100dvh - 60px);min-height:0}
+main:has(#tab-ledger.active){padding-bottom:8px}
+#ledgerHead,#ledgerSummary{flex:0 0 auto}
+#ledgerGrid{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;align-content:start}
