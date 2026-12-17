@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v93';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v94';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -5319,6 +5319,11 @@ window.refreshVoucherView = async function refreshVoucherView() {
     // Pho Oct 20 (ported from Master/Agent): long-press on GROUPED
     // formula rows — edit/delete the whole group.
     let _grpIds = [];
+    // v94 (Pho Dec 17 22:16): per-number edit is fine for one fix, hard
+    // for many — add တင်ထားတဲ့အတိုင်း mode: edit the line AS ENTERED in
+    // one text field, same parser, green/red preview, save replaces the
+    // group's records. Per-number mode stays for single fixes.
+    let _grpMode = 'each'; // 'each' တလုံးချင်း | 'text' တင်ထားတဲ့အတိုင်း
     const _grpRefresh = async () => {
         if (window.refreshVoucherView) await window.refreshVoucherView();
         else location.reload();
@@ -5341,7 +5346,46 @@ window.refreshVoucherView = async function refreshVoucherView() {
     window.openEditGroup = async function(ridsStr) {
         closeEditDeleteMenu();
         _grpIds = ridsStr.split(',').filter(Boolean);
+        _grpMode = 'each';
         await renderGroupModal();
+    };
+    window.setGroupEditMode = function(mode) {
+        _grpMode = (mode === 'text') ? 'text' : 'each';
+        const each = document.getElementById('gModeEach');
+        const text = document.getElementById('gModeText');
+        const bEach = document.getElementById('gModeBtnEach');
+        const bText = document.getElementById('gModeBtnText');
+        if (each) each.style.display = _grpMode === 'each' ? '' : 'none';
+        if (text) text.style.display = _grpMode === 'text' ? '' : 'none';
+        if (bEach) bEach.style.background = _grpMode === 'each' ? '#3b82f6' : '#334155';
+        if (bText) bText.style.background = _grpMode === 'text' ? '#3b82f6' : '#334155';
+        if (_grpMode === 'text') window.updateGroupTextPreview();
+    };
+    // Same strict parser as board Save (parseBoardLines): only fully-valid
+    // lines count; bad lines stay red and block the save. Duplicates kept.
+    window.groupTextParse = function(text) {
+        const t = String(text || '');
+        if (!t.trim()) return { okItems: [], badLines: [], total: 0 };
+        const { okItems, badLines } = parseBoardLines(t);
+        const total = okItems.reduce((a, it) => a + (Number(it.amount) || 0), 0);
+        return { okItems, badLines, total };
+    };
+    window.updateGroupTextPreview = function() {
+        const ta = document.getElementById('gText');
+        const pv = document.getElementById('gTextPreview');
+        if (!ta || !pv) return null;
+        const r = window.groupTextParse(ta.value);
+        if (!ta.value.trim()) {
+            pv.textContent = '❌ စာသား မရှိပါ';
+            pv.style.color = '#f87171';
+        } else if (r.badLines.length || !r.okItems.length) {
+            pv.textContent = '❌ ' + r.badLines.length + ' လိုင်း မှားနေတယ် — သိမ်း မရပါ';
+            pv.style.color = '#f87171';
+        } else {
+            pv.textContent = '✅ ' + r.okItems.length + ' ကွက် · Total ' + formatMoney(r.total);
+            pv.style.color = '#4ade80';
+        }
+        return r;
     };
     async function renderGroupModal() {
         const old = document.getElementById('editRecordModal');
@@ -5367,15 +5411,80 @@ window.refreshVoucherView = async function refreshVoucherView() {
             '<div style="background:#1e293b;border:1px solid #3b82f6;border-radius:12px;padding:20px;min-width:300px;max-width:92vw;max-height:84vh;display:flex;flex-direction:column;">' +
             '<h3 style="color:white;margin:0 0 6px;">ပြင် — ' + escHtml(ft) + '</h3>' +
             '<div style="color:#94a3b8;margin-bottom:12px;">' + recs.length + ' ကွက်</div>' +
-            '<div style="overflow-y:auto;">' + rows + '</div>' +
+            '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
+            '<button id="gModeBtnEach" onclick="setGroupEditMode(\'each\')" style="flex:1;padding:8px;background:' + (_grpMode === 'each' ? '#3b82f6' : '#334155') + ';color:white;border:none;border-radius:4px;">တလုံးချင်း</button>' +
+            '<button id="gModeBtnText" onclick="setGroupEditMode(\'text\')" style="flex:1;padding:8px;background:' + (_grpMode === 'text' ? '#3b82f6' : '#334155') + ';color:white;border:none;border-radius:4px;">တင်ထားတဲ့အတိုင်း</button>' +
+            '</div>' +
+            '<div id="gModeEach" style="overflow-y:auto;' + (_grpMode === 'each' ? '' : 'display:none;') + '">' + rows + '</div>' +
+            '<div id="gModeText" style="' + (_grpMode === 'text' ? '' : 'display:none;') + '">' +
+            '<textarea id="gText" rows="4" oninput="updateGroupTextPreview()" style="width:100%;box-sizing:border-box;padding:10px;background:#0f172a;color:white;border:1px solid #334155;border-radius:4px;font-size:16px;">' + escHtml(ft) + '</textarea>' +
+            '<div id="gTextPreview" style="margin-top:8px;font-weight:bold;"></div>' +
+            '</div>' +
             '<div style="display:flex;gap:8px;margin-top:12px;">' +
             '<button onclick="saveEditGroup()" style="flex:1;padding:10px;background:#3b82f6;color:white;border:none;border-radius:4px;">သိမ်း</button>' +
             '<button onclick="closeEditDeleteMenu()" style="flex:1;padding:10px;background:#475569;color:white;border:none;border-radius:4px;">ပိတ်</button>' +
             '</div></div>';
         document.body.appendChild(modal);
+        if (_grpMode === 'text') window.updateGroupTextPreview();
     }
-    window.saveEditGroup = async function() {
+    // v94: closed session = no edit (close rule), both modes.
+    async function _grpLocked(recs) {
+        const sid = recs && recs[0] ? recs[0].session : null;
+        if (!sid || typeof isSessionLocked !== 'function') return null;
+        const lk = await isSessionLocked(sid);
+        return lk && lk.locked ? lk : null;
+    }
+    window.saveEditGroupText = async function() {
         try {
+            const recs = [];
+            for (const id of _grpIds) {
+                const r = await db.get('lottery_records', id);
+                if (r) recs.push(r);
+            }
+            if (!recs.length) { closeEditDeleteMenu(); await _grpRefresh(); return; }
+            const lk = await _grpLocked(recs);
+            if (lk) { alert('🔒 ' + lk.reason + ' — ပြင် မရပါ'); return; }
+            const ta = document.getElementById('gText');
+            const r = window.groupTextParse(ta ? ta.value : '');
+            window.updateGroupTextPreview();
+            if (!r.okItems.length || r.badLines.length) {
+                alert('❌ မှားတဲ့ လိုင်း ပါတယ် — ပြင်ပြီးမှ သိမ်းပါ');
+                return; // original records untouched
+            }
+            const base = recs[0];
+            const created = [];
+            try {
+                for (const it of r.okItems) {
+                    const rec = await createRecord('lottery_records', {
+                        session: base.session,
+                        session_date: base.session_date || null,
+                        session_timeType: base.session_timeType || null,
+                        number: String(it.number).padStart(2, '0'),
+                        amount: Number(it.amount) || 0,
+                        formula_text: it.formula_text || '',
+                        agent_name: base.agent_name || '',
+                        player_name: base.player_name || '',
+                        person_id: base.person_id || '',
+                        record_type: base.record_type || 'pos',
+                        batch_no: base.batch_no,
+                    });
+                    created.push(rec);
+                }
+            } catch (e) {
+                for (const c of created) { try { await deleteRecord('lottery_records', c); } catch (_) {} }
+                throw e;
+            }
+            for (const old of recs) await deleteRecord('lottery_records', old);
+            closeEditDeleteMenu();
+            await _grpRefresh();
+        } catch (e) { alert('Error: ' + e.message); }
+    };
+    window.saveEditGroup = async function() {
+        if (_grpMode === 'text') { await window.saveEditGroupText(); return; }
+        try {
+            const first = _grpIds.length ? await db.get('lottery_records', _grpIds[0]) : null;
+            const lk = await _grpLocked(first ? [first] : []);
+            if (lk) { alert('🔒 ' + lk.reason + ' — ပြင် မရပါ'); return; }
             for (const id of _grpIds) {
                 const numEl = document.getElementById('gNum_' + id);
                 const amtEl = document.getElementById('gAmt_' + id);
