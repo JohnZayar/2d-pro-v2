@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v92';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v93';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -3404,6 +3404,19 @@ async function openBigSmall(sessionId) {
     let bsRows = [];
     let bsPerson = 'အားလုံး';
     let bsSplit = null; // v87 All view halves {limit, ledger:[{n,a}], over:[{n,a}]}
+    // v93 (Pho Dec 17 21:11 + 21:12 + 22:02 correction): Limit > 0 —
+    // လည်ဂျာ pane sequential 00-99 skipping zero/no-money numbers;
+    // အကျွံ/အကန် pane ကြီးငယ်အရှိ (amount descending, ties number
+    // ascending), also skipping zero. Limit = 0: လည်ဂျာ ONLY စဆုံး
+    // အစဉ်လိုက် (sequential 00-99 complete, no skipping); အကျွံ stays
+    // ကြီးငယ်အလိုက် (descending, skip zero) — NOT sequential all.
+    const bsOrdered = (list, which, limit) => {
+        if (which === 'over') {
+            return list.filter((r) => r.a !== 0)
+                .slice().sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
+        }
+        return limit ? list.filter((r) => r.a !== 0) : list;
+    };
     const renderBigSmall = () => {
         const sel = '__all'; // v88: no person selector — always အားလုံး
         // v50: အားလုံး = ledger remaining (bettors − akan deducted), same
@@ -3449,7 +3462,7 @@ async function openBigSmall(sessionId) {
                 return '<div class="bs-half ' + cls + '">' +
                     '<div class="bs-half-head">' + title + '</div>' +
                     '<div class="bs-scroll"><table><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr>' +
-                    list.map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
+                    bsOrdered(list, act, limit).map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
                         (r.a !== 0 ? formatMoney(r.a) : '') + '</td></tr>').join('') +
                     '</table></div>' +
                     '<div class="bs-foot"><div class="bs-total">' +
@@ -3519,8 +3532,8 @@ async function openBigSmall(sessionId) {
     // v87: per-half Copy/Print/Share (screenshot bottom icons per half).
     const bsHalfText = (which) => {
         if (!bsSplit) return '';
-        const list = bsSplit[which].filter((r) => r.a !== 0);
-        const total = list.reduce((x, r) => x + r.a, 0);
+        const list = bsOrdered(bsSplit[which], which, bsSplit.limit);
+        const total = bsSplit[which].filter((r) => r.a !== 0).reduce((x, r) => x + r.a, 0);
         return [s ? sessionLabel(s) : '', (which === 'ledger' ? 'လည်ဂျာ' : 'အကျွံ') + ' · Limit ' + bsSplit.limit]
             .filter(Boolean)
             .concat(list.map((r) => r.n + ' = ' + r.a))
