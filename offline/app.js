@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v94';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v95';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -5319,7 +5319,7 @@ window.refreshVoucherView = async function refreshVoucherView() {
     // Pho Oct 20 (ported from Master/Agent): long-press on GROUPED
     // formula rows — edit/delete the whole group.
     let _grpIds = [];
-    // v94 (Pho Dec 17 22:16): per-number edit is fine for one fix, hard
+    // v95 (Pho Dec 17 22:16): per-number edit is fine for one fix, hard
     // for many — add တင်ထားတဲ့အတိုင်း mode: edit the line AS ENTERED in
     // one text field, same parser, green/red preview, save replaces the
     // group's records. Per-number mode stays for single fixes.
@@ -5427,7 +5427,7 @@ window.refreshVoucherView = async function refreshVoucherView() {
         document.body.appendChild(modal);
         if (_grpMode === 'text') window.updateGroupTextPreview();
     }
-    // v94: closed session = no edit (close rule), both modes.
+    // v95: closed session = no edit (close rule), both modes.
     async function _grpLocked(recs) {
         const sid = recs && recs[0] ? recs[0].session : null;
         if (!sid || typeof isSessionLocked !== 'function') return null;
