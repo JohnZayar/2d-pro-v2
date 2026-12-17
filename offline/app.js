@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v95';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v96';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -232,6 +232,15 @@ function bindUI() {
         pickBoardPanelPlayer(Number(row.getAttribute('data-pidx')));
     });
     on('boardTextarea', 'input', () => { boardAutoZeros = null; updateBoardPreview(); syncEntrySaveGate(); });
+    // v96 (Pho Dec 17 22:51 "ကြိုပြမှာ", 22:54 "စာမလိုဘူး ထိဖျက်"):
+    // tap a preview (ကြိုပြ) line -> delete THAT line IMMEDIATELY.
+    // No menu, no confirm text. Delegated: preview re-renders on
+    // every keystroke. Total row has no data-pv-idx.
+    on('boardPreview', 'click', (e) => {
+        const row = e.target && e.target.closest ? e.target.closest('[data-pv-idx]') : null;
+        if (!row) return;
+        deletePreviewLine(Number(row.getAttribute('data-pv-idx')));
+    });
     document.addEventListener('click', (e) => {
         const panel = $('boardPlayerPanel');
         if (!panel || panel.style.display !== 'block') return;
@@ -2225,8 +2234,10 @@ function updateBoardPreview() {
         : !!(bOpt && bOpt.dataset && bOpt.dataset.akan === '1');
     let html = '';
     let totCount = 0, totMoney = 0;
+    let _pvIdx = 0;
     for (const _g of boardLineGroups(text)) { // v27 groups
         const line = _g.text;
+        const pvIdx = _pvIdx++;
         const ok = boardLineOk(line);
         let extra = '';
         if (ok) {
@@ -2238,7 +2249,8 @@ function updateBoardPreview() {
                 extra = ' <span class="bd">(' + parsed.length + ') ' + (isHedge ? '⬆️ ' : '') + formatMoney(total) + '</span>';
             } catch (e) {}
         }
-        html += '<div class="bline ' + (ok ? 'ok' : 'bad') + '"><span class="mk">' + (ok ? '✅' : '❌') + '</span><span class="tx">' + escHtml(line.replace(/\n/g, ' / ')) + extra + '</span></div>';
+        // v96: data-pv-idx = tap target for delete-this-line (green AND red).
+        html += '<div class="bline ' + (ok ? 'ok' : 'bad') + '" data-pv-idx="' + pvIdx + '" style="cursor:pointer"><span class="mk">' + (ok ? '✅' : '❌') + '</span><span class="tx">' + escHtml(line.replace(/\n/g, ' / ')) + extra + '</span></div>';
     }
     // v71: rows scroll in .brows, Total fixed below it — never over a row.
     const totalHtml = totCount ? '<div class="bline total"><span class="tx">စုစုပေါင်း: ' + totCount + ' ကွက် · ' + (isHedge ? '⬆️ ' : '') + formatMoney(totMoney) + '</span></div>' : '';
@@ -2246,6 +2258,63 @@ function updateBoardPreview() {
     box.style.display = '';
     box.innerHTML = html;
 }
+
+/* v96 (Pho Dec 17 22:51 "ကြိုပြမှာ", 22:54 "စာမလိုဘူး ထိဖျက်"):
+ * tap a ✅/❌ preview row -> that line deletes IMMEDIATELY, no menu,
+ * no confirm. Removes exactly that preview group's physical board
+ * lines (a multiline group goes whole), other lines untouched,
+ * preview/total re-render, red lines deletable too.
+ * Voucher line-delete (with its menu/confirm) stays as is. */
+
+/** Pure: remove preview group `idx` from board text. Returns
+ *  {text, removed, start, removedLen} or null when idx is stale.
+ *  `start`/`removedLen` are char offsets of the removed span in the
+ *  ORIGINAL text (for cursor fix-up). Blank lines elsewhere survive;
+ *  a board left with only blanks becomes empty. */
+function deleteBoardPreviewGroup(text, idx) {
+    const src = String(text || '');
+    const groups = boardLineGroups(src);
+    const g = groups[idx];
+    if (!g || !g.lineIdxs || !g.lineIdxs.length) return null;
+    const lines = src.split('\n');
+    const drop = new Set(g.lineIdxs);
+    // Char span covering the dropped lines incl. their newlines.
+    let start = 0;
+    for (let i = 0; i < g.lineIdxs[0]; i++) start += lines[i].length + 1;
+    let removedLen = 0;
+    for (const i of g.lineIdxs) removedLen += (lines[i] || '').length + 1;
+    const kept = lines.filter((_, i) => !drop.has(i));
+    let out = kept.join('\n');
+    if (!out.trim()) out = '';
+    else out = out.replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
+    return { text: out, removed: g.text, start, removedLen };
+}
+
+/** Tap on a preview row: delete that ONE line from the board right
+ *  away — no menu, no confirm text (Pho 22:54). Cursor kept
+ *  consistent; input event fired so the board-restore draft + Save
+ *  gate follow the new text. Stale idx = no delete, just refresh. */
+window.deletePreviewLine = function deletePreviewLine(idx) {
+    const ta = $('boardTextarea');
+    if (!ta) return;
+    const r = deleteBoardPreviewGroup(ta.value, idx);
+    if (!r) { updateBoardPreview(); return; }
+    const wasFocused = document.activeElement === ta;
+    let cur = ta.selectionStart;
+    if (typeof cur === 'number') {
+        if (cur >= r.start + r.removedLen) cur -= r.removedLen;
+        else if (cur > r.start) cur = r.start;
+        cur = Math.max(0, Math.min(cur, r.text.length));
+    }
+    boardAutoZeros = null;
+    ta.value = r.text;
+    if (wasFocused && typeof cur === 'number') {
+        try { ta.setSelectionRange(cur, cur); } catch (err) {}
+    }
+    updateBoardPreview();
+    syncEntrySaveGate();
+    try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (err) {}
+};
 
 /** Modal Paste (tap-only): bridge first via readClipboardOnTap, appends
  *  into the modal textarea + updates the preview. Nothing is saved yet. */
@@ -3881,7 +3950,9 @@ function voucherExpandRow(grp, winNums) {
         // Inline win colour (offline style.css has no .vx-chip.win rule and
         // its pin stays untouched, so no new stylesheet dependency).
         const winStyle = winNums.has(ns) ? ';color:#f5c542;font-weight:700' : '';
-        return '<span class="vx-chip" style="display:block' + winStyle + '">' + ns + '&nbsp;&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;&nbsp;' + formatMoney(r.amount) + '</span>';
+        // v96 (Pho Dec 17 22:47): tap an expanded number = delete that
+        // one line only (confirm first, closed session blocked).
+        return '<span class="vx-chip" data-vx-rid="' + escHtml(r.id) + '" onclick="deleteOneVoucherNumber(\'' + r.id + '\')" title="ထိ၍ ဒီတကြောင်းပဲ ဖျက်" style="display:block;cursor:pointer' + winStyle + '">' + ns + '&nbsp;&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;&nbsp;' + formatMoney(r.amount) + '</span>';
     }).join('');
     return '<tr class="vx-row" hidden><td colspan="2" style="padding-bottom:12px"><div class="vx-grid" style="display:block">' + lines + '</div></td></tr>';
 }
@@ -5307,8 +5378,15 @@ window.refreshVoucherView = async function refreshVoucherView() {
     };
     window.deleteRecord = async function(rid) {
         closeEditDeleteMenu();
-        if (!confirm('ဖျက်မလား?')) return;
         try {
+            const r = await db.get('lottery_records', rid);
+            if (!r) { await _grpRefresh(); return; }
+            const lk = await _grpLocked([r]);
+            if (lk) { alert('🔒 ' + lk.reason + ' — ဖျက် မရပါ'); return; }
+            const ft = (r.formula_text || '').trim();
+            if (!confirm('ဒီတကြောင်းပဲ ဖျက်မလား?\n' + (ft ? ft + '\n' : '') +
+                String(r.number).padStart(2, '0') + ' · ' + formatMoney(r.amount) +
+                '\nကျန်လိုင်းတွေ မထိပါ')) return;
             await db.del('lottery_records', rid);
             await sync.mutate('delete', 'lottery_records', { id: rid });
             if (window.refreshVoucherView) await window.refreshVoucherView();
@@ -5327,6 +5405,11 @@ window.refreshVoucherView = async function refreshVoucherView() {
     const _grpRefresh = async () => {
         if (window.refreshVoucherView) await window.refreshVoucherView();
         else location.reload();
+        try {
+            const sv = document.getElementById('modal-saved-voucher');
+            if (sv && sv.style.display !== 'none' && typeof showSavedVoucher === 'function')
+                await showSavedVoucher();
+        } catch (e) { /* overlay refresh best-effort */ }
     };
     window.showGroupMenu = function(ridsStr, e) {
         closeEditDeleteMenu();
@@ -5339,6 +5422,7 @@ window.refreshVoucherView = async function refreshVoucherView() {
         menu.style.top = Math.min(y, window.innerHeight - 100) + 'px';
         menu.innerHTML =
             '<button onclick="openEditGroup(\'' + ridsStr + '\')" style="display:block;width:100%;padding:8px 16px;margin:4px 0;background:#3b82f6;color:white;border:none;border-radius:4px;">✏️ ပြင်</button>' +
+            '<button onclick="deleteLineGroup(\'' + ridsStr + '\')" style="display:block;width:100%;padding:8px 16px;margin:4px 0;background:#f97316;color:white;border:none;border-radius:4px;">✕ ဒီတကြောင်းပဲ ဖျက်</button>' +
             '<button onclick="deleteRecordGroup(\'' + ridsStr + '\')" style="display:block;width:100%;padding:8px 16px;margin:4px 0;background:#ef4444;color:white;border:none;border-radius:4px;">× အကုန် ဖျက်</button>';
         document.body.appendChild(menu);
         setTimeout(() => { document.addEventListener('click', closeEditDeleteMenu, { once: true }); }, 100);
@@ -5505,6 +5589,11 @@ window.refreshVoucherView = async function refreshVoucherView() {
         } catch (e) { alert('Error: ' + e.message); }
     };
     window.deleteOneInGroup = async function(rid) {
+        try {
+            const r0 = await db.get('lottery_records', rid);
+            const lk = await _grpLocked(r0 ? [r0] : []);
+            if (lk) { alert('🔒 ' + lk.reason + ' — ဖျက် မရပါ'); return; }
+        } catch (e) { /* fall through to confirm/delete */ }
         if (!confirm('ဒီ ၁ ကွက် ဖျက်မလား?')) return;
         try {
             await db.del('lottery_records', rid);
@@ -5514,13 +5603,57 @@ window.refreshVoucherView = async function refreshVoucherView() {
             else await renderGroupModal();
         } catch (e) { alert('Error: ' + e.message); }
     };
+    // v96 (Pho Dec 17 22:47): tap a voucher line, delete THAT line only.
+    // Other lines / batch / person / session untouched; Total re-renders.
+    window.deleteLineGroup = async function(ridsStr) {
+        closeEditDeleteMenu();
+        const ids = ridsStr.split(',').filter(Boolean);
+        const recs = [];
+        for (const id of ids) {
+            try { const r = await db.get('lottery_records', id); if (r) recs.push(r); } catch (e) { /* gone */ }
+        }
+        if (!recs.length) { await _grpRefresh(); return; }
+        const lk = await _grpLocked(recs);
+        if (lk) { alert('🔒 ' + lk.reason + ' — ဖျက် မရပါ'); return; }
+        const ft = (recs[0].formula_text || '').trim();
+        const total = recs.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        if (!confirm('ဒီတကြောင်းပဲ ဖျက်မလား?\n' + (ft ? ft + '\n' : '') +
+            recs.length + ' ကွက် · ' + formatMoney(total) +
+            '\nကျန်လိုင်းတွေ မထိပါ')) return;
+        try {
+            for (const r of recs) {
+                await db.del('lottery_records', r.id);
+                await sync.mutate('delete', 'lottery_records', { id: r.id });
+            }
+            await _grpRefresh();
+        } catch (e) { alert('Error: ' + e.message); }
+    };
+    // v96: tap one expanded number row = delete that one number only.
+    window.deleteOneVoucherNumber = async function(rid) {
+        try {
+            const r = await db.get('lottery_records', rid);
+            if (!r) { await _grpRefresh(); return; }
+            const lk = await _grpLocked([r]);
+            if (lk) { alert('🔒 ' + lk.reason + ' — ဖျက် မရပါ'); return; }
+            const ft = (r.formula_text || '').trim();
+            if (!confirm('ဒီတကြောင်းပဲ ဖျက်မလား?\n' + (ft ? ft + '\n' : '') +
+                String(r.number).padStart(2, '0') + ' · ' + formatMoney(r.amount) +
+                '\nကျန်လိုင်းတွေ မထိပါ')) return;
+            await db.del('lottery_records', rid);
+            await sync.mutate('delete', 'lottery_records', { id: rid });
+            await _grpRefresh();
+        } catch (e) { alert('Error: ' + e.message); }
+    };
     window.deleteRecordGroup = async function(ridsStr) {
         closeEditDeleteMenu();
         const ids = ridsStr.split(',').filter(Boolean);
         let total = 0;
+        const recsAll = [];
         for (const id of ids) {
-            try { const r = await db.get('lottery_records', id); if (r) total += Number(r.amount) || 0; } catch (e) { /* gone — contributes 0 */ }
+            try { const r = await db.get('lottery_records', id); if (r) { total += Number(r.amount) || 0; recsAll.push(r); } } catch (e) { /* gone — contributes 0 */ }
         }
+        const lk = await _grpLocked(recsAll);
+        if (lk) { alert('🔒 ' + lk.reason + ' — ဖျက် မရပါ'); return; }
         if (!confirm(ids.length + ' ကွက် လုံး ဖျက်မလား? (စုစုပေါင်း ' + total + ')')) return;
         try {
             for (const id of ids) {
