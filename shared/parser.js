@@ -176,6 +176,7 @@ function sepRegex() {
 export function expandFormula(fullNoText) {
     const generatedNums = [];
     let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
+    cleanText = cleanText.replace(/ဘူဘရိတ်/g, '0ဘရိတ်'); // Pho Dec 17 (v38): ဘူဘရိတ် = 0bk
 
     // Pho Oct 17: ဘရိတ်/ပွင့်/Bk — Nဘရိတ် = pairs where (d1+d2)%10 == N (10 numbers per digit)
     // e.g. 1ဘရိတ် → 01 10 29 92 38 83 47 74 56 65; 123bk → 30 numbers
@@ -186,8 +187,15 @@ export function expandFormula(fullNoText) {
         // a contiguous 1-2 digit break number is ONE target (digit-sum mod 10,
         // always 10 numbers), never two separate breaks. Separated digit lists
         // ("3-8-bk") and 3+ digit runs ("123bk") keep the multi-target reading.
-        const targets = /^\d{1,2}$/.test(beforeKw.trim())
-            ? [parseInt(beforeKw.trim(), 10) % 10]
+        // Pho Dec 17 (v38) green-but-wrong: in a SEPARATED brake list a
+        // two-digit token is ONE brake target mod 10 — "2-7-4-10-bk" is
+        // brake 2,7,4,0 (10bk = 0bk = ဘူဘရိတ်), never 1bk + 0bk.
+        // Jammed runs keep digit-by-digit ("123bk" = 1,2,3).
+        const bkToks = beforeKw.trim().split(/[\s,.\-\/*~'"•`´]+/).filter((t) => t.length > 0);
+        const targets = (bkToks.length > 0 && bkToks.every((t) => /^\d+$/.test(t)))
+            ? Array.from(new Set(bkToks.flatMap((t) => t.length <= 2
+                ? [parseInt(t, 10) % 10]
+                : t.split('').map(Number))))
             : (dStr ? Array.from(new Set(dStr.split(''))).map(Number) : [1]);
         const setNums = new Set();
         for (const target of targets) {
@@ -233,8 +241,11 @@ export function expandFormula(fullNoText) {
         // in this branch with the keyword mangled — strip rိတ် too and check
         // the remaining text is exactly the break number.
         const bkRest = cleanText.replace(/ဘရိတ်|ဘrိတ်|ရိတ်|rိတ်|ဘ|bk/gi, '').trim();
-        const bkTargets = /^\d{1,2}$/.test(bkRest)
-            ? [String(parseInt(bkRest, 10) % 10)]
+        const bkToks2 = bkRest.split(/[\s,.\-\/*~'"•`´]+/).filter((t) => t.length > 0);
+        const bkTargets = (bkToks2.length > 0 && bkToks2.every((t) => /^\d+$/.test(t)))
+            ? Array.from(new Set(bkToks2.flatMap((t) => t.length <= 2
+                ? [String(parseInt(t, 10) % 10)]
+                : t.split(''))))
             : bkDigits.split('');
         const bkSeen = new Set();
         bkTargets.forEach((dd) => {
@@ -1457,7 +1468,11 @@ function _parseLineRaw(line) {
 // green-but-wrong protection, never silently drop the @0 tail.
 export function parseLine(line) {
     const items = _parseLineRaw(line);
-    if (items.some((it) => !(Number(it.amount) > 0))) return [];
+    // Pho Dec 17 (v38) unknown-formula guard: a line is valid WHOLE or
+    // invalid WHOLE — any item that is not a real 2-digit number with
+    // amount > 0 (unknown formula echoed as a "number", @0 tail) makes
+    // the whole line red. Never guess, never partially enter.
+    if (items.some((it) => !/^\d{2}$/.test(String(it.number)) || !(Number(it.amount) > 0))) return [];
     return items;
 }
 
@@ -1527,7 +1542,7 @@ export function boardLineGroups(text) {
 export function parseBoard(text) {
     const out = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = _parseLineRaw(g.text);
+        const parsed = parseLine(g.text);
         for (const p of parsed) out.push(p);
     }
     return out;
@@ -1540,7 +1555,7 @@ export function parseBoard(text) {
 export function parseBoardWithSource(text) {
     const out = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = _parseLineRaw(g.text);
+        const parsed = parseLine(g.text);
         for (const p of parsed) out.push({ ...p, formula_text: g.text });
     }
     return out;
@@ -1556,7 +1571,7 @@ export function parseBoardReport(text) {
     const items = [];
     const invalidLines = [];
     for (const g of boardLineGroups(text)) {
-        const parsed = _parseLineRaw(g.text);
+        const parsed = parseLine(g.text);
         if (parsed.length > 0) {
             for (const p of parsed) items.push({ ...p, formula_text: g.text, line_idx: g.lineIdxs[0], line_idxs: g.lineIdxs });
         } else {
