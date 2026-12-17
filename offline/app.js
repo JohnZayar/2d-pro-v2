@@ -7,7 +7,7 @@
 import * as db from './lib/db.js';
 import * as pb from './lib/pb.js';
 import * as sync from './lib/sync.js';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v86';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=v87';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -272,7 +272,6 @@ function bindUI() {
 
     // vouchers / overlimit
     $('voucherSession').addEventListener('change', () => { state.voucherSessionId = $('voucherSession').value; renderVouchers(); });
-    $('voucherPerson').addEventListener('change', renderVoucherContent);
     $('homeDailyDate').addEventListener('change', (e) => { _homeDailyDate = e.target.value; renderHomeDaily(); });
     // v27 — per-voucher Total-row buttons (Pho Dec 9 13:31/13:33:
     // under EACH voucher sheet, in the Total row). The buttons are
@@ -984,19 +983,33 @@ function openGeneric(title, html) {
     openModal('modal-generic');
 }
 
-/* ================= LIMIT DIALOG (per-session) ================= */
+/* ================= LIMIT — ONE app-wide value (Pho Dec 17 19:23:
+   "Limiteက Appတခုလုံးဘယ်နေရာမှာပြောင်းပြောင်းအတူတူ") =================
+   Single source of truth: localStorage 'v2_app_limit', mirrored onto every
+   session record on save. Every screen (ledger, ကြီးငယ်, အကျွံ) reads via
+   sessionLimit(), so changing it anywhere changes it everywhere at once.
+   Separate concepts NOT this Limit: per-person hot cap (blocked_limit)
+   and buyer agent-count limit (agent_limit_*). */
+function appLimit() {
+    try {
+        const v = localStorage.getItem('v2_app_limit');
+        if (v !== null) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }
+    } catch (e) {}
+    return null; // never set yet — fall back to the session's stored value
+}
 
 function sessionLimit(s) {
+    const a = appLimit();
+    if (a !== null) return a;
     // v58 (Pho Dec 12): Limit 0 is valid — keep 0 per number, hedge all.
-    // (Was `|| 50000`, which silently turned a typed 0 into 50000.)
     const v = Number(s && s.limit);
     return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 function lastSessionLimit() {
-    // v59 (Pho Dec 12): new session carries forward the most recently
-    // updated session's Limit (state.sessions sorted _updated desc) —
-    // never auto 50000. 0 stays 0; 0 when none ever entered.
+    const a = appLimit();
+    if (a !== null) return a;
+    // v59: new session carries the most recently updated session's Limit.
     const s0 = (state.sessions || [])[0];
     const v = s0 ? Number(s0.limit) || 0 : 0;
     return v > 0 ? v : 0;
@@ -1014,16 +1027,23 @@ async function saveLimit() {
     const s0 = state.sessions.find((x) => x.id === state.activeSessionId);
     // Blank keeps the current Limit (no silent clobber); typed 0 saves 0.
     const v = raw === '' ? sessionLimit(s0) : Math.max(0, Number(raw) || 0);
-    const s = state.sessions.find((x) => x.id === state.activeSessionId);
-    if (s) {
-        s.limit = v;
-        s._updated = Date.now();
-        await updateRecord('sessions', s);
-        await loadSessions();
+    // v87: ONE app-wide Limit — persist the single value and mirror it onto
+    // EVERY session, so no screen/session can show a different Limit.
+    try { localStorage.setItem('v2_app_limit', String(v)); } catch (e) {}
+    for (const s of (state.sessions || [])) {
+        if (Number(s.limit) !== v) {
+            s.limit = v;
+            s._updated = Date.now();
+            await updateRecord('sessions', s);
+        }
     }
+    await loadSessions();
     closeModal('modal-limit');
     showToast('🚫 Limit ' + formatMoney(v) + ' သိမ်းပြီးပြီ');
+    // Refresh every screen that shows/uses Limit, immediately.
     renderLedger();
+    if ($('overContent')) renderOverlimit();
+    if ($('bigsmallList') && window._bsSessionId) openBigSmall(window._bsSessionId);
 }
 
 /* ================= SESSIONS ================= */
@@ -3344,6 +3364,7 @@ async function openRemaining() {
 /* ================= ⚖️ ကြီးငယ် (BIG / SMALL) ================= */
 
 async function openBigSmall(sessionId) {
+    window._bsSessionId = sessionId;
     const s = state.sessions.find((x) => x.id === sessionId);
     const recs = await db.query('lottery_records', 'by_session', sessionId);
     // per-person (including akan bookies), first-appearance order — same as vouchers
@@ -3362,13 +3383,10 @@ async function openBigSmall(sessionId) {
                 ${order.map((k) => `<option value="${escHtml(k)}">${escHtml(voucherPersonLabel(k))}</option>`).join('')}
             </select>
         </div>
-        <div class="over-btnrow" style="margin:0 0 10px">
-            <button class="btn gold" id="bigsmallCopy" type="button">Copy</button>
-            <button class="btn gold" id="bigsmallShare" type="button">Share</button>
-        </div>
         <div id="bigsmallList"></div>`);
     let bsRows = [];
     let bsPerson = 'အားလုံး';
+    let bsSplit = null; // v87 All view halves {limit, ledger:[{n,a}], over:[{n,a}]}
     const renderBigSmall = () => {
         const sel = $('bigsmallPerson').value;
         // v50: အားလုံး = ledger remaining (bettors − akan deducted), same
@@ -3389,25 +3407,98 @@ async function openBigSmall(sessionId) {
             .sort((x, y) => y.a - x.a); // by AMOUNT desc: largest to smallest
         bsRows = rows;
         bsPerson = isAll ? 'အားလုံး' : voucherPersonLabel(sel);
-        $('bigsmallList').innerHTML = rows.length
+        if (isAll) {
+            // v87 (Pho Dec 17 19:22 screenshot): ကြီးငယ် split in 2 halves —
+            // left လည်ဂျာ = kept in ledger up to Limit, right အကျွံ = excess
+            // over Limit. Same net as calcOverlimit (bettors − akan deducted);
+            // ledger + over = net per number. Limit/break is the same number.
+            const limit = sessionLimit(s);
+            const ledger = [], over = [];
+            for (let i = 0; i < 100; i++) {
+                const n = String(i).padStart(2, '0');
+                const net = agg[n] || 0;
+                const kept = net > limit ? limit : net; // negative net stays in ledger
+                const excess = net > limit ? net - limit : 0;
+                ledger.push({ n, a: kept });
+                over.push({ n, a: excess });
+            }
+            bsSplit = { limit, ledger, over };
+            const half = (cls, title, list, act) => {
+                const shown = list.filter((r) => r.a !== 0);
+                const total = shown.reduce((x, r) => x + r.a, 0);
+                // Pho Dec 17 19:24: အကွက်ရေ = တက်ငွေစုစုပေါင်း ÷ Limit
+                // (not a row count). 1 decimal, same as ledger အကွက် box.
+                const boxes = limit ? (total / limit).toFixed(1) : '0';
+                return '<div class="bs-half ' + cls + '">' +
+                    '<div class="bs-half-head">' + title + '</div>' +
+                    '<table><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr>' +
+                    list.map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
+                        (r.a !== 0 ? formatMoney(r.a) : '') + '</td></tr>').join('') +
+                    '</table>' +
+                    '<div class="bs-total">' +
+                    '<div class="bs-trow"><span>TOTAL</span><span>' + formatMoney(total) + '</span></div>' +
+                    '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>' +
+                    '</div>' +
+                    '<div class="bs-actions">' +
+                    '<button type="button" data-bsact="copy-' + act + '">Copy</button>' +
+                    '<button type="button" data-bsact="print-' + act + '">Print</button>' +
+                    '<button type="button" data-bsact="share-' + act + '">Share</button>' +
+                    '</div></div>';
+            };
+            $('bigsmallList').innerHTML =
+                '<div class="muted small" style="text-align:center;margin-bottom:8px"><button type="button" class="vnav-back" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button></div>' +
+                '<div class="bs-split">' + half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
+                half('over', 'အကျွံ', over, 'over') + '</div>';
+            return;
+        }
+        bsSplit = null;
+        $('bigsmallList').innerHTML = (rows.length
             ? rows.map((r) =>
                 `<div class="voucher-row"><span class="v-no">${r.n}</span><span class="v-amt">${formatMoney(r.a)}</span></div>`).join('')
-            : '<div class="muted small">စာရင်း မရှိသေးပါ</div>';
+            : '<div class="muted small">စာရင်း မရှိသေးပါ</div>') +
+            '<div class="over-btnrow" style="margin:10px 0 0">' +
+            '<button class="btn gold" id="bigsmallCopy" type="button">Copy</button>' +
+            '<button class="btn gold" id="bigsmallShare" type="button">Share</button></div>';
+        wireBsCopyShare();
     };
     $('bigsmallPerson').addEventListener('change', renderBigSmall);
-    // v56 (Pho Dec 12): Copy/Share the shown list as-is (All = net remaining,
-    // per-person = stake). Paper format: header + 'number = amount' lines.
+    // v56 (Pho Dec 12): Copy/Share the shown list as-is (per-person = stake).
     const bsText = () => [label ? (s ? sessionLabel(s) : '') : '', bsPerson]
         .filter(Boolean)
         .concat(bsRows.map((r) => r.n + ' = ' + r.a)).join('\n');
-    on('bigsmallCopy', 'click', async () => {
-        if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
-        const ok = await copyTextHelper(bsText());
-        showToast(ok ? '✅ ကြီးငယ် ကူးပြီးပြီ' : '❌ ကူးမရပါ');
-    });
-    on('bigsmallShare', 'click', async () => {
-        if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
-        await shareTextBest(bsText(), '⚖️ ကြီးငယ်');
+    function wireBsCopyShare() {
+        on('bigsmallCopy', 'click', async () => {
+            if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
+            const ok = await copyTextHelper(bsText());
+            showToast(ok ? '✅ ကြီးငယ် ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+        });
+        on('bigsmallShare', 'click', async () => {
+            if (!bsRows.length) { showToast('စာရင်း မရှိသေးပါ'); return; }
+            await shareTextBest(bsText(), '⚖️ ကြီးငယ်');
+        });
+    }
+    // v87: per-half Copy/Print/Share (screenshot bottom icons per half).
+    const bsHalfText = (which) => {
+        if (!bsSplit) return '';
+        const list = bsSplit[which].filter((r) => r.a !== 0);
+        const total = list.reduce((x, r) => x + r.a, 0);
+        return [s ? sessionLabel(s) : '', (which === 'ledger' ? 'လည်ဂျာ' : 'အကျွံ') + ' · Limit ' + bsSplit.limit]
+            .filter(Boolean)
+            .concat(list.map((r) => r.n + ' = ' + r.a))
+            .concat(['TOTAL ' + total, 'အကွက်ရေ ' + (bsSplit.limit ? (total / bsSplit.limit).toFixed(1) : '0')]).join('\n');
+    };
+    on('bigsmallList', 'click', async (e) => {
+        const btn = e && e.target && typeof e.target.closest === 'function'
+            ? e.target.closest('[data-bsact]') : null;
+        if (!btn || !bsSplit) return;
+        const [act, which] = btn.getAttribute('data-bsact').split('-');
+        const text = bsHalfText(which);
+        if (!text) { showToast('စာရင်း မရှိသေးပါ'); return; }
+        if (act === 'copy') {
+            const ok = await copyTextHelper(text);
+            showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+        } else if (act === 'print') printVoucherText(text);
+        else if (act === 'share') await shareTextBest(text, '⚖️ ကြီးငယ်');
     });
     renderBigSmall();
 }
@@ -3600,13 +3691,26 @@ function fillSessionSelect(sel, selectedId) {
 // on every pick change. Only renderVouchers writes it.
 let voucherAkanKeys = {};
 
+/* v87 (Pho Dec 17 19:18): voucher nav in 3 steps, no dropdown, not all
+   expanded at once — person cards (တက်ငွေ/ကော်/ကျန်ငွေ/ဘောက်ချာအရွက်ရေ)
+   -> tap person = NO list -> tap NO = current voucher detail.
+   Commission = that person's own % setting; ကျန်ငွေ = တက်ငွေ − ကော်
+   (mockup canon). Akan orange + bottom, same order as before. */
+let voucherNav = { person: null, batch: null }; // batch = index into person's batches
+
+function voucherCommissionPct(key, label) {
+    let ag = null;
+    if (key && key.startsWith('id:')) ag = (state.agents || []).find((a) => a.id === key.slice(3));
+    if (!ag) ag = (state.agents || []).find((a) => a.name === label);
+    return ag ? (Number(ag.commission) || 0) : 0;
+}
+
 async function renderVouchers() {
     const sessSel = $('voucherSession');
-    if (!state.voucherSessionId || !state.sessions.find((s) => s.id === state.voucherSessionId)) {
+    if (!state.voucherSessionId || !state.sessions.find((x) => x.id === state.voucherSessionId)) {
         state.voucherSessionId = state.activeSessionId;
     }
     fillSessionSelect(sessSel, state.voucherSessionId);
-
     const sid = sessSel.value;
     state.voucherSessionId = sid;
     if (!sid) {
@@ -3614,30 +3718,7 @@ async function renderVouchers() {
         state.lastVoucherText = '';
         return;
     }
-    let recs = await sessionRecordsOrdered(sid);
-
-    const order = [];
-    const seen = {};
-    const akanKeys = {};
-    recs.forEach((r) => {
-        const k = voucherPersonKey(r);
-        if (!seen[k]) { seen[k] = 1; order.push(k); }
-        if (r.record_type === 'akan') akanKeys[k] = true;
-    });
-
-    // v33: bettors A-B-C first (by display label), then akan A-B-C last; akan options orange.
-    const byLabel = (a, b) => nameCmp(voucherPersonLabel(a), voucherPersonLabel(b));
-    const sortedKeys = order.filter((k) => !akanKeys[k]).sort(byLabel)
-        .concat(order.filter((k) => akanKeys[k]).sort(byLabel));
-    const pSel = $('voucherPerson');
-    const prev = pSel.value;
-    pSel.innerHTML = '<option value="__all">အားလုံး</option>' + sortedKeys.map((k) =>
-        `<option value="${escHtml(k)}"${akanKeys[k] ? ' style="color:' + AKAN_ORANGE + '"' : ''}>${akanKeys[k] ? '⬆️ ' : ''}${escHtml(voucherPersonLabel(k))}</option>`).join('');
-    pSel.value = (prev && (prev === '__all' || sortedKeys.includes(prev))) ? prev : '__all';
-    voucherAkanKeys = akanKeys;
-    if (pSel.classList) pSel.classList.toggle('akan-picked', !!akanKeys[pSel.value]);
-
-    renderVoucherContent();
+    await renderVoucherContent();
 }
 
 function sortVoucherGroup(records, formulaText) {
@@ -3686,15 +3767,11 @@ function voucherExpandRow(grp, winNums) {
 
 async function renderVoucherContent() {
     const sid = $('voucherSession').value;
-    const sel = $('voucherPerson').value;
-    // v33: keep the voucher person select orange while an akan is picked.
-    if ($('voucherPerson').classList) $('voucherPerson').classList.toggle('akan-picked', !!voucherAkanKeys[sel]);
     const box = $('voucherContent');
     state.voucherBatchTexts = [];
     if (!sid) { box.innerHTML = ''; state.lastVoucherText = ''; return; }
 
     let recs = await sessionRecordsOrdered(sid);
-    if (sel !== '__all') recs = recs.filter((r) => voucherPersonKey(r) === sel);
     if (!recs.length) {
         box.innerHTML = '<div class="empty">စာရင်း မရှိသေးပါ</div>';
         state.lastVoucherText = '';
@@ -3734,10 +3811,50 @@ async function renderVoucherContent() {
         return { key: k, label: voucherPersonLabel(k), batches, isAkan };
     });
 
-    // On-screen HTML: neat table per batch with per-batch total
+    // v87 nav level 1: person cards. Bettors A-Z first, akan orange last.
+    const byLabel = (a, b) => nameCmp(a.label, b.label);
+    const sortedPlayers = players.filter((p) => !p.isAkan).sort(byLabel)
+        .concat(players.filter((p) => p.isAkan).sort(byLabel));
+    voucherAkanKeys = {};
+    players.forEach((p) => { if (p.isAkan) voucherAkanKeys[p.key] = true; });
+    const cur = sortedPlayers.find((p) => p.key === voucherNav.person) || null;
+    if (!cur) {
+        voucherNav = { person: null, batch: null };
+        box.innerHTML = sortedPlayers.map((p) => {
+            const total = p.batches.reduce((sum, b) => sum + b.items.reduce((x, r) => x + (Number(r.amount) || 0), 0), 0);
+            const pct = voucherCommissionPct(p.key, p.label);
+            const comm = Math.round(total * pct / 100);
+            return '<button type="button" class="vnav-card" data-vnav-person="' + escHtml(p.key) + '">' +
+                '<span class="vnav-head"><span class="vnav-name' + (p.isAkan ? ' akan' : '') + '">' +
+                (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) + (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</span>' +
+                '<span class="vnav-count">ဘောက်ချာ ' + p.batches.length + ' စောင်</span></span>' +
+                '<span class="vnav-nums">' +
+                '<div><small>တက်ငွေ</small><b>' + formatMoney(total) + '</b></div>' +
+                '<div><small>ကော် ' + pct + '%</small><b>' + formatMoney(comm) + '</b></div>' +
+                '<div><small>ကျန်ငွေ</small><b>' + formatMoney(total - comm) + '</b></div>' +
+                '</span></button>';
+        }).join('');
+        state.lastVoucherText = '';
+        return;
+    }
+    // v87 nav level 2: this person's NO list only.
+    if (voucherNav.batch === null || !cur.batches[voucherNav.batch]) {
+        voucherNav.batch = null;
+        box.innerHTML = '<button type="button" class="vnav-back" data-vnav-back="people">‹ လူစာရင်း</button>' +
+            '<div class="v-player-name' + (cur.isAkan ? ' akan' : '') + '">' + (cur.isAkan ? '⬆️ ' : '') + escHtml(cur.label) + '</div>' +
+            cur.batches.map((b, i) => {
+                const bTotal = b.items.reduce((x, r) => x + (Number(r.amount) || 0), 0);
+                return '<button type="button" class="vnav-no" data-vnav-batch="' + i + '"><b>' + escHtml(b.label) + '</b>' +
+                    '<small>' + b.items.length + ' ကွက်</small><span>' + formatMoney(bTotal) + '</span></button>';
+            }).join('');
+        state.lastVoucherText = '';
+        return;
+    }
+    // v87 nav level 3: current voucher detail, one batch only (existing HTML below).
+    const detailPlayers = [{ key: cur.key, label: cur.label, isAkan: cur.isAkan, batches: [cur.batches[voucherNav.batch]] }];
     let vBatchIdx = 0; // v27 — per-batch index for the Total-row action buttons
-    let html = '';
-    players.forEach((p) => {
+    let html = '<button type="button" class="vnav-back" data-vnav-back="batches">‹ ' + escHtml(cur.label) + ' ဘောက်ချာများ</button>';
+    detailPlayers.forEach((p) => {
         html += '<div class="v-player-block"><div class="v-player-name">' +
             (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) +
             (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</div>';
@@ -3791,7 +3908,7 @@ async function renderVoucherContent() {
 
     // Plain text (Pho's format: name → NO X → "55 500" lines → Total per batch)
     const lines = [];
-    players.forEach((p, pi) => {
+    detailPlayers.forEach((p, pi) => {
         if (pi > 0) lines.push('');
         lines.push((p.isAkan ? '⬆️ ' : '') + p.label);
         p.batches.forEach((b, bi) => {
@@ -3909,6 +4026,18 @@ async function shareVoucherBatch(idx) {
 
 function onVoucherContentClick(e) {
     const t = e && e.target;
+    if (t && typeof t.closest === 'function') {
+        const navP = t.closest('[data-vnav-person]');
+        if (navP) { voucherNav = { person: navP.getAttribute('data-vnav-person'), batch: null }; renderVoucherContent(); return; }
+        const navB = t.closest('[data-vnav-batch]');
+        if (navB) { voucherNav.batch = Number(navB.getAttribute('data-vnav-batch')); renderVoucherContent(); return; }
+        const navBack = t.closest('[data-vnav-back]');
+        if (navBack) {
+            if (navBack.getAttribute('data-vnav-back') === 'people') voucherNav = { person: null, batch: null };
+            else voucherNav.batch = null;
+            renderVoucherContent(); return;
+        }
+    }
     const btn = (t && typeof t.closest === 'function') ? t.closest('[data-vact]') : null;
     if (!btn) return;
     const idx = Number(btn.getAttribute('data-bidx'));
@@ -4297,7 +4426,7 @@ async function calcOverlimit(sessionId) {
         const total = agg[n] || 0;
         if (total > limit) over.push({ number: n, total, excess: total - limit });
     }
-    return { limit, over };
+    return { limit, over, agg };
 }
 
 
@@ -4410,6 +4539,8 @@ async function renderOverlimit() {
         return;
     }
     const { limit, over } = await calcOverlimit(sid);
+    const oll = $('overLimitLine');
+    if (oll) oll.innerHTML = '<button type="button" class="vnav-back" style="margin:0" onclick="openLimitDialog()">Limit <b>' + formatMoney(limit) + '</b> ✏️</button>';
 
     if (!over.length) {
         box.innerHTML = '<div class="empty">✅ အကျွံ မရှိပါ</div>';
