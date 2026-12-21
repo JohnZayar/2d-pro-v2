@@ -1295,6 +1295,10 @@ function _parseLineRaw(line) {
     // contains-set, exactly like 1ပါ (a single digit has no reverse).
     // Two-digit operands keep the reverse meaning (12အာ = 12 + 21).
     const isBareDigit = (t) => /^\d$/.test((t || '').trim());
+    // Pho Dec 21 (v44): separated single-digit list + @/r = အပါ sets already
+    // both ways (4.0@5000 = 4ပါ0ပါ 38), never reverse-doubled.
+    const isSingleDigitList = (t) => { const x=(t||'').trim(); return /^[\d\s,.\-\/*]+$/.test(x) && x.split(/[\s,.\-\/*]+/).filter(Boolean).every((v)=>v.length===1); };
+    const isPaOperand = (t) => isBareDigit(t) || isSingleDigitList(t);
 
     // 1) "formula=mainAmt r rAmt"  e.g. "12=500r200"
     // Pho Oct 27 (v18): main amount MUST be 3+ digits (bets are 100/150/250+;
@@ -1304,7 +1308,7 @@ function _parseLineRaw(line) {
     if (m) {
         const expanded = expandFormula(m[1].trim());
         if (expanded.length > 0) {
-            if (isBareDigit(m[1])) pushNums(expanded, parseInt(m[2], 10));
+            if (isPaOperand(m[1])) pushNums(expanded, parseInt(m[2], 10));
             else pushWithReverse(expanded, parseInt(m[2], 10), parseInt(m[3], 10));
             return results;
         }
@@ -1323,7 +1327,7 @@ function _parseLineRaw(line) {
         if (hasR) leftPart = leftPart.slice(0, -1).trim();
         const exp = expandFormula(leftPart);
         if (exp.length > 0 && !isNaN(mainAmt) && mainAmt > 0) {
-            if (hasR && !isBareDigit(leftPart)) pushWithReverse(exp, mainAmt, mainAmt);
+            if (hasR && !isPaOperand(leftPart)) pushWithReverse(exp, mainAmt, mainAmt);
             else pushNums(exp, mainAmt);
             return results;
         }
@@ -1339,7 +1343,7 @@ function _parseLineRaw(line) {
         const mainAmt = parseInt(m[2], 10);
         const rAmt = parseInt(m[3], 10);
         if (exp.length > 0 && mainAmt > 0) {
-            if (isBareDigit(m[1])) pushNums(exp, mainAmt);
+            if (isPaOperand(m[1])) pushNums(exp, mainAmt);
             else pushWithReverse(exp, mainAmt, rAmt);
             return results;
         }
@@ -1386,7 +1390,7 @@ function _parseLineRaw(line) {
         // ("5ထိပ်5000r2000" = 20).
         const isPlainNums = !/ထိပ်|နောက်|ပတ်|ပါ|ဘရိတ်|ရိတ်|ပွင့်|ဘ|ခွေ|ပူး|ပါဝါ|နက္ခတ်|စုံ|မမ|မကပ်|ညီအစ်ကို|bk/i.test(formulaPart);
         if (exp.length > 0 && amt > 0) {
-            if (isPlainNums && !isBareDigit(formulaPart)) {
+            if (isPlainNums && !isPaOperand(formulaPart)) {
                 // Pho Oct 26 Fix 2 (v17: extended to 5+ digit groups):
                 // a trailing 3+ digit group before r is the main amount
                 // ("10-30-50-17-37-57-1500r500" → mains @1500 + reverses @500;
@@ -1436,7 +1440,7 @@ function _parseLineRaw(line) {
         if (hasR) leftPart = leftPart.slice(0, -1).trim();
         const exp = expandFormula(leftPart);
         if (exp.length > 0 && !isNaN(amt) && amt > 0) {
-            if (hasR && !isBareDigit(leftPart)) pushWithReverse(exp, amt, amt);
+            if (hasR && !isPaOperand(leftPart)) pushWithReverse(exp, amt, amt);
             else pushNums(exp, amt);
             return results;
         }
