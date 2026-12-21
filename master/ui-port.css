@@ -1,14 +1,45 @@
-/* ui-port.css — 2D Master Offline v106 redesign port (Pho Dec 21).
-   Separable overlay: app.js / parser / sync untouched. Own colours kept;
-   only layout/sizing of the named surfaces changes. */
+/* ui-port.css v2 — 2D Master Offline v106 redesign port (Pho Dec 21),
+   overlay fix (Master v275 / Agent v211): duplicate entry playerbar
+   hidden, board sheet no longer 100dvh inside the entry page, normal
+   font sizes, ကြီးငယ် panes stack full-width on phone (native 5-col
+   ledger grid was squeezed into a half pane and overlapped).
+   Separable overlay: app.js / parser / sync untouched. Own colours
+   kept; only layout/sizing of the named surfaces changes. */
 /* ---- one-board entry ---- */
-.ui-oneboard{position:static!important;display:block!important;background:transparent!important;padding:0!important}
-.ui-oneboard .sheet,.ui-oneboard .board-card{max-height:none!important;width:100%!important;margin:0!important}
-.ui-oneboard .close-x{display:none!important}
-.ui-oneboard textarea{font-size:20px!important;line-height:1.55!important;min-height:44svh!important;width:100%;box-sizing:border-box}
+/* duplicate entry person/Save bar: board title/person/Save show once.
+   The ⌨ toggle node is MOVED into the board top row by ui-port.js,
+   so hiding this bar does not lose the keyboard toggle. Board Save
+   still saves staged rows (Master saveBoardDirect -> saveEntryBatch,
+   Agent saveBoardDirect -> savePendingBatch). */
+.ui-hide-dup-bar{display:none!important}
 .ui-hide-old-entry{display:none!important}
+#modal-board.ui-oneboard,#boardModal.ui-oneboard,.ui-oneboard{position:static!important;display:block!important;background:transparent!important;padding:0!important;height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;width:100%;box-sizing:border-box}
+/* native sheet/card is height:100dvh + overflow:hidden (full-screen
+   modal) — embedded in the entry page that made a viewport-tall box
+   pushing/covering everything below it. Embedded = natural height. */
+#modal-board.ui-oneboard .sheet,#boardModal.ui-oneboard .board-card,.ui-oneboard .sheet,.ui-oneboard .board-card{height:auto!important;max-height:none!important;min-height:0!important;width:100%!important;margin:0!important;padding:10px!important;overflow:visible!important;box-sizing:border-box;gap:8px}
+.ui-oneboard .close-x{display:none!important}
+#modal-board.ui-oneboard #boardScanSplit,#boardModal.ui-oneboard #boardScanSplit{flex:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
+.ui-oneboard .board-scan-textwrap,.ui-oneboard .board-scan-photowrap{min-height:0;min-width:0;max-height:none}
+/* normal font sizes (was: 20px board text + native h2/labels) */
+.ui-oneboard h2,.ui-oneboard .board-title{font-size:18px!important;line-height:1.35;margin:0 0 6px!important}
+.ui-oneboard label,.ui-oneboard .field-label{font-size:14px!important;line-height:1.4}
+.ui-oneboard textarea{font-size:17px!important;line-height:1.5!important;height:min(38svh,360px)!important;min-height:200px!important;width:100%;box-sizing:border-box}
+.ui-oneboard .board-top-row{display:flex;gap:8px;align-items:stretch;flex-wrap:nowrap}
+.ui-oneboard .board-top-row .entry-player-fieldwrap,.ui-oneboard .board-top-row .board-picker-wrap{flex:1 1 auto;min-width:0;position:relative}
+.ui-oneboard .board-top-row button{font-size:15px!important;min-height:44px;box-sizing:border-box}
+.ui-oneboard .board-top-row .player-select,.ui-oneboard .board-top-row .field-input{width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ui-oneboard .board-save-top{flex:0 0 auto;min-width:0!important;padding:0 14px!important;font-size:15px!important;font-weight:700;white-space:nowrap}
+.ui-oneboard .ui-kb-toggle-moved{flex:0 0 48px;padding:0!important;font-size:18px!important}
+.ui-oneboard .player-panel{z-index:80!important}
+.ui-oneboard .btn-grid button,.ui-oneboard .board-btns button{font-size:14px!important;min-height:44px;min-width:0;white-space:nowrap}
+.ui-oneboard #boardLineCheck,.ui-oneboard #boardPreview{position:static!important;font-size:13.5px!important;line-height:1.5;max-height:min(24svh,196px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+.ui-oneboard #boardScanInfo{position:static!important;font-size:13px!important;max-height:none!important;white-space:normal!important;overflow-wrap:anywhere}
+/* staged table below the board: normal size, never covered */
+#tab-entry .pos-table,#screen-entry .pos-table{font-size:14px;width:100%}
+#tab-entry .footer-bar,#screen-entry .footer-bar{font-size:14px;position:static!important}
 /* big board keyboard (offline v102 sizes: digit 60px, formula 52px,
-   bottom-docked ~344px, may cover board/preview — never shrunk) */
+   bottom-docked, may cover board/preview — never shrunk) */
 .ui-kb{position:sticky;bottom:0;z-index:60;background:var(--bg,#0b1220);padding:4px 0 calc(4px + env(safe-area-inset-bottom))}
 .ui-kb[hidden]{display:none!important}
 .ui-kb-frow{display:flex;gap:4px;align-items:stretch}
@@ -25,21 +56,47 @@
 .ui-vnav button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
 .ui-vcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .ui-vcard{text-align:left;padding:12px;border-radius:10px;border:1px solid #334155;background:#111c30;color:#e2e8f0;min-height:76px}
-.ui-vcard .ui-vname{font-weight:800;font-size:17px;word-break:break-word}
+.ui-vcard .ui-vname{font-weight:800;font-size:16px;word-break:break-word}
 .ui-vcard.ui-akan .ui-vname{color:#fb923c}
 .ui-vcard .ui-vmeta{font-size:13px;opacity:.85;margin-top:6px;line-height:1.5}
 .ui-vlist{display:flex;flex-direction:column;gap:6px}
-.ui-vrow{display:flex;justify-content:space-between;gap:8px;padding:12px;border-radius:8px;border:1px solid #334155;background:#111c30;color:#e2e8f0;font-size:16px;text-align:left}
-/* ---- ကြီးငယ် 2 panes ---- */
-.ui-panes{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
-.ui-pane{min-width:0;border:1px solid #334155;border-radius:10px;padding:8px}
+.ui-vrow{display:flex;justify-content:space-between;gap:8px;padding:12px;border-radius:8px;border:1px solid #334155;background:#111c30;color:#e2e8f0;font-size:15px;text-align:left}
+/* ---- ကြီးငယ် panes: STACK full-width on phone ----
+   Native ledger grid is 5 columns with 18px numbers; in a half pane
+   (~175px at 390px wide) each cell was ~29px and amounts overlapped.
+   Full-width pane = ~66px cells, 00-99 readable. အကျွံ pane sits
+   BELOW လည်ဂျာ on phone (no overlay), beside it only on wide screens. */
+.ui-panes{display:grid;grid-template-columns:1fr;gap:10px;align-items:start;width:100%;box-sizing:border-box}
+@media (min-width:701px){.ui-panes{grid-template-columns:1fr 1fr}}
+.ui-pane{min-width:0;width:100%;box-sizing:border-box;overflow:visible;border:1px solid #334155;border-radius:10px;padding:8px}
 .ui-pane>h3{margin:2px 0 8px;font-size:16px}
 .ui-pane-over>h3{color:#f87171}
 .ui-pane-ledger>h3{color:#4ade80}
-.ui-limit-row{display:flex;align-items:center;gap:6px;margin:6px 0}
-.ui-limit-row input{width:110px;min-height:40px;font-size:17px;border-radius:8px;padding:0 8px}
-.ui-sort-btn{min-height:40px;padding:0 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
-.ui-bs-row{display:flex;justify-content:space-between;padding:7px 8px;border-bottom:1px solid #1e293b;font-size:16px}
+.ui-limit-row{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:15px}
+.ui-limit-row input{width:110px;min-height:40px;font-size:16px;border-radius:8px;padding:0 8px;box-sizing:border-box}
+.ui-sort-btn{min-height:40px;padding:0 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font-size:14px}
+/* native ledger grid inside the (now full-width) pane */
+.ui-pane #ledgerGrid,.ui-pane .bigsmall-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;width:100%;box-sizing:border-box;padding:6px}
+.ui-pane .lcell,.ui-pane .bscell{min-width:0;box-sizing:border-box;padding:6px 1px;overflow:hidden;text-align:center}
+.ui-pane .lcell .n,.ui-pane .bscell .n{font-size:16px;line-height:1.25;display:block}
+.ui-pane .lcell .a,.ui-pane .bscell .a{font-size:11.5px;line-height:1.25;display:block;min-height:14px;overflow-wrap:anywhere}
+.ui-pane .ledger-summary{display:flex;flex-wrap:wrap;gap:8px}
+.ui-pane .sumbox{flex:1 1 120px;min-width:0;box-sizing:border-box}
+.ui-pane .sumbox .val{font-size:14px}
+.ui-pane #ledgerHead .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ui-pane #ledgerHead select{max-width:100%;min-width:0}
+/* အကျွံ pane contents: copy button / selects / chunk pills wrap
+   inside the pane instead of squeezing or overlaying */
+.ui-pane-over .card{width:auto;box-sizing:border-box}
+.ui-pane-over select,.ui-pane-over input{max-width:100%;box-sizing:border-box}
+.ui-pane-over .btn-grid{display:grid;grid-template-columns:1fr;gap:8px}
+.ui-pane-over .btn-grid button{width:100%;min-height:44px;font-size:14px;white-space:normal}
+.ui-pane-over .chunk-row{display:flex;flex-wrap:wrap;gap:6px}
+.ui-pane-over #overContent{overflow-x:auto;max-width:100%}
+.ui-pane-over table{width:100%;font-size:13px}
+.ui-pane-over .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* Agent online ကြီးငယ် list (full-width pane; total/copy not sticky,
+   so nothing overlays the copy button while scrolling) */
+.ui-bs-row{display:flex;justify-content:space-between;padding:7px 8px;border-bottom:1px solid #1e293b;font-size:15px}
 .ui-bs-row .ui-bs-amt{color:#4ade80;font-weight:700}
-.ui-bs-total{position:sticky;bottom:0;background:#111c30;padding:10px 8px;font-weight:800;display:flex;justify-content:space-between}
-@media (max-width:560px){.ui-panes{grid-template-columns:1fr 1fr;gap:5px}.ui-pane{padding:5px}}
+.ui-bs-total{position:static;background:#111c30;padding:10px 8px;font-weight:800;display:flex;justify-content:space-between;margin:6px 0}
