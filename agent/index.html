@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <title>2D Agent Pro v2</title>
 <link rel="stylesheet" href="style.css?v=14">
-<link rel="stylesheet" href="ui-port.css?v=1">
+<link rel="stylesheet" href="ui-port.css?v=2">
 <script>
 // Pho Oct 18: if app.js fails to load (bad connection), show offline screen instead of white page
 window.addEventListener('load', () => {
@@ -688,7 +688,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b>v210</b>
+            <b>v211</b>
         </div>
         <button class="btn-danger-outline" onclick="syncNowManual()">🔄 အခု Sync လုပ်မည်</button>
         <button class="btn-danger-outline" onclick="disconnectAgent()">🚪 ထွက်မည် (unlink)</button>
@@ -700,8 +700,8 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v210"></script>
-<script src="ui-port.js?v=1" defer></script>
+<script type="module" src="app.js?v=v211"></script>
+<script src="ui-port.js?v=2" defer></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
