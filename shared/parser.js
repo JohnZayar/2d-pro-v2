@@ -1061,6 +1061,23 @@ function _parseLineRaw(line) {
         }
     }
 
+    // Pho Dec 21 (v46): plain pair list + r/@ amount, every separator
+    // incl. * (38*23*50r500 = 6/3,000 — trailing 50 is a pair, not money).
+    {
+        const pairR = convertedLine.match(/^(\d{2}(?:[\s,.\-\/*_~:]+\d{2})+)\s*r\s*(\d+)$/i);
+        if (pairR) {
+            const nums = pairR[1].split(/[\s,.\-\/*_~:]+/).filter(Boolean);
+            const amt = parseInt(pairR[2], 10);
+            if (amt > 0) {
+                nums.forEach((n) => {
+                    results.push({ number: n, amount: amt });
+                    const rv = n[1] + n[0];
+                    if (rv !== n) results.push({ number: rv, amount: amt });
+                });
+                return results;
+            }
+        }
+    }
     // Pho Dec 12 (v28): "*" splits COMPLETE bets
     // ("30@2000*40@1000*43@500" = 30,03 @2000 + 40,04 @1000 + 43,34 @500,
     // 6 numbers / 7,000 — was green-wrong 12 @500). Split only when EVERY
@@ -1320,6 +1337,11 @@ function _parseLineRaw(line) {
     // both ways (4.0@5000 = 4ပါ0ပါ 38), never reverse-doubled.
     const isSingleDigitList = (t) => { const x=(t||'').trim(); return /^[\d\s,.\-\/*]+$/.test(x) && x.split(/[\s,.\-\/*]+/).filter(Boolean).every((v)=>v.length===1); };
     const isPaOperand = (t) => isBareDigit(t) || isSingleDigitList(t);
+    // Pho Dec 21 (v46): a trailing 2-digit 50 in a plain pair list is the
+    // pair 50, never the straight amount (38-23-20-69-40-50r500 = 12/6,000;
+    // was 10/2,750 reading 50 as straight money). Explicit amount markers
+    // after the list keep money meaning (38-23-50=50r500 = 6/1,650).
+    const isPlainPairList = (t) => { const x=(t||'').trim(); return /^[\d\s,.\-\/*_~:]+$/.test(x) && x.split(/[\s,.\-\/*_~:]+/).filter(Boolean).every((v)=>v.length===2); };
 
     // 1) "formula=mainAmt r rAmt"  e.g. "12=500r200"
     // Pho Oct 27 (v18): main amount MUST be 3+ digits (bets are 100/150/250+;
@@ -1329,7 +1351,8 @@ function _parseLineRaw(line) {
     if (m) {
         const expanded = expandFormula(m[1].trim());
         if (expanded.length > 0) {
-            if (isPaOperand(m[1])) pushNums(expanded, parseInt(m[2], 10));
+            if (m[2] === '50' && isPlainPairList(m[1]) && !/(?:^|[\s,.\-\/*_~:])50$/.test(m[1].trim())) pushWithReverse([...expanded, '50'], parseInt(m[3], 10), parseInt(m[3], 10));
+            else if (isPaOperand(m[1])) pushNums(expanded, parseInt(m[2], 10));
             else pushWithReverse(expanded, parseInt(m[2], 10), parseInt(m[3], 10));
             return results;
         }
@@ -1364,7 +1387,8 @@ function _parseLineRaw(line) {
         const mainAmt = parseInt(m[2], 10);
         const rAmt = parseInt(m[3], 10);
         if (exp.length > 0 && mainAmt > 0) {
-            if (isPaOperand(m[1])) pushNums(exp, mainAmt);
+            if (m[2] === '50' && isPlainPairList(m[1]) && !/(?:^|[\s,.\-\/*_~:])50$/.test(m[1].trim())) pushWithReverse([...exp, '50'], rAmt, rAmt);
+            else if (isPaOperand(m[1])) pushNums(exp, mainAmt);
             else pushWithReverse(exp, mainAmt, rAmt);
             return results;
         }
@@ -1418,7 +1442,7 @@ function _parseLineRaw(line) {
                 // "76-20000r15000" → 76 @20000 + 67 @15000).
                 // A 2-digit tail stays a number ("12-34r500" unchanged).
                 const peel = formulaPart.match(/^(.*)[\s,\-\/\*]+(\d{3,}|50)$/);
-                if (peel && peel[1].trim()) {
+                if (peel && peel[1].trim() && !(peel[2] === '50' && isPlainPairList(peel[1]))) {
                     const mains = expandFormula(peel[1].trim());
                     const mainAmt = parseInt(peel[2], 10);
                     if (mains.length > 0) {
