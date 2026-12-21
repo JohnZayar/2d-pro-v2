@@ -1,0 +1,45 @@
+/* ui-port.css — 2D Master Offline v106 redesign port (Pho Dec 21).
+   Separable overlay: app.js / parser / sync untouched. Own colours kept;
+   only layout/sizing of the named surfaces changes. */
+/* ---- one-board entry ---- */
+.ui-oneboard{position:static!important;display:block!important;background:transparent!important;padding:0!important}
+.ui-oneboard .sheet,.ui-oneboard .board-card{max-height:none!important;width:100%!important;margin:0!important}
+.ui-oneboard .close-x{display:none!important}
+.ui-oneboard textarea{font-size:20px!important;line-height:1.55!important;min-height:44svh!important;width:100%;box-sizing:border-box}
+.ui-hide-old-entry{display:none!important}
+/* big board keyboard (offline v102 sizes: digit 60px, formula 52px,
+   bottom-docked ~344px, may cover board/preview — never shrunk) */
+.ui-kb{position:sticky;bottom:0;z-index:60;background:var(--bg,#0b1220);padding:4px 0 calc(4px + env(safe-area-inset-bottom))}
+.ui-kb[hidden]{display:none!important}
+.ui-kb-frow{display:flex;gap:4px;align-items:stretch}
+.ui-kb-fscroll{display:flex;gap:4px;overflow-x:auto;flex:1;padding-bottom:2px}
+.ui-kb .fkey{flex:0 0 auto;min-height:52px;padding:0 14px;font-size:16px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
+.ui-kb .fkey-r{color:#f87171;font-weight:800}
+.ui-kb-bsp{flex:0 0 56px;min-height:52px;font-size:20px;border-radius:8px;border:1px solid #334155;background:#334155;color:#fff}
+.ui-kb-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}
+.ui-kb-grid button{min-height:60px;font-size:22px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
+.ui-kb-grid .ui-sym{background:#0f3b2e}
+.ui-kb-grid .ui-space{font-size:15px}
+/* ---- voucher 3-step ---- */
+.ui-vnav{display:flex;align-items:center;gap:8px;margin:8px 0}
+.ui-vnav button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
+.ui-vcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.ui-vcard{text-align:left;padding:12px;border-radius:10px;border:1px solid #334155;background:#111c30;color:#e2e8f0;min-height:76px}
+.ui-vcard .ui-vname{font-weight:800;font-size:17px;word-break:break-word}
+.ui-vcard.ui-akan .ui-vname{color:#fb923c}
+.ui-vcard .ui-vmeta{font-size:13px;opacity:.85;margin-top:6px;line-height:1.5}
+.ui-vlist{display:flex;flex-direction:column;gap:6px}
+.ui-vrow{display:flex;justify-content:space-between;gap:8px;padding:12px;border-radius:8px;border:1px solid #334155;background:#111c30;color:#e2e8f0;font-size:16px;text-align:left}
+/* ---- ကြီးငယ် 2 panes ---- */
+.ui-panes{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+.ui-pane{min-width:0;border:1px solid #334155;border-radius:10px;padding:8px}
+.ui-pane>h3{margin:2px 0 8px;font-size:16px}
+.ui-pane-over>h3{color:#f87171}
+.ui-pane-ledger>h3{color:#4ade80}
+.ui-limit-row{display:flex;align-items:center;gap:6px;margin:6px 0}
+.ui-limit-row input{width:110px;min-height:40px;font-size:17px;border-radius:8px;padding:0 8px}
+.ui-sort-btn{min-height:40px;padding:0 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
+.ui-bs-row{display:flex;justify-content:space-between;padding:7px 8px;border-bottom:1px solid #1e293b;font-size:16px}
+.ui-bs-row .ui-bs-amt{color:#4ade80;font-weight:700}
+.ui-bs-total{position:sticky;bottom:0;background:#111c30;padding:10px 8px;font-weight:800;display:flex;justify-content:space-between}
+@media (max-width:560px){.ui-panes{grid-template-columns:1fr 1fr;gap:5px}.ui-pane{padding:5px}}
