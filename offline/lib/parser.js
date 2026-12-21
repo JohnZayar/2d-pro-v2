@@ -1688,7 +1688,39 @@ function _hasUnknownForm(line, items) {
     return false;
 }
 
+/** Pho Dec 21 (parser v42): ကပ် cross form.
+ * "<digits> ကို <digits> ဒဲ့ကပ် <amount>" = every first-group digit
+ * paired direct with every second-group digit, amount each
+ * ("6724538 ကို 0981567 ဒဲ့ကပ် 7500" = 7x7 = 49 kwet).
+ * "အာကပ်" = အသွားအပြန်: the cross pairs PLUS their reverses
+ * (second x first), so 2 x |A| x |B| kwet. Duplicates are NEVER
+ * merged: a repeated digit in either group repeats its pairs, and
+ * a double (aa) under အာကပ် appears in both directions.
+ * Returns null when the line is not this form; a malformed ကပ် line
+ * (bad amount) returns [] = red whole, never guessed. Bare "ကပ်"
+ * without ဒဲ့/အာ does not exist and stays red. */
+function _parseKap(line) {
+    let s = applyCustomRules((line || '').trim());
+    if (!s.includes('ကပ်')) return null;
+    s = _normWordAmounts(convertMyanmarNumbers(s));
+    const m = s.match(/^(\d+)\s*ကို\s*(\d+)\s*(ဒဲ့\s*ကပ်|အာ\s*ကပ်)\s*[=\s\-]*(\d+)\s*[\s.]*$/);
+    if (!m) return [];
+    const amt = parseInt(m[4], 10);
+    if (!(amt > 0 && amt % 50 === 0 && (m[4].length >= 3 || amt === 50))) return [];
+    const results = [];
+    const both = m[3].startsWith('အာ');
+    // အာကပ် order is pairs-adjacent: each cross pair then its reverse.
+    for (const a of m[1]) for (const b of m[2]) {
+        results.push({ number: a + b, amount: amt });
+        if (both) results.push({ number: b + a, amount: amt });
+    }
+    return results;
+}
+
 export function parseLine(line) {
+    // Pho Dec 21 (parser v42): ဒဲ့ကပ်/အာကပ် cross form (exact shape only).
+    const kap = _parseKap(line);
+    if (kap) return kap;
     // Pho Dec 17 23:41 (v39): separated single digit in a pair list
     // is a typo — whole line red, never အပါ, never partially entered.
     if (_hasSeparatedSingleDigitPair(line)) return [];
