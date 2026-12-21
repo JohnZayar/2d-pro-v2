@@ -34,7 +34,7 @@
  */
 
 import * as db from './lib/db.js?v=23';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=61';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from './lib/parser.js?v=62';
 import { uid, formatMoney, formatDateStr, getWeekMonday, showToast, escHtml, debounce } from './lib/utils.js?v=23';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.61';
+const APP_VERSION = '1.0.62';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
