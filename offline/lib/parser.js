@@ -533,7 +533,7 @@ function splitCombinedFormula(line) {
  * "R.100" / အာ20000. An amount-less list is plain 2-digit groups only,
  * separated by - , . / * = _ space ~ ' " etc. */
 function _mlNorm(l) {
-    return _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim())))).replace(/[~'"•`´]/g, ',');
+    return _normWordAmounts(_normKhwe(_normR(convertMyanmarNumbers((l || '').trim()).replace(/(?:အကုန်|အားလုံး)/g, 'all ')))).replace(/[~'"•`´]/g, ',');
 }
 function _mlAmountSpec(l) {
     const n = _mlNorm(l);
@@ -542,7 +542,13 @@ function _mlAmountSpec(l) {
         const amt = parseInt(m[1], 10);
         return amt > 0 ? { amt, rev: true } : null;
     }
-    m = n.match(/^(\d+)$/);
+    // Pho Dec 21 (v41): "All/အကုန်/အားလုံး (ဒဲ့) 7500(စီ)" amount
+    // line = straight amount for the amount-less list above (each).
+    m = n.match(/^(all|အကုန်|အားလုံး)?\s*(ဒဲ့\s*)?(\d+)\s*(စီ)?[\s.]*$/i);
+    if (m && (m[1] || m[2]) && m[3].length >= 3 && parseInt(m[3], 10) % 50 === 0) {
+        return { amt: parseInt(m[3], 10), rev: false, all: true };
+    }
+    m = n.match(/^(\d+)[\s.]*$/);
     if (m && m[1].length >= 3 && parseInt(m[1], 10) % 50 === 0) {
         return { amt: parseInt(m[1], 10), rev: false };
     }
@@ -577,6 +583,8 @@ function _parseLineRaw(line) {
     const results = [];
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
+    // Pho Dec 21 (v41): same-line trailing "All ဒဲ့ 7500" = straight amount.
+    cleanLine = cleanLine.replace(/[\s.]+(?:all|အကုန်|အားလုံး)\s*(?:ဒဲ့\s*)?(\d{3,})\s*(?:စီ)?[\s.]*$/i, ' =$1');
 
     // Pho Dec 12 (v27) + Dec 15 (v35): a logical line may span physical
     // lines (boardLineGroups joins them with '\n'):
@@ -1638,11 +1646,11 @@ function _hasUnknownForm(line, items) {
     const KW = ['ထိုင်းနက္ခတ်', 'ထိုင်းပါဝါ', 'အပူးထည့်ပါ', 'အပူးပါ', 'ပူးပါ', 'အပူးယူ',
         'ညီအစ်ကို', 'နက္ခတ်', 'အပူးစုံ', 'ပူးစုံ', 'အပူး', 'ပူး', 'ပါဝါ', 'စုံစုံ', 'စုံမ', 'မစုံ', 'မမ',
         'ထိပ်', 'နောက်', 'အပတ်', 'ပတ်', 'အပါ', 'ပါ', 'ဘရိတ်', 'ပွင့်',
-        'အခွေပူး', 'ခွေပူး', 'အခွေ', 'ခွေ', 'စုံကပ်', 'မကပ်', 'ဒဲ့', 'ကွက်', 'မှ', 'ထိ', 'စီ', 'အာ'];
+        'အခွေပူး', 'ခွေပူး', 'အခွေ', 'ခွေ', 'စုံကပ်', 'မကပ်', 'အကုန်', 'အားလုံး', 'ဒဲ့', 'ကွက်', 'မှ', 'ထိ', 'စီ', 'အာ'];
     // unknown word anywhere (Latin or Myanmar) -> red
     let t = s;
     for (const k of KW) t = t.split(k).join(' ');
-    t = t.replace(/\bbk\b/gi, ' ').replace(/(\d)bk/gi, '$1 ').replace(/[rRdD](?=[\s=\-\.]*(?:\d|$))/g, ' ')
+    t = t.replace(/\ball\b/gi, ' ').replace(/\bbk\b/gi, ' ').replace(/(\d)bk/gi, '$1 ').replace(/[rRdD](?=[\s=\-\.]*(?:\d|$))/g, ' ')
         .replace(/(^|[\s\/*=\-])[rRdD](?=[\s=\-]*\d)/g, '$1 ');
     if (/[A-Za-z\u1000-\u109f]/.test(t)) return true;
     // double reverse marker / trailing @ or အာ (trailing r is canon)
@@ -1716,13 +1724,13 @@ export function boardLineGroups(text) {
         const prevAdjacent = prev && prev.lineIdxs[prev.lineIdxs.length - 1] === i - 1;
         const spec = _mlAmountSpec(line);
         const isList = !spec && !!_mlListNums([line]);
-        if (prevAdjacent && isList && (prev.kind === 'pending' || prev.kind === 'amountFirst' || prev.kind === 'list')) {
+        if (isList && prev && (prev.kind === 'pending' || prev.kind === 'amountFirst' || prev.kind === 'list')) {
             if (prev.kind === 'pending') { prev.kind = 'amountFirst'; prev.rev = prev.pendingRev; }
             prev.text += '\n' + line.trim();
             prev.lineIdxs.push(i);
             continue;
         }
-        if (prevAdjacent && spec) {
+        if (spec && prev && prev.kind === 'list' && (prevAdjacent || spec.all || !spec.rev)) {
             // Amount/R line after an amount-less list completes it; bare R
             // after a complete head is its reverse amount (v27, kept);
             // bare R after a straight amount-first list likewise.
