@@ -5,7 +5,7 @@
  */
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=45';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=46';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
