@@ -1701,15 +1701,21 @@ function _hasUnknownForm(line, items) {
  * paired direct with every second-group digit, amount each
  * ("6724538 ကို 0981567 ဒဲ့ကပ် 7500" = 7x7 = 49 kwet).
  * "အာကပ်" = အသွားအပြန်: the cross pairs PLUS their reverses
- * (second x first), so 2 x |A| x |B| kwet. Duplicates are NEVER
- * merged: a repeated digit in either group repeats its pairs, and
- * a double (aa) under အာကပ် appears in both directions.
+ * (second x first). Pho Dec 21 (parser v43) canon:
+ * "12 ကို 23 အာကပ်" = 12r 13r 22 23r = 7 kwet — a double (aa)
+ * appears ONCE only, its reverse is itself and is not added again.
+ * Duplicates are otherwise NEVER merged: a repeated digit in
+ * either group repeats its pairs.
  * Returns null when the line is not this form; a malformed ကပ် line
  * (bad amount) returns [] = red whole, never guessed. Bare "ကပ်"
  * without ဒဲ့/အာ does not exist and stays red. */
 function _parseKap(line) {
     let s = applyCustomRules((line || '').trim());
     if (!s.includes('ကပ်')) return null;
+    // v43 regression fix: old စုံကပ်/မကပ် forms are NOT this cross form —
+    // let the old parser handle them (v42 wrongly made them red).
+    if ((s.includes('စုံကပ်') || s.includes('မကပ်'))
+        && !s.includes('ဒဲ့') && !s.includes('အာကပ်') && !s.includes('ကို')) return null;
     s = _normWordAmounts(convertMyanmarNumbers(s));
     const m = s.match(/^(\d+)\s*ကို\s*(\d+)\s*(ဒဲ့\s*ကပ်|အာ\s*ကပ်)\s*[=\s\-]*(\d+)\s*[\s.]*$/);
     if (!m) return [];
@@ -1720,7 +1726,7 @@ function _parseKap(line) {
     // အာကပ် order is pairs-adjacent: each cross pair then its reverse.
     for (const a of m[1]) for (const b of m[2]) {
         results.push({ number: a + b, amount: amt });
-        if (both) results.push({ number: b + a, amount: amt });
+        if (both && a !== b) results.push({ number: b + a, amount: amt });
     }
     return results;
 }
