@@ -1,4 +1,4 @@
-/* ui-port.js — 2D Master Offline v106 redesign ported to Master online /
+/* ui-port.js v2 — 2D Master Offline v106 redesign ported to Master online /
  * Agent online / Agent Offline (Pho approved Dec 21 2026).
  *
  * SEPARABLE BY DESIGN: this file + ui-port.css are the whole port.
@@ -216,6 +216,21 @@
     var anchor = entry.querySelector('.entry-playerbar') || entry.firstElementChild;
     if (anchor && anchor.nextSibling) entry.insertBefore(modal, anchor.nextSibling);
     else entry.appendChild(modal);
+    /* FIX v2 (Pho screenshot): the entry playerbar (person + Save)
+       stayed visible above the embedded board (its own title/person/
+       Save) = duplicate person/Save. Hide the whole duplicate bar;
+       move the ⌨ toggle into the board top row first so the board
+       keyboard stays reachable. Board Save still saves staged rows
+       (Master: saveBoardDirect->saveEntryBatch; Agent:
+       saveBoardDirect->savePendingBatch), so no Save path is lost. */
+    var toggle0 = $('entryKbToggle');
+    var topRow = modal.querySelector('.board-top-row');
+    if (toggle0 && topRow) { toggle0.classList.add('ui-kb-toggle-moved'); topRow.appendChild(toggle0); }
+    var dupBar = entry.querySelector('.entry-playerbar');
+    if (dupBar) dupBar.classList.add('ui-hide-dup-bar');
+    /* Agent entry-only new-person row duplicates the board's own */
+    var dupNew = $('newPlayerInline');
+    if (dupNew) dupNew.classList.add('ui-hide-old-entry');
     buildKeyboard();
     if (kb) modal.appendChild(kb);
     /* old box keypad is replaced by the board keyboard */
@@ -559,5 +574,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-  window.__uiPort = { app: APP, keys: keys, version: 1 };
+  window.__uiPort = { app: APP, keys: keys, version: 2 };
 })();
