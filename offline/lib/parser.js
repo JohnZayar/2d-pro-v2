@@ -109,6 +109,16 @@
  * line breaks the group. Bare amount = 3+ digits, multiple of 50.
  * A bare amount after a complete bet is never swallowed (total stays
  * red); bare R after a complete head keeps its reverse-amount meaning.
+ * Dec 21 2026 (v45, Pho audit): dropped/invented money is RED whole —
+ * set/symmetric formula + r-amount (ပါဝါ500r200, Pho: ပါဝါ no အာ,
+ * 10 kwet only), formula=money=money, jammed set pairs, digitless
+ * ပတ်/ခွေပူး/segment, slash part dropped, non-canon range, single-digit
+ * typo bypass (4.45/5000), trailing bare money, =money=money r-chain,
+ * jammed amount+digits+formula, dot-jammed pair+amount, amount-first
+ * pair, All with r/bad amount, leading digit before set, doubled set,
+ * sub-50 r/keyword money. Fixed: 5ဘရိတ်500=200 = 5bk500=200 (20/7000),
+ * 45=1သောင်း5ထောင် = 15000, separated duplicates never merged
+ * (5.5ထိပ်500 = 20, 5.5ပါ500 = 38, 2-2bk500 = 20).
  * Use as ES6 module:  import { parseBoard } from './parser.js'
  */
 
@@ -141,6 +151,9 @@ function _normR(s) {
  * so word amounts work everywhere a numeric amount works. */
 function _normWordAmounts(s) {
     return s
+        // Pho Dec 21 (v45): 1သောင်း5ထောင် = 15000 (sum), never jammed 100005000.
+        .replace(/(\d+(?:\.\d+)?)\s*သောင်း\s*(\d+(?:\.\d+)?)\s*ထောင်/g,
+            (m0, a, b) => String(Math.round(parseFloat(a) * 10000 + parseFloat(b) * 1000)))
         .replace(/(\d+(?:\.\d+)?)\s*သောင်း/g, (m0, n) => String(Math.round(parseFloat(n) * 10000)))
         .replace(/(\d+(?:\.\d+)?)\s*ထောင်/g, (m0, n) => String(Math.round(parseFloat(n) * 1000)))
         .replace(/(\d+)\s*စီ/g, '$1');
@@ -185,6 +198,15 @@ function sepRegex() {
  * Expand a formula text into a list of 2-digit number strings.
  * E.g. expandFormula('6ထိပ်') -> ['60','61',...,'69']
  */
+/* Pho Dec 21 (v45): separated duplicate digits are duplicate bets, never
+ * merged (5.5ထိပ်500 = 20, 5.5ပါ500 = 38). A jammed run keeps the old
+ * digit-set reading (758ထိပ်, 90.5နောက် = digits 9,0,5). */
+function _formulaDigits(text) {
+    const toks = (text || '').trim().split(/[\s,.\-\/*~'"•`´]+/).filter((t) => t.length > 0);
+    if (toks.length > 1 && toks.every((t) => /^\d$/.test(t))) return toks;
+    const d = (text || '').replace(/[^\d]/g, '');
+    return d ? Array.from(new Set(d.split(''))) : [];
+}
 export function expandFormula(fullNoText) {
     const generatedNums = [];
     let cleanText = _normKhwe(_normR(convertMyanmarNumbers(fullNoText).trim().normalize('NFC'))).replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်').replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Nov 6: နတ်ခတ် = နက္ခတ်; Dec 11 (v25): ညီကို = ညီအစ်ကို
@@ -204,22 +226,22 @@ export function expandFormula(fullNoText) {
         // brake 2,7,4,0 (10bk = 0bk = ဘူဘရိတ်), never 1bk + 0bk.
         // Jammed runs keep digit-by-digit ("123bk" = 1,2,3).
         const bkToks = beforeKw.trim().split(/[\s,.\-\/*~'"•`´]+/).filter((t) => t.length > 0);
+        // v45: separated duplicate targets repeat (2-2bk500 = 20); a single
+        // jammed run keeps digit-set dedup (112bk = 1bk+2bk).
         const targets = (bkToks.length > 0 && bkToks.every((t) => /^\d+$/.test(t)))
-            ? Array.from(new Set(bkToks.flatMap((t) => t.length <= 2
-                ? [parseInt(t, 10) % 10]
-                : t.split('').map(Number))))
+            ? (bkToks.length === 1 && bkToks[0].length >= 3
+                ? Array.from(new Set(bkToks[0].split(''))).map(Number)
+                : bkToks.flatMap((t) => t.length <= 2
+                    ? [parseInt(t, 10) % 10]
+                    : t.split('').map(Number)))
             : (dStr ? Array.from(new Set(dStr.split(''))).map(Number) : [1]);
-        const setNums = new Set();
         for (const target of targets) {
             for (let d1 = 0; d1 <= 9; d1++) {
                 for (let d2 = 0; d2 <= 9; d2++) {
-                    if ((d1 + d2) % 10 === target) {
-                        setNums.add(`${d1}${d2}`);
-                    }
+                    if ((d1 + d2) % 10 === target) generatedNums.push(`${d1}${d2}`);
                 }
             }
         }
-        setNums.forEach((nn) => generatedNums.push(nn));
     } else if (cleanText.includes('ခွေ') && cleanText.includes('ပူး')) {
         // ခွေပူး / အခွေအပူး — permutations WITH doubles (25 nums)
         // Digits only from BEFORE the formula keyword (exclude amount)
@@ -255,19 +277,17 @@ export function expandFormula(fullNoText) {
         const bkRest = cleanText.replace(/ဘရိတ်|ဘrိတ်|ရိတ်|rိတ်|ဘ|bk/gi, '').trim();
         const bkToks2 = bkRest.split(/[\s,.\-\/*~'"•`´]+/).filter((t) => t.length > 0);
         const bkTargets = (bkToks2.length > 0 && bkToks2.every((t) => /^\d+$/.test(t)))
-            ? Array.from(new Set(bkToks2.flatMap((t) => t.length <= 2
-                ? [String(parseInt(t, 10) % 10)]
-                : t.split(''))))
+            ? (bkToks2.length === 1 && bkToks2[0].length >= 3
+                ? Array.from(new Set(bkToks2[0].split('')))
+                : bkToks2.flatMap((t) => t.length <= 2
+                    ? [String(parseInt(t, 10) % 10)]
+                    : t.split('')))
             : bkDigits.split('');
-        const bkSeen = new Set();
         bkTargets.forEach((dd) => {
             const bTarget = parseInt(dd, 10);
             for (let i = 0; i <= 9; i++) {
                 for (let j = 0; j <= 9; j++) {
-                    if ((i + j) % 10 === bTarget) {
-                        const bn = `${i}${j}`;
-                        if (!bkSeen.has(bn)) { bkSeen.add(bn); generatedNums.push(bn); }
-                    }
+                    if ((i + j) % 10 === bTarget) generatedNums.push(`${i}${j}`);
                 }
             }
         });
@@ -305,31 +325,21 @@ export function expandFormula(fullNoText) {
     } else if (cleanText.includes('ထိပ်')) {
         // Multi-digit: 758ထိပ် -> 7ထိပ် + 5ထိပ် + 8ထိပ် (each digit separate, Pho Oct 17)
         const dPartH = cleanText.replace(/ထိပ်/g, '').trim();
-        const dStrH = dPartH.replace(/[^\d]/g, '');
-        const dListH = dStrH ? Array.from(new Set(dStrH.split(''))) : ['5'];
-        const seenH = new Set();
+        const dListH = _formulaDigits(dPartH).length ? _formulaDigits(dPartH) : ['5'];
         dListH.forEach((d) => {
-            for (let i = 0; i <= 9; i++) {
-                const nn = `${d}${i}`;
-                if (!seenH.has(nn)) { seenH.add(nn); generatedNums.push(nn); }
-            }
+            for (let i = 0; i <= 9; i++) generatedNums.push(`${d}${i}`);
         });
     } else if (cleanText.includes('နောက်')) {
         // Multi-digit: 758နောက် -> 7နောက် + 5နောက် + 8နောက် (each digit separate, Pho Oct 17)
         const dPartN = cleanText.replace(/နောက်/g, '').trim();
-        const dStrN = dPartN.replace(/[^\d]/g, '');
-        const dListN = dStrN ? Array.from(new Set(dStrN.split(''))) : ['5'];
-        const seenN = new Set();
+        const dListN = _formulaDigits(dPartN).length ? _formulaDigits(dPartN) : ['5'];
         dListN.forEach((d) => {
-            for (let i = 0; i <= 9; i++) {
-                const nn = `${i}${d}`;
-                if (!seenN.has(nn)) { seenN.add(nn); generatedNums.push(nn); }
-            }
+            for (let i = 0; i <= 9; i++) generatedNums.push(`${i}${d}`);
         });
     } else if (cleanText.includes('ပတ်')) {
         // Multi-digit: "567ပတ်" = (5ပတ် 6ပတ် 7ပတ်) → 19×3=57, same as ပါ/အပါ (Pho)
-        const dStr = cleanText.replace(/အပတ်|ပတ်/g, '').replace(/[^\d]/g, '');
-        const digits = dStr ? Array.from(new Set(dStr.split(''))) : ['5'];
+        const digits = _formulaDigits(cleanText.replace(/အပတ်|ပတ်/g, '')).length
+            ? _formulaDigits(cleanText.replace(/အပတ်|ပတ်/g, '')) : ['5'];
         for (const d of digits) {
             const seen = new Set();
             for (let i = 0; i <= 9; i++) {
@@ -346,8 +356,8 @@ export function expandFormula(fullNoText) {
     } else if (cleanText.includes('အပါ') || cleanText.includes('အပတ်') || cleanText.includes('ပါ')) {
         // Multi-digit: "567ပါ" = (5ပါ 6ပါ 7ပါ) → 19×3=57, overlaps counted multiple times (Pho)
         // Within each digit: dedup (55 once). Across digits: keep duplicates (56 in both 5ပါ and 6ပါ).
-        const dStr = cleanText.replace(/အပါ|အပတ်|ပါ/g, '').replace(/[^\d]/g, '');
-        const digits = dStr ? Array.from(new Set(dStr.split(''))) : ['5'];
+        const digits = _formulaDigits(cleanText.replace(/အပါ|အပတ်|ပါ/g, '')).length
+            ? _formulaDigits(cleanText.replace(/အပါ|အပတ်|ပါ/g, '')) : ['5'];
         for (const d of digits) {
             const seen = new Set();
             for (let i = 0; i <= 9; i++) {
@@ -391,8 +401,7 @@ export function expandFormula(fullNoText) {
         // Digits come from BEFORE the keyword only (amount excluded), so a
         // bare "စုံကပ်1000" yields nothing — bare forms do NOT exist.
         const beforeKw = cleanText.split(/စုံကပ်/)[0];
-        const dStr = beforeKw.replace(/[^\d]/g, '');
-        const digits = dStr ? Array.from(new Set(dStr.split(''))) : [];
+        const digits = _formulaDigits(beforeKw);
         for (const d of digits) {
             for (const e of ['0', '2', '4', '6', '8']) generatedNums.push(`${d}${e}`);
             for (const e of ['0', '2', '4', '6', '8']) generatedNums.push(`${e}${d}`);
@@ -402,8 +411,7 @@ export function expandFormula(fullNoText) {
         // both orders (10 lines, overlaps kept — 1မကပ် has 11 twice).
         // Bare မကပ် does NOT exist (digits from before the keyword only).
         const beforeKw = cleanText.split(/မကပ်/)[0];
-        const dStr = beforeKw.replace(/[^\d]/g, '');
-        const digits = dStr ? Array.from(new Set(dStr.split(''))) : [];
+        const digits = _formulaDigits(beforeKw);
         for (const d of digits) {
             for (const o of ['1', '3', '5', '7', '9']) generatedNums.push(`${d}${o}`);
             for (const o of ['1', '3', '5', '7', '9']) generatedNums.push(`${o}${d}`);
@@ -450,17 +458,18 @@ export function expandReverseFormula(formulaText) {
     const pushRev = (x) => { if (!revSeen.has(x)) { revSeen.add(x); rev.push(x); } };
 
     if (ct.includes('ထိပ်')) {
-        // Multi-digit: each digit separate (Pho Oct 17)
-        const dStr = ct.replace(/ထိပ်/g, '').replace(/[^\d]/g, '');
-        const dList = dStr ? Array.from(new Set(dStr.split(''))) : ['5'];
+        // Multi-digit: each digit separate (Pho Oct 17); separated
+        // duplicates repeat (v45, 5.5ထိပ်500r200 reverse set twice).
+        const dList = _formulaDigits(ct.replace(/ထိပ်/g, '')).length
+            ? _formulaDigits(ct.replace(/ထိပ်/g, '')) : ['5'];
         dList.forEach((d) => {
-            for (let i = 0; i <= 9; i++) pushRev(`${i}${d}`);
+            for (let i = 0; i <= 9; i++) rev.push(`${i}${d}`);
         });
     } else if (ct.includes('နောက်')) {
-        const dStr = ct.replace(/နောက်/g, '').replace(/[^\d]/g, '');
-        const dList = dStr ? Array.from(new Set(dStr.split(''))) : ['5'];
+        const dList = _formulaDigits(ct.replace(/နောက်/g, '')).length
+            ? _formulaDigits(ct.replace(/နောက်/g, '')) : ['5'];
         dList.forEach((d) => {
-            for (let i = 0; i <= 9; i++) pushRev(`${d}${i}`);
+            for (let i = 0; i <= 9; i++) rev.push(`${d}${i}`);
         });
     } else if (/^\d{2}$/.test(ct)) {
         const sw = ct[1] + ct[0];
@@ -584,7 +593,8 @@ function _parseLineRaw(line) {
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
     // Pho Dec 21 (v41): same-line trailing "All ဒဲ့ 7500" = straight amount.
-    cleanLine = cleanLine.replace(/[\s.]+(?:all|အကုန်|အားလုံး)\s*(?:ဒဲ့\s*)?(\d{3,})\s*(?:စီ)?[\s.]*$/i, ' =$1');
+    cleanLine = cleanLine.replace(/[\s.]+(?:all|အကုန်|အားလုံး)\s*(?:ဒဲ့\s*)?(\d{3,})\s*(?:စီ)?[\s.]*$/i,
+        (m0, amt) => (parseInt(amt, 10) % 50 === 0 ? ' =' + amt : m0)); // v45: bad All amount never swallowed
 
     // Pho Dec 12 (v27) + Dec 15 (v35): a logical line may span physical
     // lines (boardLineGroups joins them with '\n'):
@@ -599,6 +609,18 @@ function _parseLineRaw(line) {
     if (cleanLine.includes('\n')) {
         const phys = cleanLine.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
         if (phys.length >= 2) {
+            // v45: an All/အကုန်/အားလုံး/ဒဲ့ amount line with a bad amount
+            // (All 0, All 5, All 500r200) poisons the whole group — the
+            // list above must not leak in at its tail-as-amount reading.
+            for (const p of phys) {
+                if (/^(?:all\b|အကုန်|အားလုံး|ဒဲ့)/i.test(p) && !_mlAmountSpec(p)) return results;
+            }
+            // v45: bad bare amount line joined to a list (45.46 / 7501)
+            // poisons the group, same as bad All.
+            if (/^[rR]?\s*\d+$/.test(phys[phys.length - 1]) && !_mlAmountSpec(phys[phys.length - 1])
+                && _mlListNums(phys.slice(0, -1))) return results;
+            if (/^[rR]?\s*\d+$/.test(phys[0]) && !_mlAmountSpec(phys[0])
+                && _mlListNums(phys.slice(1))) return results;
             // (c) amount line first, list after.
             const firstSpec = _mlAmountSpec(phys[0]);
             if (firstSpec) {
@@ -1035,6 +1057,9 @@ function _parseLineRaw(line) {
                         pp = pp + '-' + (inheritKw ? inheritKw + '-' : '') + inheritAmt;
                     }
                     const sub = _parseLineRaw(pp);
+                    // v45: a slash part that parses to nothing (45=500/စုံကပ်300)
+                    // is dropped money — whole line red, never partial.
+                    if (sub.length === 0) return [];
                     // Batch fix (Nov 3, FIX A): a slash-separated group WITHOUT
                     // its own amount inherits the line's amount (the last
                     // part's trailing amount). Previously such a group silently
@@ -1149,7 +1174,17 @@ function _parseLineRaw(line) {
     if (/r(?:\d{3,}|50)\s*=\s*\d+$/.test(convertedLine)) return results;
     // "5ပါ5000r2000" / "အပူး5000r2000": အပါ/အပူး have no r-amount form
     // (ထိပ်/နောက် do: "5ထိပ်5000r2000" stays valid via rule 4).
-    if (!/ခွေ/.test(convertedLine) && /(?:အပါ|ပါ|ပတ်|အပူး|ပူး)\s*(?:\d{3,}|50)\s*r\s*\d+$/i.test(convertedLine)) return results;
+    // v45 (Pho canon: ပါဝါ no အာ, 10 kwet only): every set/symmetric
+    // formula + amount + r-amount is RED whole, never r-money dropped
+    // (ပါဝါ500r200, နက္ခတ်/ညီအစ်ကို/စုံစုံ/မမ/123ခွေ500r200, 5ဘရိတ်500r200).
+    if (/(?:ထိုင်းပါဝါ|ထိုင်းနက္ခတ်|ပါဝါ|နက္ခတ်|ညီအစ်ကို|စုံစုံ|စုံမ|မစုံ|မမ|အခွေပူး|ခွေပူး|အခွေ|ခွေ|စုံကပ်|မကပ်|အပါ|အပတ်|ပါ|ပတ်|အပူး|ပူး|ဘရိတ်|ဘrိတ်|ပွင့်|bk)\s*=?\s*(?:\d{3,}|50)\s*r\s*\d+$/i.test(convertedLine)) return results;
+    // v45: single digit / single-digit list = အပါ already both ways, so
+    // an r-amount after its straight amount is dropped money -> red
+    // (4=5000r2000, 4.0=5000r2000, 4 5000r2000; 4.0@5000 stays canon).
+    {
+        const paR = convertedLine.match(/^([\d][\d\s,.\-\/*]*?)[=\s]\s*(?:\d{3,}|50)\s*r\s*\d+$/i);
+        if (paR && paR[1].split(/[\s,.\-\/*]+/).filter(Boolean).every((t) => t.length === 1)) return results;
+    }
 
     // Pho Dec 12: multiple space-separated bets on one line are independent
     // bets ("39r5000 34r2500", "55 5000 66 3000", "5ထိပ်5000 6နောက်3000").
@@ -1160,7 +1195,7 @@ function _parseLineRaw(line) {
     // previous group (leading digits apply) — never split there.
     if (convertedLine.includes(' ')) {
         const tokens = convertedLine.split(/\s+/).filter((t) => t.length > 0);
-        const bareKwStart = /^(ထိပ်|နောက်|အပါ|ပါ|ပတ်|အခွေ|ခွေ|ဘရိတ်|ပွင့်|စုံကပ်|မကပ်)/;
+        const bareKwStart = /^(ထိပ်|နောက်|အပါ|ပါ(?!ဝါ)|အပတ်|ပတ်|အခွေ|ခွေ|ဘရိတ်|ပွင့်|စုံကပ်|မကပ်)/;
         if (tokens.length >= 2 && !tokens.slice(1).some((t) => bareKwStart.test(t))) {
             const groupItems = (g) => {
                 const its = _parseLineRaw(g);
@@ -1233,7 +1268,7 @@ function _parseLineRaw(line) {
     // combined-formula lines keep their old path.
     const srM = convertedLine.match(/^(.+?[^\d])(\d{3,}|50)\s*=\s*(\d{3,}|50)$/);
     if (srM && !srM[1].includes('=')
-        && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ပွင့်|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(srM[1])
+        && /(ထိပ်|နောက်|အပါ|ပါ|ပတ်|ခွေ|ပူး|ဘရိတ်|ဘrိတ်|rိတ်|ပွင့်|ပါဝါ|နက္ခတ်|စုံစုံ|မမ|စုံမ|မစုံ|စုံကပ်|မကပ်|ညီအစ်ကို|bk)/i.test(srM[1])
         && splitCombinedFormula(convertedLine).length === 1) {
         const straight = expandFormula(srM[1].trim());
         if (straight.length > 0 && straight.every((n) => /^\d{2}$/.test(n))) {
@@ -1258,6 +1293,7 @@ function _parseLineRaw(line) {
         const lineAmt = lineAmtM ? parseInt(lineAmtM[1], 10) : 0;
         for (const part of cParts) {
             const sub = _parseLineRaw(part);
+            if (sub.length === 0) return []; // v45: dropped part = red whole
             if (lineAmt > 0) {
                 sub.forEach((it) => { if (Number(it.amount) === 0) it.amount = lineAmt; });
             }
@@ -1606,7 +1642,13 @@ function _hasSeparatedSingleDigitPair(line) {
             seg = [];
         } else if (tok.text.length === 2 && seg.length >= 2 && next && next.type === 'num'
             && !/[\/*]/.test(tok.sepBefore)
-            && (/=/.test(tok.sepBefore) || /[\/*]/.test(sepAfter))) {
+            && (/=/.test(tok.sepBefore)
+                // v45: 4.45/5000 / 4-45/5000 — the pair is a list member
+                // and /5000 is the list amount, never 45-as-amount closing
+                // the bet. A 2-digit amount closes across / or * only when
+                // a new bet (not a bare amount) follows and the amount was
+                // not dot/comma-joined to the list.
+                || (/[\/*]/.test(sepAfter) && !/[.,]/.test(tok.sepBefore) && next.text.length <= 2))) {
             // 2-digit amount closing a bet across / or * (45=50/9=50).
             if (segBad(seg, 'amount')) return true;
             seg = [];
@@ -1633,6 +1675,9 @@ function _hasUnknownForm(line, items) {
     let s = applyCustomRules((line || '').trim());
     if (!s) return false;
     s = convertMyanmarNumbers(s);
+    // v45: jammed word-amount combos other than သောင်း+ထောင် sum are
+    // untaught (1သောင်း5000, 5ထောင်1သောင်း, 1သောင်း1သောင်း) -> red.
+    if (/(?:ထောင်\s*\d+\s*(?:သောင်း|ထောင်)|သောင်း\s*\d+\s*သောင်း|သောင်း\d{3,}(?!\d)|ထောင်\d{3,}(?!\d))/.test(s)) return true;
     s = _normWordAmounts(_normKhwe(s));
     // aliases -> canonical keywords (same shapes as _parseLineRaw)
     s = s.replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
@@ -1676,7 +1721,7 @@ function _hasUnknownForm(line, items) {
         else run = 0;
     }
     // all-single-digit separated list, no formula word (9.6=500, 2/3/4=3000)
-    if (!KW.some((k) => s.includes(k)) && !/\bbk\b/i.test(s) && !/[@®rR]/.test(s)) {
+    if (!KW.some((k) => s.includes(k)) && !/bk/i.test(s) && !/[@®rR]/.test(s)) {
         const nums = s.split(/[\s.,\-\/*=:@®~_'"]+|\[|\]|\(|\)|\{|\}/).filter((x) => /^\d+$/.test(x));
         const singles = nums.filter((x) => x.length === 1);
         if (singles.length >= 2 && !nums.some((x) => x.length === 2)) return true;
@@ -1686,9 +1731,90 @@ function _hasUnknownForm(line, items) {
     // 3+ consecutive 3+-digit tokens, separators only between -> RED
     if (/(?:^|[^\d])\d{3,}[\s.,\-\/*=:@~_'\"()\{\}\[\]]+\d{3,}[\s.,\-\/*=:@~_'\"()\{\}\[\]]+\d{3,}(?![\d])/.test(s)) return true;
     // bare digit-needing formula at line start (ထိပ်500, ခွေ500 defaults)
-    if (/^\s*(?:ထိပ်|နောက်|အပါ|ပါ|ဘရိတ်|ပွင့်|အခွေ|ခွေ)(?=[\s=\-]*(?:\d{3,}|50)\b)/.test(s)) return true;
+    if (/^\s*(?:ထိပ်|နောက်|အပါ|ပါ(?!ဝါ)|အပတ်|ပတ်|ဘရိတ်|ပွင့်|အခွေပူး|ခွေပူး|အခွေ|ခွေ|စုံကပ်|မကပ်)(?=[\s=\-]*(?:\d{3,}|50)\b)/.test(s)) return true;
     // set formula right after a pair (45ပါဝါ500, 45ပူး500, 45နက္ခတ်500)
-    if (/(?:^|[\s\/=])\d{2}\s*(?:အပူး|ပူး|ပါဝါ|နက္ခတ်|ညီအစ်ကို|စုံစုံ|မမ|စုံမ|မစုံ)/.test(s)) return true;
+    // v45: any leading digit jammed before a set formula is dropped
+    // (5ပါဝါ500, 5နက္ခတ်500, 45ထိုင်းပါဝါ500); separated list / pair
+    // before ပူး likewise (4.5ပူး500), single digit + ပူး stays (5ပူး=55).
+    if (/\d(?:ထိုင်းပါဝါ|ထိုင်းနက္ခတ်|ပါဝါ|နက္ခတ်|ညီအစ်ကို|စုံစုံ|စုံမ|မစုံ|မမ)/.test(s)) return true;
+    if (/(?:^|[\s\/\*=\-])(?:\d{2}|\d(?:[\s,.\-\/*]+\d)+)\s*(?:အပူး|ပူး)(?!ပါ|ယူ|ထည့်)/.test(s)) return true;
+    // ---- v45 audit whitelist (Pho Dec 21): dropped/invented = red ----
+    const SETKW = '(?:ထိုင်းနက္ခတ်|ထိုင်းပါဝါ|ညီအစ်ကို|နက္ခတ်|အပူး|ပါဝါ|စုံစုံ|စုံမ|မစုံ|မမ)';
+    const DIGKW = '(?:ထိပ်|နောက်|အခွေပူး|ခွေပူး|အခွေ|ခွေ|စုံကပ်|မကပ်|အပတ်|ပတ်|အပါ|ပါ(?!ဝါ)|ဘရိတ်|ပွင့်|bk)';
+    const sNoSuffix = s.replace(/အပူးထည့်ပါ|အပူးပါ|ပူးပါ|အပူးယူ/g, ' ');
+    // All amount is direct only, money-guarded (All 500r200 / All 5 / All 0 red)
+    if (/(?:\ball\b|အကုန်|အားလုံး)/i.test(s)) {
+        const am = s.trim().match(/(?:^|[\s.]+)(?:all|အကုန်|အားလုံး)\s*(?:ဒဲ့\s*)?(\d{3,}|50)\s*(?:စီ)?[\s.]*$/i);
+        if (!am || parseInt(am[1], 10) % 50 !== 0) return true;
+    }
+    // Range only in canon shape (50မှ59ထိ1000 / R500 marker); 50မှ59 500,
+    // 50မှ59ထိ500r200, 150မှ159ထိ500, amount not multiple of 50 -> red.
+    if (/မှ/.test(s) || /ထိ(?!ပ်|ုင်)/.test(s)) {
+        let rangeOk = true;
+        const rest = s.replace(/(?:^|[\s\/\*=\-])\d{2}\s*မှ\s*\d{2}\s*ထိ\s*[=\s\-]*[rR]?\s*(\d{3,}|50)(?=$|[\s\/\*])/g,
+            (m0, amt) => { if (parseInt(amt, 10) % 50 !== 0) rangeOk = false; return ' '; });
+        if (!rangeOk || /မှ/.test(rest) || /ထိ(?!ပ်|ုင်)/.test(rest)) return true;
+    }
+    // formula=money=money first amount dropped (5ထိပ်=500=200, အပူး=500=200)
+    if (new RegExp('(?:' + SETKW + '|' + DIGKW + '|ပူး)[\\s=\\-]*=\\s*(?:\\d{3,}|50)\\s*=\\s*(?:\\d{3,}|50)', 'i').test(sNoSuffix)) return true;
+    // =money=money r-money invent (45=500=600r100)
+    if (/=\s*(?:\d{3,}|50)\s*=\s*(?:\d{3,}|50)\s*(?:[rR@®]|အာ)\s*\d+/.test(s)) return true;
+    // Jammed set pairs / doubled set (စုံစုံ500မမ300, ပါဝါပါဝါ500,
+    // စုံစုံစုံစုံ500): two set keywords in one unseparated segment -> red.
+    // Space / slash / star / = separated set bets stay canon.
+    for (const seg of sNoSuffix.split(/[\s\/\*=\n]+/)) {
+        const hits = seg.match(new RegExp(SETKW, 'gi')) || [];
+        if (hits.length >= 2) return true;
+    }
+    // Jammed formula+amount+set and set+amount+(digit+)digit-formula:
+    // first bet dropped/invented (5ထိပ်500စုံစုံ300, စုံစုံ5005ထိပ်300).
+    if (new RegExp(DIGKW + '(?:\\d{3,}|50)' + SETKW, 'i').test(sNoSuffix)) return true;
+    if (new RegExp(SETKW + '(?:\\d{3,}|50)(?:\\d+' + DIGKW + '|' + DIGKW + ')', 'i').test(sNoSuffix)) return true;
+    // Digit run between keywords that is not money = amount+next digits
+    // jammed (5ထိပ်5006နောက်300, 123ခွေ500456ခွေ300); canon combined
+    // amounts are multiples of 50 (5ထိပ်400နောက်100 stays).
+    for (const m of sNoSuffix.matchAll(new RegExp('(?:' + DIGKW + '|' + SETKW + ')(\\d{3,})(?=(?:' + DIGKW + '|' + SETKW + '))', 'gi'))) {
+        if (parseInt(m[1], 10) % 50 !== 0) return true;
+    }
+    // Digitless digit-formula segment after an entry separator invents
+    // a default digit (12=500/နောက်300, 45=500 နောက်300, စုံစုံ500/နောက်300);
+    // bare continuation after a digit formula group stays canon
+    // (8,6,9ထိပ်600/နောက်400).
+    {
+        const segs = s.split(/[\s\/\*]+/).filter((x) => x.length > 0);
+        for (let i = 1; i < segs.length; i++) {
+            if (new RegExp('^' + DIGKW, 'i').test(segs[i])) {
+                const prev = segs[i - 1];
+                if (!(/^\d/.test(prev) && new RegExp(DIGKW, 'i').test(prev))) return true;
+            }
+        }
+    }
+    // Jammed digitless formula after a plain pair amount (45=500နောက်300)
+    if (new RegExp('(?:^|[\\s\\/*])\\d{2}\\s*=\\s*(?:\\d{3,}|50)\\s*=?\\s*' + DIGKW, 'i').test(s)) return true;
+    // Digit token(s) space set formula: digits dropped (45 ပါဝါ500,
+    // 45.46 စုံစုံ500) -> red. A complete bet before it (45=500 ပါဝါ300) stays.
+    if (new RegExp('(?:^|[\\s\\/*])[\\d][\\d,.\\-]*\\s+' + SETKW, 'i').test(sNoSuffix)) return true;
+    // Trailing bare money after a complete bet (45@5000 2000, အပူး500 2000)
+    // and amount-first plain pair invent (5000 45) -> red.
+    if (/(?:[rR@®]|အာ)(?:\d{3,}|50)\s+\d{3,}$/.test(s.trim())) return true;
+    if (new RegExp('(?:' + DIGKW + '|' + SETKW + ')(?:\\d{3,}|50)\\s+\\d{3,}$', 'i').test(sNoSuffix.trim())) return true;
+    if (/^(?:\d{3,}|50)\s+\d{2}$/.test(s.trim())) return true;
+    // Sub-50 / 2-digit money via r or keyword (45r5, 45r25, 5ထိပ်25);
+    // 50 itself is money. Explicit = amounts stay as-is (45=78 open, flag).
+    for (const m of s.matchAll(/(?:[rR@®]|အာ)\s*(\d{1,2})(?!\d)/g)) {
+        if (m[1] !== '50') return true;
+    }
+    for (const m of sNoSuffix.matchAll(new RegExp('(?:' + SETKW + '|' + DIGKW + '|ပူး)\\s*[=\\-]?\\s*(\\d{1,2})(?!\\d)(?!\\s*(?:' + DIGKW + '|' + SETKW + '|ကွက်))', 'gi'))) {
+        // Keyword-first operand digit + space amount stays canon
+        // (ထိပ်5 5000, ဘရိတ်5 1000): the digit is not the amount.
+        if (/^\s+(?:\d{3,}|50)(?=$|[\s\/*])/.test(sNoSuffix.slice(m.index + m[0].length))) continue;
+        if (m[1] !== '50') return true;
+    }
+    // Dot-jammed pair+amount invent (45.465000); jammed-money endings
+    // 1000/1500/2000/1200 stay canon (45.461500).
+    for (const m of s.matchAll(/(?:^|[^\d])\d{2}\.(\d{6,})(?=$|[\s\/\*])/g)) {
+        if (!(m[1].length === 6 && /(?:1000|1500|2000|1200)$/.test(m[1]))) return true;
+    }
     return false;
 }
 
@@ -1766,6 +1892,16 @@ export function boardLineGroups(text) {
         const prevAdjacent = prev && prev.lineIdxs[prev.lineIdxs.length - 1] === i - 1;
         const spec = _mlAmountSpec(line);
         const isList = !spec && !!_mlListNums([line]);
+        // v45: All/အကုန်/အားလုံး/ဒဲ့ amount line, valid or not, belongs to
+        // the adjacent list (All 0 after a list = whole group red).
+        const allLike = /^(?:all\b|အကုန်|အားလုံး|ဒဲ့)/i.test(line.trim());
+        const badAmtLike = !spec && !isList && /^[rR]?\s*\d+$/.test(line.trim());
+        if ((allLike || badAmtLike) && !spec && prevAdjacent && prev.kind === 'list') {
+            prev.text += '\n' + line.trim();
+            prev.lineIdxs.push(i);
+            prev.kind = 'closed';
+            continue;
+        }
         if (isList && prev && (prev.kind === 'pending' || prev.kind === 'amountFirst' || prev.kind === 'list')) {
             if (prev.kind === 'pending') { prev.kind = 'amountFirst'; prev.rev = prev.pendingRev; }
             prev.text += '\n' + line.trim();
@@ -1796,7 +1932,7 @@ export function boardLineGroups(text) {
         groups.push({
             text: line.trim(),
             lineIdxs: [i],
-            kind: spec ? 'pending' : (isList ? 'list' : 'other'),
+            kind: isList ? 'list' : ((spec || allLike || badAmtLike) ? 'pending' : 'other'),
             pendingRev: spec ? spec.rev : false,
             rev: false,
         });
