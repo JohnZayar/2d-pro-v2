@@ -1,4 +1,4 @@
-/* ui-port.js v2 — 2D Master Offline v106 redesign ported to Master online /
+/* ui-port.js v3 — 2D Master Offline v106 redesign ported to Master online /
  * Agent online / Agent Offline (Pho approved Dec 21 2026).
  *
  * SEPARABLE BY DESIGN: this file + ui-port.css are the whole port.
@@ -12,9 +12,7 @@
  * Ported: one-board entry (board embedded in entry screen, big board,
  * big board keyboard digit 60px/formula 52px), auto-zeros (offline
  * v99-v102 canon, in-app + phone keyboard, Paste/Scan untouched),
- * voucher 3-step nav (person cards -> NO list -> detail), ကြီးငယ်
- * 2 panes (လည်ဂျာ | အကျွံ) with live Limit where the app has one.
- * Agent online has no Master Limit/akan: its ကြီးငယ် is own-bettors
+ * voucher 3-step nav (person cards -> NO list -> detail). Ledger original only.
  * totals only (agent_name-filtered, same filter as getSessionRecords).
  */
 (function () {
@@ -227,7 +225,10 @@
     var topRow = modal.querySelector('.board-top-row');
     if (toggle0 && topRow) { toggle0.classList.add('ui-kb-toggle-moved'); topRow.appendChild(toggle0); }
     var dupBar = entry.querySelector('.entry-playerbar');
-    if (dupBar) dupBar.classList.add('ui-hide-dup-bar');
+    if (dupBar) { dupBar.classList.add('ui-hide-dup-bar'); dupBar.style.display='none'; }
+    /* Pho marks: no entry title, no bottom ထိုးသား table/footer */
+    modal.querySelectorAll('h2,.board-title').forEach(function(el){el.style.display='none';});
+    entry.querySelectorAll('.table-container,.footer-bar').forEach(function(el){el.style.display='none';});
     /* Agent entry-only new-person row duplicates the board's own */
     var dupNew = $('newPlayerInline');
     if (dupNew) dupNew.classList.add('ui-hide-old-entry');
@@ -376,184 +377,7 @@
     harvest();
   }
 
-  /* ================= ကြီးငယ် 2 panes ================= */
-  function pane(cls, title) {
-    var d = document.createElement('div'); d.className = 'ui-pane ' + cls;
-    var h = document.createElement('h3'); h.textContent = title; d.appendChild(h);
-    return d;
-  }
-  /* sort a ledger grid's cells: ကြီးငယ် (amount desc, tie number asc)
-     <-> sequential 00-99. DOM order only — amounts/data untouched. */
-  function sortToggle(getCells, cellNum, cellAmt) {
-    var sorted = false;
-    var btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'ui-sort-btn'; btn.textContent = 'ကြီးငယ်';
-    btn.addEventListener('click', function () {
-      sorted = !sorted;
-      btn.textContent = sorted ? '00–99' : 'ကြီးငယ်';
-      var cells = getCells(); if (!cells.length) return;
-      var parent = cells[0].parentNode;
-      cells.slice().sort(function (a, b) {
-        if (sorted) return (cellAmt(b) - cellAmt(a)) || (cellNum(a) - cellNum(b));
-        return cellNum(a) - cellNum(b);
-      }).forEach(function (c) { parent.appendChild(c); });
-    });
-    return btn;
-  }
-
-  function masterPanes() {
-    var ledger = $('tab-ledger'), akan = $('tab-akan');
-    if (!ledger || !akan || ledger.dataset.uiPanes) return;
-    ledger.dataset.uiPanes = '1';
-    var panes = document.createElement('div'); panes.className = 'ui-panes';
-    var left = pane('ui-pane-ledger', 'လည်ဂျာ'), right = pane('ui-pane-over', 'အကျွံ');
-    /* live Limit (offline canon: typed directly, blank = 0) — debounced
-       into the app's own saveLimit path (server-first, unchanged) */
-    var limitRow = document.createElement('div'); limitRow.className = 'ui-limit-row';
-    limitRow.innerHTML = '<span>Limit</span>';
-    var limitInp = document.createElement('input');
-    limitInp.type = 'number'; limitInp.inputMode = 'numeric'; limitInp.placeholder = '0';
-    limitRow.appendChild(limitInp);
-    var limitTimer = null;
-    limitInp.addEventListener('input', function () {
-      clearTimeout(limitTimer);
-      limitTimer = setTimeout(function () {
-        var li = $('limitInput'), ls = $('limitSave');
-        if (!li || !ls) return;
-        li.value = limitInp.value.trim() === '' ? '0' : limitInp.value;
-        ls.click();
-        setTimeout(function () { try { limitInp.focus(); } catch (e) {} }, 50);
-      }, 700);
-    });
-    left.appendChild(limitRow);
-    left.appendChild(sortToggle(
-      function () { return Array.from(document.querySelectorAll('#ledgerGrid .lcell')); },
-      function (c) { return num((c.querySelector('.n') || {}).textContent); },
-      function (c) { return num((c.querySelector('.a') || {}).textContent); }));
-    ['ledgerHead', 'ledgerSummary', 'ledgerGrid'].forEach(function (id) { var el = $(id); if (el) left.appendChild(el); });
-    Array.from(akan.children).forEach(function (el) { right.appendChild(el); });
-    panes.appendChild(left); panes.appendChild(right);
-    ledger.appendChild(panes);
-    akan.innerHTML = '<div class="empty">ကြီးငယ် (လည်ဂျာ) မှာ ကြည့်ပါ</div>';
-    /* entering ledger also renders the over pane via the app's own
-       switchTab('akan') path, then straight back (no flash kept) */
-    var lastLedgerActive = false;
-    setInterval(function () {
-      var active = ledger.classList.contains('active');
-      if (active && !lastLedgerActive && window.switchTab) {
-        window.switchTab('akan'); window.switchTab('ledger');
-        var lbl = ($('overLimitLabel') || {}).textContent || '';
-        var m = lbl.match(/[\d,]+/); if (m && document.activeElement !== limitInp) limitInp.value = m[0].replace(/,/g, '');
-      }
-      if (akan.classList.contains('active') && window.switchTab) window.switchTab('ledger');
-      lastLedgerActive = active;
-    }, 400);
-  }
-
-  function agentOffPanes() {
-    var screen = $('screen-ledger2d');
-    if (!screen || screen.dataset.uiPanes) return;
-    screen.dataset.uiPanes = '1';
-    /* 2 panes INSIDE the secret-unlocked ledger screen only — the
-       unlock gate and bigsmall screen are untouched */
-    var panes = document.createElement('div'); panes.className = 'ui-panes';
-    var left = pane('ui-pane-ledger', 'လည်ဂျာ'), right = pane('ui-pane-over', 'အကျွံ');
-    var limitRow = document.createElement('div'); limitRow.className = 'ui-limit-row';
-    limitRow.innerHTML = '<span>Limit</span>';
-    var limitInp = document.createElement('input');
-    limitInp.type = 'number'; limitInp.inputMode = 'numeric'; limitInp.placeholder = '0';
-    limitRow.appendChild(limitInp);
-    var timer = null;
-    limitInp.addEventListener('input', function () {
-      clearTimeout(timer);
-      timer = setTimeout(async function () {
-        /* blank never clobbers in this app (existing canon) */
-        if (limitInp.value.trim() === '' || !window.editLedgerLimit) return;
-        await window.editLedgerLimit();
-        var inp = $('ledgerLimitEditInput');
-        if (inp) {
-          inp.value = limitInp.value;
-          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-          setTimeout(function () { try { limitInp.focus(); } catch (e) {} }, 80);
-        }
-      }, 700);
-    });
-    left.appendChild(limitRow);
-    var content = $('ledgerContent'); if (content) left.appendChild(content);
-    var over = screen.querySelector('.over-section'); if (over) right.appendChild(over);
-    panes.appendChild(left); panes.appendChild(right);
-    screen.appendChild(panes);
-    var bs = $('bsContent'); if (bs) bs.classList.add('ui-pane', 'ui-pane-ledger');
-  }
-
-  /* Agent online ကြီးငယ်: own bettors only. Same agent_name filter as
-     the app's getSessionRecords; no Master Limit/akan/deduct shown. */
-  function agentBigSmall() {
-    var home = $('screen-home'); if (!home || $('screen-bigsmall')) return;
-    var grid = home.querySelector('.menu-grid');
-    if (grid) {
-      var card = document.createElement('button');
-      card.className = 'menu-card'; card.type = 'button';
-      card.innerHTML = '<span class="menu-icon">🔢</span><span class="menu-label">ကြီးငယ်</span><span class="menu-sub">ကိုယ့်ထိုးသား လည်ဂျာ</span>';
-      card.addEventListener('click', function () { if (window.openScreen) window.openScreen('bigsmall'); renderAgentBs(); });
-      grid.appendChild(card);
-    }
-    var screen = document.createElement('section');
-    screen.id = 'screen-bigsmall'; screen.className = 'screenpane'; screen.hidden = true;
-    screen.innerHTML = '<div class="entry-topbar"><button class="back-btn" type="button" id="uiBsBack">‹ ပင်မ</button>' +
-      '<b>🔢 ကြီးငယ်</b><button class="ui-sort-btn" type="button" id="uiBsSort">00–99</button></div>' +
-      '<div class="ui-panes"><div class="ui-pane ui-pane-ledger"><h3>လည်ဂျာ</h3><div id="uiBsList"></div>' +
-       '<div class="ui-bs-total"><span>TOTAL</span><span id="uiBsTotal">0</span></div>' +
-      '<button class="ui-sort-btn" type="button" id="uiBsCopy">📋 ကူးရန်</button></div>' +
-      '<div class="ui-pane ui-pane-over"><h3>အကျွံ</h3><div class="small muted">Agent မှာ Limit/အကန် မရှိပါ — Master မှာပဲ ကြည့်ရမယ်</div></div></div>';
-    home.parentNode.insertBefore(screen, home.nextSibling);
-    $('uiBsBack').addEventListener('click', function () { if (window.goHome) window.goHome(); });
-    var sorted = true, rows = [];
-    function draw() {
-      var list = $('uiBsList'); if (!list) return;
-      var view = rows.filter(function (r) { return r.amt > 0; }).slice()
-        .sort(function (a, b) { return sorted ? (b.amt - a.amt || a.n - b.n) : (a.n - b.n); });
-      list.innerHTML = view.length ? view.map(function (r) {
-        return '<div class="ui-bs-row"><span>' + String(r.n).padStart(2, '0') + '</span><span class="ui-bs-amt">' + money(r.amt) + '</span></div>';
-      }).join('') : '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
-      $('uiBsTotal').textContent = money(rows.reduce(function (s, r) { return s + r.amt; }, 0));
-      $('uiBsSort').textContent = sorted ? '00–99' : 'ကြီးငယ်';
-    }
-    $('uiBsSort').addEventListener('click', function () { sorted = !sorted; draw(); });
-    $('uiBsCopy').addEventListener('click', function () {
-      var view = rows.filter(function (r) { return r.amt > 0; }).slice()
-        .sort(function (a, b) { return sorted ? (b.amt - a.amt || a.n - b.n) : (a.n - b.n); });
-      var text = view.map(function (r) { return String(r.n).padStart(2, '0') + '-' + r.amt; }).join('\n');
-      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
-    });
-    async function renderAgentBs() {
-      var list = $('uiBsList'); if (!list) return;
-      list.innerHTML = '<div class="empty-state">ဖတ်နေတယ်…</div>';
-      try {
-        var direct = await import('../shared/direct.js?v=1');
-        var code = localStorage.getItem('v2_agent_tenant') || '';
-        var tenantId = (code.match(/^([A-Za-z0-9]+)/) || [])[1] || code;
-        var agentName = localStorage.getItem('v2_agent_name') || '';
-        var sessId = (($('entrySessionSelect') || {}).value) || localStorage.getItem('v2_agent_session') || '';
-        if (!tenantId || !agentName || !sessId) { rows = []; draw(); return; }
-        var filter = 'session = "' + sessId + '" && agent_name = "' +
-          String(agentName).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-        var recs = await direct.withRetry(function () {
-          return direct.directList('lottery_records', tenantId, { filter: filter, sort: 'created' });
-        });
-        var agg = {};
-        recs.filter(function (r) { return (r.agent_name || '') === agentName && (r.record_type || 'pos') !== 'akan'; })
-          .forEach(function (r) {
-            var n = String(r.number || '').padStart(2, '0');
-            agg[n] = (agg[n] || 0) + (Number(r.amount) || 0);
-          });
-        rows = Object.keys(agg).map(function (n) { return { n: Number(n), amt: agg[n] }; });
-      } catch (e) { rows = []; }
-      draw();
-    }
-    window.__uiRenderAgentBs = renderAgentBs;
-  }
-
+  /* Ledger: original only (Pho Dec 21) — no ui-port ledger additions. */
   /* Agent Offline stale APP_VERSION display (app.js says 1.0.50) */
   function fixAgentOffVersion() {
     if (APP !== 'agentoff') return;
@@ -566,13 +390,13 @@
 
   function init() {
     embedBoard();
-    if (APP === 'master') { setupVoucher('voucherContent', 'voucherPerson'); masterPanes(); }
-    if (APP === 'agent') { setupVoucher('recordsViewContent', 'recordsPlayer'); agentBigSmall(); }
-    if (APP === 'agentoff') { setupVoucher('recordsViewContent', 'recordsPlayer'); agentOffPanes(); fixAgentOffVersion(); }
+    if (APP === 'master') { setupVoucher('voucherContent', 'voucherPerson'); }
+    if (APP === 'agent') { setupVoucher('recordsViewContent', 'recordsPlayer'); }
+    if (APP === 'agentoff') { setupVoucher('recordsViewContent', 'recordsPlayer'); fixAgentOffVersion(); }
     maybeOpenBoard();
     setInterval(maybeOpenBoard, 500);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-  window.__uiPort = { app: APP, keys: keys, version: 2 };
+  window.__uiPort = { app: APP, keys: keys, version: 3 };
 })();
