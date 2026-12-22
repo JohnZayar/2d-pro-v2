@@ -5,18 +5,18 @@
  * Same-origin GET only — PocketBase/bot API (cross-origin) never cached.
  * Cache name is versioned per release; old caches deleted on activate.
  * Web only: APK WebView (file://) has no serviceWorker, files are local. */
-const CACHE_NAME = '2d-offline-shell-v109';
+const CACHE_NAME = '2d-offline-shell-v110';
 const CACHE_PREFIX = '2d-offline-shell-';
 const SHELL = [
     './',
     './index.html',
-    './app.js?v=v109',
+    './app.js?v=v110',
     './style.css?v=50',
     './manifest.json',
     './icon-192.png',
     './icon-512.png',
     './lib/db.js',
-    './lib/parser.js?v=v109',
+    './lib/parser.js?v=v110',
     './lib/pb.js',
     './lib/sync.js',
     './lib/utils.js',
