@@ -14,7 +14,7 @@
 
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=47';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=48';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
