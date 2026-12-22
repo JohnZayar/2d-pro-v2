@@ -1230,7 +1230,9 @@ async function renderSessions() {
                 <button class="btn small gray" data-act="overlimit" data-id="${s.id}">🔴 အကျွံ</button>
                 <button class="btn small gray" data-act="bigsmall" data-id="${s.id}">⚖️ ကြီးငယ်</button>
                 <button class="btn small gray" data-act="blocked" data-id="${s.id}">🚫 ဒိုင်ပိတ်</button>
-                <button class="btn small gray" data-act="alltotal" data-id="${s.id}">💰 ALL Total</button>
+                <!-- v282: ALL Total button crossed OUT (Pho Dec 22).
+                     openAllTotal code kept, no card button.
+                     ပိတ်/ဖွင့် kept per Pho Dec 22 16:55 'မဖြုတ်ဘူး'. -->
                 <button class="btn small ${s.closed ? 'gray' : 'red'}" data-act="toggleclose" data-id="${s.id}">${s.closed ? '🔓 ဖွင့်' : '🔴 ပိတ်'}</button>
                 <button class="btn small gray" data-act="archive" data-id="${s.id}">Hide</button>
             </div>
