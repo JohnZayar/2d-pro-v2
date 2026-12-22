@@ -390,7 +390,7 @@
 
   function init() {
     embedBoard();
-    if (APP === 'master') { setupVoucher('voucherContent', 'voucherPerson'); }
+    /* v280: Master voucher nav is native in app.js (Offline cards) — no ui-port harvest. */
     if (APP === 'agent') { setupVoucher('recordsViewContent', 'recordsPlayer'); }
     if (APP === 'agentoff') { setupVoucher('recordsViewContent', 'recordsPlayer'); fixAgentOffVersion(); }
     maybeOpenBoard();
@@ -398,5 +398,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-  window.__uiPort = { app: APP, keys: keys, version: 3 };
+  window.__uiPort = { app: APP, keys: keys, version: 4 };
 })();
