@@ -271,6 +271,45 @@ window.addEventListener('load', () => {
     min-height: 40px; padding-top: 7px; padding-bottom: 7px;
 }
 
+
+/* v279 ကြီးငယ် 2 panes (Master Offline look): Limit box, လည်ဂျာ|အကျွံ
+   side by side, rows scroll inside each pane, TOTAL/actions pinned.
+   Inline — no style.css upload; classes only exist in new app.js HTML,
+   so stale HTML/JS either way is safe. */
+.bs-panel{position:relative;border:1px solid var(--border,#2b3a55);border-radius:12px;padding:8px;background:rgba(0,0,0,.12)}
+.bs-limit-box{display:flex;align-items:center;gap:10px;justify-content:center;margin:0 auto 8px;max-width:280px;border:1px solid rgba(34,211,238,.55);background:rgba(34,211,238,.10);border-radius:999px;padding:6px 16px}
+.bs-limit-box span{color:var(--muted,#93a1b8);font-weight:700}
+.bs-limit-box input{width:110px;background:none;border:none;outline:none;color:#38bdf8;font-size:20px;font-weight:800;text-align:center}
+.bs-split{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bs-half{border:1px solid var(--border,#2b3a55);border-radius:10px;overflow:hidden;background:rgba(0,0,0,.15);display:flex;flex-direction:column;min-width:0}
+.bs-half-head{padding:7px 6px;font-weight:800;text-align:center;border-bottom:1px solid var(--border,#2b3a55);font-size:16px}
+.bs-half.ledger .bs-half-head{color:#4ade80}
+.bs-half.over .bs-half-head{color:#f87171}
+.bs-scroll{flex:1;min-height:120px;max-height:52dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.bs-half table{width:100%;border-collapse:collapse;font-size:13px}
+.bs-half th,.bs-half td{padding:5px 8px;border-bottom:1px dashed rgba(43,58,85,.6)}
+.bs-half th{color:var(--accent,#38bdf8);text-align:left;position:sticky;top:0;background:var(--bg2,#0f172a)}
+.bs-half td:last-child,.bs-half th:last-child{text-align:right}
+.bs-half .bs-amt{font-weight:700}
+.bs-half.over .bs-amt{color:#f87171}
+.bs-half.ledger .bs-amt{color:#a7f3d0}
+.bs-total{padding:8px 10px;border-top:2px solid var(--border,#2b3a55);font-size:13px}
+.bs-total .bs-trow{display:flex;justify-content:space-between;font-weight:800;gap:6px}
+.bs-total .bs-trow span:last-child{color:var(--yellow,#f5c542)}
+.bs-actions{display:flex;gap:6px;padding:8px}
+.bs-actions button{flex:1;background:rgba(212,175,55,.14);border:1px solid var(--yellow,#f5c542);color:var(--yellow,#f5c542);border-radius:8px;padding:7px 2px;font-size:12px;font-weight:700;cursor:pointer;min-width:0}
+.bs-actions button.bs-deduct{background:rgba(248,113,113,.16);border-color:#f87171;color:#f87171}
+.bs-picker{position:absolute;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:5;border-radius:12px;padding:12px}
+.bs-picker-card{background:var(--card,#1a2233);border:1px solid var(--border,#2b3a55);border-radius:12px;padding:14px;width:100%;max-width:340px;max-height:90%;overflow-y:auto}
+.bs-picker-title{font-weight:800;font-size:16px;text-align:center}
+.bs-picker-sub{text-align:center;color:var(--muted,#93a1b8);font-size:13px;margin:6px 0 10px}
+.bs-picker-list{display:flex;flex-direction:column;gap:6px}
+.bs-picker-row{background:rgba(251,146,60,.12);border:1px solid rgba(251,146,60,.55);color:#fb923c;border-radius:8px;padding:10px;font-weight:700;cursor:pointer;text-align:left}
+.bs-picker-empty{color:var(--muted,#93a1b8);font-size:13px;text-align:center;padding:10px 0}
+.bs-picker-cancel{width:100%;margin-top:10px;background:none;border:1px solid var(--border,#2b3a55);color:var(--text,#e2e8f0);border-radius:8px;padding:9px;font-weight:700;cursor:pointer}
+.bs-picker-btns{display:flex;gap:8px}
+.bs-picker-yes{flex:1;background:rgba(74,222,128,.16);border:1px solid #4ade80;color:#4ade80;border-radius:8px;padding:10px 2px;font-weight:800;cursor:pointer}
+.bs-picker-no{flex:1;background:rgba(248,113,113,.14);border:1px solid #f87171;color:#f87171;border-radius:8px;padding:10px 2px;font-weight:800;cursor:pointer}
 </style>
 </head>
 <body>
@@ -608,7 +647,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v277</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v279</b></div>
       </section>
     </main>
   </div>
@@ -800,7 +839,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v277"></script>
+<script type="module" src="app.js?v=v279"></script>
 <script src="ui-port.js?v=3" defer></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
