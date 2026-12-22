@@ -31,8 +31,8 @@ const LS_SESSION = 'v2_agent_session';
 let tenantId = null;
 let agentName = null;
 let currentSessionId = null;
-// Reminder state: session-close warnings + seen winning numbers
-const _agentRemind = { warned: {}, knownWins: {} };
+// Seen winning numbers (toast on first sighting)
+const _agentRemind = { knownWins: {} };
 let saveInFlight = false; // double-tap guard
 let boardSaveInFlight = false; // Digital Board direct-save guard
 let pendingEntries = []; // typed but NOT yet saved: [{player_name, number, amount}]
@@ -103,7 +103,7 @@ async function getAgentBlocked(sessionId) {
     return [];
 }
 
-/** Session lock: 11:55 AM / 3:55 PM cutoff + lock after winning numbers. */
+/** Session lock: 11:59 AM / 3:59 PM cutoff + lock after winning numbers. */
 // Server-direct (Pho Oct 27): this MUST throw on a failed read, not fail open.
 // The old local-first catch-all ({locked:false} on any error) was never exercised
 // locally, but server reads fail on line blips — and a failed lock check must
@@ -122,8 +122,8 @@ async function isAgentSessionLocked(sessionId, sessP) {
     if (wins && wins.length) return { locked: true, reason: 'ပေါက်ဂဏန်း ထည့်ပြီးပြီ' };
     if (s.date) {
         const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
-        const [hh, mm] = isAM ? [11, 55] : [15, 55];
-        // s.date is DD.MM.YYYY — parse properly (new Date("08.10.2026T11:55:00") is Invalid)
+        const [hh, mm] = isAM ? [11, 59] : [15, 59];
+        // s.date is DD.MM.YYYY — parse properly (new Date("08.10.2026T11:59:00") is Invalid)
         const parts = String(s.date).split('.');
         let cutoff;
         if (parts.length === 3) {
@@ -249,9 +249,7 @@ async function init() {
                 () => { refreshCurrentTab(); }
             );
         } catch (e) { /* realtime optional — visibility/online refresh covers it */ }
-        // ⏰ Session-close countdown, every 30s
-        updateAgentReminders().catch(() => {});
-        setInterval(() => { updateAgentReminders().catch(() => {}); }, 30000);
+        // Pho Dec 22: reminder bar removed (အနှောက်အယှက်ဖြစ်လို့) — no countdown.
         refreshActiveScreen();
         if (window.__boardRestoreTry) window.__boardRestoreTry();
     } else {
@@ -453,49 +451,6 @@ async function refreshSession() {
     } catch (e) {
         console.warn('[agent] refreshSession failed', e);
     }
-}
-
-/** ⏰ Session-close countdown banner for the agent's current session. */
-async function updateAgentReminders() {
-    const bar = document.getElementById('reminderBar');
-    if (!bar || !currentSessionId) { if (bar) bar.style.display = 'none'; return; }
-    try {
-        // Server-direct (Pho Oct 27): directGet throws on 404, where the old
-        // db.get returned null — map 404 to the same hide-the-bar path. Any
-        // other read failure falls through to the outer catch, which leaves
-        // the bar exactly as it was (previous content kept).
-        let s;
-        try {
-            s = await direct.withRetry(() => direct.directGet('sessions', currentSessionId));
-        } catch (e) {
-            if (e && (e.code === 404 || /not found/i.test(e.message || ''))) { bar.style.display = 'none'; }
-            return;
-        }
-        if (!s || !s.date || s.closed) { bar.style.display = 'none'; return; }
-        const now = new Date();
-        const isAM = (s.timeType || '') === 'မနက်ပိုင်း';
-        const [hh, mi] = isAM ? [11, 55] : [15, 55];
-        const parts = String(s.date).split('.');
-        let cutoff;
-        if (parts.length === 3) {
-            cutoff = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), hh, mi, 0);
-        } else {
-            return;
-        }
-        const msLeft = cutoff.getTime() - now.getTime();
-        if (msLeft > 0 && msLeft <= 15 * 60 * 1000) {
-            const mins = Math.max(1, Math.ceil(msLeft / 60000));
-            bar.className = 'reminder-bar warn';
-            bar.textContent = `⏰ ${mins} မိနစ် အလို — ထိုးခွင့် ပိတ်တော့မယ်`;
-            bar.style.display = '';
-            if (!_agentRemind.warned[s.id]) {
-                _agentRemind.warned[s.id] = true;
-                try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
-            }
-        } else {
-            bar.style.display = 'none';
-        }
-    } catch (e) { /* ignore */ }
 }
 
 // Server-direct guard (Oct 27 rebuild): server reads can fail on line blips
