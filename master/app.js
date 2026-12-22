@@ -5,7 +5,7 @@
  */
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=46';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=47';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -3383,14 +3383,20 @@ async function openRemaining() {
     openGeneric('🔢 ကျန်ဂဏန်း', `<div class="digit-week card">${html}</div>`);
 }
 
-/* ================= ⚖️ ကြီးငယ် (BIG / SMALL) ================= */
+/* ================= ⚖️ ကြီးငယ် (BIG / SMALL) =================
+ * v279 (Pho Dec 22): Master Online ကြီးငယ် like Master Offline —
+ * Limit box + လည်ဂျာ | အကျွံ 2 panes side by side, TOTAL/အကွက်ရေ,
+ * Copy/Share (လည်ဂျာ), Copy/တင်/နှုတ် (အကျွံ). လူရွေးရန် kept,
+ * အားလုံး default = 2 panes (bettors − akan net, same as calcOverlimit);
+ * a single person = that person's list as before + Copy/Share.
+ * Limit is this session's server Limit (s.limit): typing re-splits
+ * live, blank = 0, saved to server debounced (never per keystroke).
+ * Limit 0: လည်ဂျာ sequential 00-99 complete (offline canon),
+ * အကျွံ descending skip zero. Both panes amount desc, ties number asc. */
 
 async function openBigSmall(sessionId) {
     await loadAgents(); // v235: fresh people for labels (see renderLedger)
     const s = state.sessions.find((x) => x.id === sessionId);
-    // Server-direct: records come from the server, not local DB.
-    // On a failed read, toast and return (modal never opens, so nothing blanks).
-    // Sort 'created' keeps first-appearance (entry) order for the person dropdown.
     let recs;
     try {
         recs = await direct.withRetry(() => direct.directList('lottery_records', state.tenantPbId, { filter: `session = "${sessionId}"`, sort: 'created' }));
@@ -3398,7 +3404,6 @@ async function openBigSmall(sessionId) {
         showToast('❌ ' + (e.message || e));
         return;
     }
-    // per-person (including akan bookies), first-appearance order — same as vouchers
     const order = [];
     const seen = {};
     recs.forEach((r) => {
@@ -3415,30 +3420,197 @@ async function openBigSmall(sessionId) {
             </select>
         </div>
         <div id="bigsmallList"></div>`);
-    const renderBigSmall = () => {
-        const sel = $('bigsmallPerson').value;
-        // v235: အားလုံး = ledger remaining (bettors − akan deducted), same
-        // netting as calcOverlimit — already-hedged amounts must not show
-        // again or they get hedged twice (Pho Dec 11).
+    let bsSplit = null; // {limit, ledger:[{n,a}], over:[{n,a}]}
+    let bsRows = [];
+    let bsPerson = 'အားလုံး';
+    let bsLimit = sessionLimit(s);
+    let bsSaveTimer = null;
+    const bsOrdered = (list, which, limit) => {
+        if (which === 'ledger' && !limit) return list;
+        return list.filter((r) => r.a !== 0)
+            .slice().sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
+    };
+    const saveLimitDebounced = () => {
+        if (!s) return;
+        clearTimeout(bsSaveTimer);
+        bsSaveTimer = setTimeout(async () => {
+            const v = bsLimit;
+            try {
+                await direct.withRetry(() => direct.directSave('sessions', Object.assign({}, s, { limit: v })));
+                s.limit = v;
+            } catch (e) {
+                showToast('❌ Limit သိမ်းမရပါ: ' + (e.message || e));
+            }
+        }, 600);
+    };
+    const renderBigSmall = (keepInput) => {
+        const selEl = $('bigsmallPerson');
+        if (!selEl || !$('bigsmallList')) return;
+        const sel = selEl.value;
         const isAll = sel === '__all';
         const prs = isAll ? recs : recs.filter((r) => voucherPersonKey(r) === sel);
-        // aggregate per number, sort big -> small
         const agg = {};
         for (const r of prs) {
             const n = String(r.number).padStart(2, '0');
             const amt = Number(r.amount) || 0;
             agg[n] = (agg[n] || 0) + (isAll && r.record_type === 'akan' ? -amt : amt);
         }
-        const rows = Object.keys(agg)
-            .filter((n) => agg[n] !== 0)
+        bsRows = Object.keys(agg).filter((n) => agg[n] !== 0)
             .map((n) => ({ n, a: agg[n] }))
-            .sort((x, y) => y.a - x.a); // by AMOUNT desc: largest to smallest
-        $('bigsmallList').innerHTML = rows.length
-            ? rows.map((r) =>
-                `<div class="voucher-row"><span class="v-no">${r.n}</span><span class="v-amt">${formatMoney(r.a)}</span></div>`).join('')
-            : '<div class="muted small">စာရင်း မရှိသေးပါ</div>';
+            .sort((x, y) => (y.a - x.a) || (x.n < y.n ? -1 : 1));
+        bsPerson = isAll ? 'အားလုံး' : voucherPersonLabel(sel);
+        if (!isAll) {
+            bsSplit = null;
+            $('bigsmallList').innerHTML = (bsRows.length
+                ? bsRows.map((r) =>
+                    `<div class="voucher-row"><span class="v-no">${r.n}</span><span class="v-amt">${formatMoney(r.a)}</span></div>`).join('')
+                : '<div class="muted small">စာရင်း မရှိသေးပါ</div>') +
+                '<div class="bs-actions" style="padding:8px 0 0">' +
+                '<button type="button" data-bsact="copy-person">Copy</button>' +
+                '<button type="button" data-bsact="share-person">Share</button></div>';
+            return;
+        }
+        const limit = bsLimit;
+        const ledger = [], over = [];
+        for (let i = 0; i < 100; i++) {
+            const n = String(i).padStart(2, '0');
+            const net = agg[n] || 0;
+            ledger.push({ n, a: net > limit ? limit : net });
+            over.push({ n, a: net > limit ? net - limit : 0 });
+        }
+        bsSplit = { limit, ledger, over };
+        const half = (cls, title, list, act) => {
+            const total = list.filter((r) => r.a !== 0).reduce((x, r) => x + r.a, 0);
+            const boxes = limit ? (total / limit).toFixed(1) : '0';
+            return '<div class="bs-half ' + cls + '">' +
+                '<div class="bs-half-head">' + title + '</div>' +
+                '<div class="bs-scroll"><table><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr>' +
+                bsOrdered(list, act, limit).map((r) => '<tr><td>' + r.n + '</td><td class="bs-amt">' +
+                    (r.a !== 0 ? formatMoney(r.a) : '') + '</td></tr>').join('') +
+                '</table></div>' +
+                '<div class="bs-foot"><div class="bs-total">' +
+                '<div class="bs-trow"><span>TOTAL</span><span>' + formatMoney(total) + '</span></div>' +
+                (act === 'over' ? '' :
+                '<div class="bs-trow"><span>အကွက်ရေ</span><span>' + boxes + ' ကွက်</span></div>') +
+                '</div>' +
+                '<div class="bs-actions">' +
+                '<button type="button" data-bsact="copy-' + act + '">Copy</button>' +
+                '<button type="button" data-bsact="share-' + act + '">' + (act === 'over' ? 'တင်' : 'Share') + '</button>' +
+                (act === 'over' ? '<button type="button" class="bs-deduct" data-bsact="deduct-over">နှုတ်</button>' : '') +
+                '</div></div></div>';
+        };
+        const splitHtml = half('ledger', 'လည်ဂျာ', ledger, 'ledger') +
+            half('over', 'အကျွံ', over, 'over');
+        const splitEl = keepInput ? document.querySelector('#bigsmallList .bs-split') : null;
+        if (splitEl && $('bsLimitInput')) { splitEl.innerHTML = splitHtml; return; }
+        $('bigsmallList').innerHTML =
+            '<div class="bs-panel">' +
+            '<label class="bs-limit-box"><span>Limit</span>' +
+            '<input id="bsLimitInput" type="number" inputmode="numeric" min="0" autocomplete="off" value="' + limit + '"></label>' +
+            '<div class="bs-split">' + splitHtml + '</div></div>';
+        const bsLim = $('bsLimitInput');
+        if (bsLim) {
+            bsLim.addEventListener('input', () => {
+                bsLimit = Number(bsLim.value) || 0; // blank = 0
+                renderBigSmall(true); // panes only — cursor stays put
+                saveLimitDebounced();
+            });
+            bsLim.addEventListener('keydown', (e) => { if (e.key === 'Enter') bsLim.blur(); });
+            bsLim.addEventListener('blur', () => {
+                if (String(bsLim.value).trim() === '') bsLim.value = '0';
+            });
+        }
     };
-    $('bigsmallPerson').addEventListener('change', renderBigSmall);
+    const bsHalfText = (which) => {
+        if (which === 'person') {
+            return [s ? sessionLabel(s) : '', bsPerson].filter(Boolean)
+                .concat(bsRows.map((r) => r.n + ' = ' + r.a)).join('\n');
+        }
+        if (!bsSplit) return '';
+        const list = bsOrdered(bsSplit[which], which, bsSplit.limit);
+        const total = bsSplit[which].filter((r) => r.a !== 0).reduce((x, r) => x + r.a, 0);
+        return [s ? sessionLabel(s) : '', (which === 'ledger' ? 'လည်ဂျာ' : 'အကျွံ') + ' · Limit ' + bsSplit.limit]
+            .filter(Boolean)
+            .concat(list.map((r) => r.n + ' = ' + r.a))
+            .concat(which === 'over' ? ['TOTAL ' + total]
+                : ['TOTAL ' + total, 'အကွက်ရေ ' + (bsSplit.limit ? (total / bsSplit.limit).toFixed(1) : '0')]).join('\n');
+    };
+    // နှုတ်: akan picker (orange) -> in-app confirm -> existing
+    // overShareStaged + confirmOverDeduct (session-lock guard, rollback).
+    const bsDeduct = async (btn) => {
+        if (!bsSplit) return;
+        const over = bsSplit.over.filter((r) => r.a > 0)
+            .map((r) => ({ number: r.n, excess: r.a }));
+        if (!over.length) { showToast('အကျွံ မရှိပါ — နှုတ်စရာ မရှိ'); return; }
+        const total = over.reduce((x, o) => x + o.excess, 0);
+        let names = [];
+        try { names = await getAkanBookieNames(); } catch (e) { names = []; }
+        const panel = $('bigsmallList') && $('bigsmallList').querySelector('.bs-panel');
+        if (!panel) return;
+        const oldPick = panel.querySelector('.bs-picker');
+        if (oldPick) oldPick.remove();
+        const pick = document.createElement('div');
+        pick.className = 'bs-picker';
+        pick.innerHTML = '<div class="bs-picker-card">' +
+            '<div class="bs-picker-title">အကန်ဒိုင် ရွေးပါ</div>' +
+            '<div class="bs-picker-sub">အကျွံ ' + over.length + ' ကွက် · TOTAL ' + formatMoney(total) + '</div>' +
+            (names.length
+                ? '<div class="bs-picker-list">' + names.map((k) =>
+                    '<button type="button" class="bs-picker-row" data-bsbookie="' + escHtml(k) + '">' + escHtml(k) + ' <span>(အကန်)</span></button>').join('') + '</div>'
+                : '<div class="bs-picker-empty">အကန်ဒိုင် မရှိသေးပါ — လူစာရင်းမှာ အကန်ဒိုင် အရင် ထည့်ပါ</div>') +
+            '<button type="button" class="bs-picker-cancel" data-bspick="cancel">✕ ပိတ်မည်</button></div>';
+        panel.appendChild(pick);
+        pick.addEventListener('click', (ev) => {
+            const t = ev.target;
+            if (t === pick || (t.closest && t.closest('[data-bspick="cancel"]'))) { pick.remove(); return; }
+            const row = t.closest ? t.closest('[data-bsbookie]') : null;
+            if (!row) return;
+            const bookie = row.getAttribute('data-bsbookie');
+            pick.querySelector('.bs-picker-card').innerHTML =
+                '<div class="bs-picker-title">' + escHtml(bookie) + ' ဆီ နှုတ်မလား?</div>' +
+                '<div class="bs-picker-sub">အကျွံ ' + over.length + ' ကွက် · TOTAL ' + formatMoney(total) + '</div>' +
+                '<div class="bs-picker-btns">' +
+                '<button type="button" class="bs-picker-yes" data-bspick="yes">✅ နှုတ်မယ်</button>' +
+                '<button type="button" class="bs-picker-no" data-bspick="cancel">✕ မနှုတ်ဘူး</button></div>';
+            pick.querySelector('[data-bspick="yes"]').addEventListener('click', async (e2) => {
+                e2.currentTarget.disabled = true;
+                pick.remove();
+                // Fresh recompute at the CURRENT limit — never deduct stale rows.
+                let fresh;
+                try { fresh = await calcOverlimit(sessionId); }
+                catch (e) { showToast('❌ ' + (e.message || e)); return; }
+                if (fresh.limit !== bsLimit) {
+                    showToast('❌ Limit ပြောင်းသွားပြီ — ပြန်စစ်ပါ');
+                    await openBigSmall(sessionId);
+                    return;
+                }
+                if (!fresh.over.length) { showToast('အကျွံ မရှိပါ'); return; }
+                overShareStaged = {
+                    bookie,
+                    sessionId,
+                    items: fresh.over.map((o) => ({ number: o.number, amount: o.excess })),
+                };
+                await confirmOverDeduct();
+                if (!overShareStaged) await openBigSmall(sessionId); // success: refresh panes
+            });
+        });
+    };
+    on('bigsmallList', 'click', async (e) => {
+        const btn = e && e.target && typeof e.target.closest === 'function'
+            ? e.target.closest('[data-bsact]') : null;
+        if (!btn) return;
+        const [act, which] = btn.getAttribute('data-bsact').split('-');
+        if (act === 'deduct') { await bsDeduct(btn); return; }
+        const text = bsHalfText(which);
+        if (!text || (which === 'person' && !bsRows.length)) { showToast('စာရင်း မရှိသေးပါ'); return; }
+        if (act === 'copy') {
+            const ok = await copyTextHelper(text);
+            showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+        } else if (act === 'share') {
+            await shareTextBest(text, which === 'over' ? 'အကျွံ' : which === 'ledger' ? 'လည်ဂျာ' : '⚖️ ကြီးငယ်');
+        }
+    });
+    on('bigsmallPerson', 'change', () => renderBigSmall());
     renderBigSmall();
 }
 
