@@ -1,4 +1,4 @@
-/* ui-port.css v3 — 2D Master Offline v106 redesign port (Pho Dec 21),
+/* ui-port.css v4 — 2D Master Offline v106 redesign port (Pho Dec 21),
    overlay fix (Master v275 / Agent v211): duplicate entry playerbar
    hidden, board sheet no longer 100dvh inside the entry page, normal
    font sizes, ကြီးငယ် panes stack full-width on phone (native 5-col
@@ -64,3 +64,27 @@
 /* Ledger original only — no pane/limit/sort additions. */
 .ui-oneboard h2,.ui-oneboard .board-title{display:none!important}
 #tab-entry .table-container,#tab-entry .footer-bar,#screen-entry .table-container,#screen-entry .footer-bar{display:none!important}
+
+/* v217 Agent voucher like Master v284: person file cards + NO sheets.
+   Fallback vars: Agent style.css may not define Master vars. */
+.vnav-card{display:block;width:100%;text-align:left;background:var(--card,#111c30);border:1px solid var(--border,#334155);border-radius:var(--radius,12px);padding:12px 14px;margin-bottom:10px;color:var(--text,#e2e8f0);cursor:pointer;box-sizing:border-box}
+.vnav-card:active{border-color:var(--yellow,#f5c542)}
+.vnav-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.vnav-name{font-size:17px;font-weight:800;color:var(--accent,#38bdf8);word-break:break-word}
+.vnav-name.akan,.v-player-name.akan{color:#fb923c}
+.vnav-count{font-size:12px;font-weight:700;color:var(--yellow,#f5c542);border:1px solid var(--yellow,#f5c542);border-radius:999px;padding:2px 10px;white-space:nowrap}
+.vnav-nums{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.vnav-nums div{background:rgba(0,0,0,.18);border:1px solid var(--border,#334155);border-radius:12px;padding:8px 10px;min-width:0}
+.vnav-nums small{display:block;color:var(--muted,#93a1b8);font-size:11px}
+.vnav-nums b{font-size:15px}
+.vnav-nums .vnav-num.stake{background:rgba(34,211,238,.13);border:1px solid rgba(34,211,238,.55)}
+.vnav-nums .vnav-num.comm{background:rgba(212,175,55,.13);border:1px solid rgba(212,175,55,.55)}
+.vnav-nums .vnav-num.remain{background:rgba(74,222,128,.13);border:1px solid rgba(74,222,128,.55)}
+.vnav-nums .vnav-num.stake b{color:#67e8f9}
+.vnav-nums .vnav-num.comm b{color:#f5c542}
+.vnav-nums .vnav-num.remain b{color:#86efac}
+.vnav-back{background:none;border:1px solid var(--border,#334155);color:var(--text,#e2e8f0);border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;margin-bottom:10px}
+.v-batch-head{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+.v-copy-pill{background:#f5c542;color:#111;border:none;border-radius:999px;padding:7px 22px;font-weight:800;font-size:15px;cursor:pointer}
+.v-icon-btn{background:rgba(255,255,255,.06);border:1px solid var(--border,#334155);border-radius:8px;padding:5px 10px;font-size:17px;cursor:pointer;margin-right:6px}
+.v-total-actions{text-align:left!important}

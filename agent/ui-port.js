@@ -1,4 +1,4 @@
-/* ui-port.js v3 — 2D Master Offline v106 redesign ported to Master online /
+/* ui-port.js v4 — 2D Master Offline v106 redesign ported to Master online /
  * Agent online / Agent Offline (Pho approved Dec 21 2026).
  *
  * SEPARABLE BY DESIGN: this file + ui-port.css are the whole port.
@@ -391,12 +391,13 @@
   function init() {
     embedBoard();
     if (APP === 'master') { setupVoucher('voucherContent', 'voucherPerson'); }
-    if (APP === 'agent') { setupVoucher('recordsViewContent', 'recordsPlayer'); }
+    /* v217: Agent voucher is native in app.js (Master v284 style cards ->
+       all NO sheets) — ui-port 3-step voucher disabled for agent. */
     if (APP === 'agentoff') { setupVoucher('recordsViewContent', 'recordsPlayer'); fixAgentOffVersion(); }
     maybeOpenBoard();
     setInterval(maybeOpenBoard, 500);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-  window.__uiPort = { app: APP, keys: keys, version: 3 };
+  window.__uiPort = { app: APP, keys: keys, version: 4 };
 })();

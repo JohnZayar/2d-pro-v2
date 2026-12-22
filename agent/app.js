@@ -14,7 +14,7 @@
 
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=48';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=49';
 
 // Global safety net: log unhandled promise rejections instead of failing silently.
 if (typeof window !== 'undefined') {
@@ -1293,48 +1293,69 @@ function playerLabel(key) {
     return key ? key : '🧍 ကိုယ်တိုင်';
 }
 
+/* v217 (Pho Dec 22, like 2D Master Online v284): voucher person file
+   cards (name + ဘောက်ချာ N စောင် pill + တက်ငွေ/ကော် %/ကျန်ငွေ, akan
+   orange at the very bottom) -> tap card -> ALL NO sheets stacked at
+   once (no NO-list step), Copy pill per sheet top-right, Total row
+   LEFT Share/Print icons RIGHT Total amount. Own bettors only
+   (getSessionRecords/getPlayers are agent_name-filtered server-side +
+   client-side). ကော် = that bettor's own registry % (players list);
+   ကျန်ငွေ = တက်ငွေ − ကော်. Ok badge, winning highlight and long-press
+   edit/delete (data-rid/data-rids rows) unchanged. Session select
+   stays (Agent has no header session); person select + top
+   Copy/Print/Share removed from index.html — code below is null-safe
+   for stale cached HTML that still carries them. */
+let voucherNav = { person: null, sessId: null }; // person = player key ('' = self)
+
+// v217 voucher taps (delegated; on() null-safe vs stale HTML).
+on('recordsViewContent', 'click', (e) => {
+    const t = e && e.target && typeof e.target.closest === 'function' ? e.target : null;
+    if (!t) return;
+    const vCopy = t.closest('[data-vcopy-batch]');
+    if (vCopy) { window.copyVoucher(Number(vCopy.getAttribute('data-vcopy-batch'))); return; }
+    const vShare = t.closest('[data-vshare-batch]');
+    if (vShare) { window.shareVoucher(Number(vShare.getAttribute('data-vshare-batch'))); return; }
+    const vPrint = t.closest('[data-vprint-batch]');
+    if (vPrint) { window.printVoucher(Number(vPrint.getAttribute('data-vprint-batch'))); return; }
+    const batchBtn = t.closest('[data-vbatch-detail]');
+    if (batchBtn) { window.openBatchDetail(batchBtn.getAttribute('data-vbatch-detail'), Number(batchBtn.getAttribute('data-vbatch-no'))); return; }
+    const personBtn = t.closest('[data-vnav-person]');
+    if (personBtn) { voucherNav.person = personBtn.getAttribute('data-vnav-person'); window.renderRecordsView(); return; }
+    const backBtn = t.closest('[data-vnav-back]');
+    if (backBtn) { voucherNav.person = null; window.renderRecordsView(); }
+});
+
 window.renderRecordsView = async function renderRecordsView() {
-    const playerSel = $('recordsPlayer');
     const sessSel = $('recordsSession');
     const content = $('recordsViewContent');
+    if (!content) return;
 
     // Pho Oct 28 speed: player list + session list are independent.
     const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
 
-    const prevPlayer = playerSel.value;
-    const prevSess = sessSel.value;
-
-    let pHtml = '<option value="__all">-- အားလုံး --</option>';
-    pHtml += players.map((p) => '<option value="' + escHtml(p.name) + '">' + escHtml(p.name) + '</option>').join('');
-    playerSel.innerHTML = pHtml;
-    if (prevPlayer !== undefined && Array.from(playerSel.options).some((o) => o.value === prevPlayer)) {
-        playerSel.value = prevPlayer;
-    } else {
-        playerSel.value = '__all';
+    const prevSess = sessSel ? sessSel.value : '';
+    if (sessSel) {
+        sessSel.innerHTML = sessions.map((s) =>
+            '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
+        if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
+            sessSel.value = prevSess;
+        } else if (currentSessionId) {
+            sessSel.value = currentSessionId;
+        }
     }
 
-    sessSel.innerHTML = sessions.map((s) =>
-        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    if (prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
-        sessSel.value = prevSess;
-    } else if (currentSessionId) {
-        sessSel.value = currentSessionId;
-    }
-
-    const selPlayer = playerSel.value; // '__all' | '' (self) | name
-    const sessId = sessSel.value;
+    const sessId = sessSel ? sessSel.value : (currentSessionId || '');
+    if (sessId !== voucherNav.sessId) voucherNav = { person: null, sessId };
     if (!sessId) {
         lastVoucher = null;
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
     }
 
-    let recs = await getSessionRecords(sessId);
-    if (selPlayer !== '__all') {
-        recs = recs.filter((r) => (r.player_name || '') === (selPlayer === '' ? '' : selPlayer));
-    }
+    const recs = await getSessionRecords(sessId); // own bettors only (agent_name filter)
     if (!recs.length) {
         lastVoucher = null;
+        voucherNav.person = null;
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
     }
@@ -1379,6 +1400,10 @@ window.renderRecordsView = async function renderRecordsView() {
         return false;
     };
 
+    // ကော် % from this agent's own bettor registry (getPlayers, agent-filtered)
+    const commByName = {};
+    (players || []).forEach((p) => { commByName[p.name || ''] = Number(p.commission) || 0; });
+
     // Group: player (entry order of first appearance) → batch_no asc → numbers keep order
     const playerOrder = [];
     const byPlayer = {};
@@ -1408,18 +1433,26 @@ window.renderRecordsView = async function renderRecordsView() {
             // Pho: NO dedup — duplicates are legitimate and must all show
             const tAmt = items.reduce((s, r) => s + (Number(r.amount) || 0), 0);
             const t0 = items.length && items[0].created ? items[0].created : 0;
-            return { no: b, label: batchLabel(b), items, totalAmt: tAmt, totalCount: items.length, time: fmtTime12(t0) };
+            const acked = items.length > 0 && isBatchAcked(items[0].agent_name, k, b);
+            return { no: b, label: batchLabel(b), items, totalAmt: tAmt, totalCount: items.length, time: fmtTime12(t0), acked };
         });
         const pAmt = batches.reduce((s, b) => s + b.totalAmt, 0);
         const pCount = batches.reduce((s, b) => s + b.totalCount, 0);
         grandAmt += pAmt;
         grandCount += pCount;
-        voucherPlayers.push({ key: k, label: playerLabel(k), batches, totalAmt: pAmt, totalCount: pCount });
+        // Agent records are 'pos' (own bettors); akan check is defensive
+        // parity with Master — if such rows ever appear they sort last, orange.
+        const isAkan = pRecs.length > 0 && pRecs.every((r) => r.record_type === 'akan');
+        voucherPlayers.push({ key: k, label: playerLabel(k), batches, totalAmt: pAmt, totalCount: pCount, isAkan, commission: commByName[k] || 0 });
     });
 
+    // Cards A-Z, akan orange at the very bottom (Master v284).
+    const byLabel = (a, b) => String(a.label).localeCompare(String(b.label));
+    const sortedPlayers = voucherPlayers.filter((p) => !p.isAkan).sort(byLabel)
+        .concat(voucherPlayers.filter((p) => p.isAkan).sort(byLabel));
+
     lastVoucher = {
-        players: voucherPlayers,
-        playerFilter: selPlayer,
+        players: sortedPlayers,
         sessId,
         sessionName: sessName,
         dateLabel: formatDateStr(new Date()),
@@ -1427,53 +1460,73 @@ window.renderRecordsView = async function renderRecordsView() {
         totalCount: grandCount
     };
 
+    const cur = sortedPlayers.find((p) => p.key === voucherNav.person) || null;
+    if (!cur) {
+        voucherNav.person = null;
+        content.innerHTML = sortedPlayers.map((p) => {
+            const pct = Number(p.commission) || 0;
+            const comm = Math.round(p.totalAmt * pct / 100);
+            return '<button type="button" class="vnav-card" data-vnav-person="' + escHtml(p.key) + '">' +
+                '<span class="vnav-head"><span class="vnav-name' + (p.isAkan ? ' akan' : '') + '">' +
+                (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) + (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</span>' +
+                '<span class="vnav-count">ဘောက်ချာ ' + p.batches.length + ' စောင်</span></span>' +
+                '<span class="vnav-nums">' +
+                '<div class="vnav-num stake"><small>တက်ငွေ</small><b>' + formatMoney(p.totalAmt) + '</b></div>' +
+                '<div class="vnav-num comm"><small>ကော် ' + pct + '%</small><b>' + formatMoney(comm) + '</b></div>' +
+                '<div class="vnav-num remain"><small>ကျန်ငွေ</small><b>' + formatMoney(p.totalAmt - comm) + '</b></div>' +
+                '</span></button>';
+        }).join('');
+        return;
+    }
+
+    // Person file: ALL NO sheets stacked (Master v284), Copy pill per
+    // sheet, Total row LEFT Share/Print RIGHT Total amount.
     let html = '';
     let hasOk = false;
-    voucherPlayers.forEach((p, pIdx) => {
-        if (pIdx > 0) html += '<div style="border-top:1px dashed #3b82f6;margin:12px 0;opacity:0.5"></div>';
-        html += '<div class="v-player-block">' +
-            '<div class="v-player-name">' + escHtml(p.label) + '</div>';
-        p.batches.forEach((b) => {
-            const bFirst = b.items[0];
-            const bAcked = bFirst && isBatchAcked(bFirst.agent_name, p.key, b.no);
-            const bOkBadge = bAcked ? ' <span style="color:#4ade80;font-size:13px">✅ Ok</span>' : '';
-            if (bAcked) hasOk = true;
-            html += '<div class="v-batch">' +
-                '<div class="v-batch-no" onclick="openBatchDetail(\'' + escHtml(p.key) + '\',' + b.no + ')" title="အသေးစိတ် ကြည့်ရန် (ပြင်/ဖျက်)">' + escHtml(b.label) + bOkBadge + '</div>' +
-                '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
-                (() => {
-                    // Group by formula_text for compact display
-                    const byF = {}; const fOrder = [];
-                    b.items.forEach((r) => {
-                        const ft = (r.formula_text || '').trim();
-                        const key = ft || `__s__${r.id}`;
-                        if (!byF[key]) { byF[key] = []; fOrder.push(key); }
-                        byF[key].push(r);
-                    });
-                    return fOrder.map((key) => {
-                        const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
-                        if (grp.length > 1) {
-                            const ft = (grp[0].formula_text || '').trim();
-                            const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-                            const ids = grp.map((r) => r.id).join(',');
-                            return '<tr data-rids="' + escHtml(ids) + '" style="user-select:none;-webkit-user-select:none;"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
-                        }
-                        const r = grp[0];
-                        const numStr = String(r.number).padStart(2, '0');
-                        const isWin = winNums.has(numStr);
-                        return '<tr data-rid="' + escHtml(r.id) + '" style="user-select:none;-webkit-user-select:none;"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
-                            escHtml(r.number) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
-                    }).join('');
-                })() +
-                '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>' +
-                '</div>';
-        });
-        html += '</div>';
+    html += '<div class="v-player-block">' +
+        '<div class="v-player-name' + (cur.isAkan ? ' akan' : '') + '">' +
+        (cur.isAkan ? '⬆️ ' : '') + escHtml(cur.label) +
+        (cur.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</div>';
+    cur.batches.forEach((b, bi) => {
+        const bOkBadge = b.acked ? ' <span style="color:#4ade80;font-size:13px">✅ Ok</span>' : '';
+        if (b.acked) hasOk = true;
+        html += '<div class="v-batch">' +
+            '<div class="v-batch-head"><span class="v-batch-no" data-vbatch-detail="' + escHtml(cur.key) + '" data-vbatch-no="' + b.no + '" title="အသေးစိတ် ကြည့်ရန် (ပြင်/ဖျက်)">' + escHtml(b.label) + bOkBadge + '</span>' +
+            '<button type="button" class="v-copy-pill" data-vcopy-batch="' + bi + '">Copy</button></div>' +
+            '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+            (() => {
+                // Group by formula_text for compact display
+                const byF = {}; const fOrder = [];
+                b.items.forEach((r) => {
+                    const ft = (r.formula_text || '').trim();
+                    const key = ft || `__s__${r.id}`;
+                    if (!byF[key]) { byF[key] = []; fOrder.push(key); }
+                    byF[key].push(r);
+                });
+                return fOrder.map((key) => {
+                    const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                    if (grp.length > 1) {
+                        const ft = (grp[0].formula_text || '').trim();
+                        const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                        const ids = grp.map((r) => r.id).join(',');
+                        return '<tr data-rids="' + escHtml(ids) + '" style="user-select:none;-webkit-user-select:none;"><td>' + escHtml(ft) + '</td><td>(' + grp.length + ') ' + formatMoney(total) + '</td></tr>' + voucherExpandRow(grp, winNums);
+                    }
+                    const r = grp[0];
+                    const numStr = String(r.number).padStart(2, '0');
+                    const isWin = winNums.has(numStr);
+                    return '<tr data-rid="' + escHtml(r.id) + '" style="user-select:none;-webkit-user-select:none;"' + (isWin ? ' class="win-row"' : '') + '><td' + (isWin ? ' class="win-cell"' : '') + '>' +
+                        escHtml(numStr) + '</td><td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
+                }).join('');
+            })() +
+            '</tbody><tfoot><tr><td class="v-total-actions">' +
+            '<button type="button" class="v-icon-btn" data-vshare-batch="' + bi + '" aria-label="Share">📤</button>' +
+            '<button type="button" class="v-icon-btn" data-vprint-batch="' + bi + '" aria-label="Print">🖨️</button></td>' +
+            '<td>Total ' + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>' +
+            '</div>';
     });
-    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grandAmt) +
-        '</b></div>';
+    html += '</div>';
     if (hasOk) playOkSound();
-        content.innerHTML = html;
+    content.innerHTML = '<button type="button" class="vnav-back" data-vnav-back="people">‹ ' + escHtml(cur.label) + ' ဘောက်ချာများ</button>' + html;
 };
 
 /* ================= Voucher actions: Copy / Print / Share ================= */
@@ -1527,15 +1580,31 @@ function voucherExpandRow(grp, winNums) {
     return '<tr class="vx-row" hidden><td colspan="2" style="padding-bottom:12px"><div class="vx-grid" style="display:block">' + lines + '</div></td></tr>';
 }
 
-function buildVoucherText() {
+/* v217 Copy/Share text (Master v284): name / session / NO + expanded
+   lines `25=500`, duplicates kept, formula groups in pair order
+   (sortVoucherGroup), Total per sheet. batchIdx = index into the open
+   person's batches (per-sheet Copy pill); no index = open person (or
+   every own bettor from the cards view / stale top buttons). */
+function voucherTextPlayers(batchIdx) {
     const v = lastVoucher;
-    if (!v || !v.players.length) return '';
+    if (!v || !v.players.length) return null;
+    const cur = v.players.find((p) => p.key === voucherNav.person) || null;
+    if (typeof batchIdx === 'number' && cur && cur.batches[batchIdx]) {
+        return [{ key: cur.key, label: cur.label, isAkan: cur.isAkan, batches: [cur.batches[batchIdx]] }];
+    }
+    return cur ? [cur] : v.players;
+}
+
+function buildVoucherText(batchIdx) {
+    const v = lastVoucher;
+    const players = voucherTextPlayers(batchIdx);
+    if (!v || !players) return '';
     const lines = [];
-    v.players.forEach((p, pi) => {
-        if (pi > 0) lines.push('');
-        lines.push(p.label);
+    players.forEach((p, pi) => {
         p.batches.forEach((b, bi) => {
-            if (bi > 0) lines.push('');
+            if (pi > 0 || bi > 0) lines.push('');
+            lines.push((p.isAkan ? '⬆️ ' : '') + p.label);
+            if (v.sessionName) lines.push(v.sessionName);
             lines.push(b.label);
             const byF = {}; const fOrder = [];
             b.items.forEach((r) => {
@@ -1544,18 +1613,16 @@ function buildVoucherText() {
                 if (!byF[key]) { byF[key] = []; fOrder.push(key); }
                 byF[key].push(r);
             });
+            let bTotal = 0;
             fOrder.forEach((key) => {
-                const grp = byF[key];
-                if (grp.length > 1) {
-                    const ft = (grp[0].formula_text || '').trim();
-                    const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-                    lines.push(`${ft} (${grp.length}) ${total}`);
-                } else {
-                    const r = grp[0];
-                    lines.push(r.number + ' ' + (Number(r.amount) || 0));
-                }
+                const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                grp.forEach((r) => {
+                    const amt = Number(r.amount) || 0;
+                    bTotal += amt;
+                    lines.push(String(r.number).padStart(2, '0') + '=' + amt);
+                });
             });
-            lines.push('Total ' + b.totalAmt);
+            lines.push('Total ' + bTotal);
         });
     });
     return lines.join('\n');
@@ -1582,26 +1649,29 @@ async function copyTextToClipboard(text) {
     }
 }
 
-window.copyVoucher = async function copyVoucher() {
-    const text = buildVoucherText();
+window.copyVoucher = async function copyVoucher(batchIdx) {
+    const text = buildVoucherText(batchIdx);
     if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
     const ok = await copyTextToClipboard(text);
     showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 };
 
-window.printVoucher = function printVoucher() {
+window.printVoucher = function printVoucher(batchIdx) {
     const v = lastVoucher;
-    if (!v || !v.players.length) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const players = voucherTextPlayers(batchIdx);
+    if (!v || !players) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
     const area = $('printArea');
     let body = '';
-    v.players.forEach((p) => {
+    let printTotal = 0;
+    players.forEach((p) => {
         body += '<div class="pr-player">' + escHtml(p.label) + '</div>';
         p.batches.forEach((b) => {
+            printTotal += b.totalAmt;
             body += '<div class="pr-batch">' + escHtml(b.label) +
                 (b.time ? ' <span class="pr-time">' + escHtml(b.time) + '</span>' : '') + '</div>' +
                 '<table class="pr-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
                 b.items.map((r) =>
-                    '<tr><td>' + escHtml(r.number) + '</td><td>' + formatMoney(r.amount) + '</td></tr>'
+                    '<tr><td>' + escHtml(String(r.number).padStart(2, '0')) + '</td><td>' + formatMoney(r.amount) + '</td></tr>'
                 ).join('') +
                 '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(b.totalAmt) + '</td></tr></tfoot></table>';
         });
@@ -1612,7 +1682,7 @@ window.printVoucher = function printVoucher() {
             '<div class="pr-sub">' + escHtml(v.dateLabel) + ' | ' + escHtml(v.sessionName) + '</div>' +
             '<div class="pr-line"></div>' + body +
             '<div class="pr-line"></div>' +
-            '<div class="pr-total"><span>စုစုပေါင်း</span><span>' + formatMoney(v.totalAmt) +
+            '<div class="pr-total"><span>စုစုပေါင်း</span><span>' + formatMoney(printTotal) +
             '</span></div>' +
         '</div>';
     window.print();
@@ -1632,10 +1702,11 @@ window.printVoucher = function printVoucher() {
    still sends text. A cancelled share sheet returns without falling
    through. Web-only: no DeviceBridge — this app runs in Chrome as a
    PWA, navigator.share exists here. */
-function buildVoucherReceiptModel() {
+function buildVoucherReceiptModel(batchIdx) {
     const v = lastVoucher;
-    if (!v || !v.players.length) return null;
-    const sections = v.players.map((p) => {
+    const players = voucherTextPlayers(batchIdx);
+    if (!v || !players) return null;
+    const sections = players.map((p) => {
         return {
             head: p.label,
             groups: p.batches.map((b) => {
@@ -1659,7 +1730,7 @@ function buildVoucherReceiptModel() {
         title: '🧾 ဘောက်ချာ',
         sub: v.dateLabel + ' · ' + v.sessionName,
         sections,
-        total: formatMoney(v.totalAmt),
+        total: formatMoney(players.reduce((s, p) => s + p.batches.reduce((x, b) => x + b.totalAmt, 0), 0)),
     };
 }
 
@@ -1776,11 +1847,11 @@ async function shareImageBest(dataUrl, fileName, text, title) {
     return await shareTextBest(text, title);
 }
 
-window.shareVoucher = async function shareVoucher() {
-    const text = buildVoucherText();
+window.shareVoucher = async function shareVoucher(batchIdx) {
+    const text = buildVoucherText(batchIdx);
     if (!text) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
     // v170: image first, text as fallback (never a dead button).
-    const model = buildVoucherReceiptModel();
+    const model = buildVoucherReceiptModel(batchIdx);
     const dataUrl = model ? drawReceiptImage(model) : null;
     if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', text, '🧾 ဘောက်ချာ'); return; }
     await shareTextBest(text, '🧾 ဘောက်ချာ');
