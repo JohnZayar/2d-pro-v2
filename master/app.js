@@ -5,7 +5,7 @@
  */
 import * as pb from '../shared/pb.js?v=5';
 import * as direct from '../shared/direct.js?v=1';
-import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=47';
+import { parseBoard, parseBoardReport, parseLine, boardLineGroups } from '../shared/parser.js?v=48';
 import {
     formatMoney, formatDateStr, getWeekMondayStr, remainingDigits,
     uid, showToast, escHtml, extractDigits, agentEmailFor, agentPasswordFor,
@@ -3348,7 +3348,7 @@ async function openBigSmall(sessionId) {
     }
     // v280 (Pho crossed date + လူရွေးရန်): exact Master Offline
     // ကြီးငယ် — no date line, no person picker, always အားလုံး.
-    openGeneric('⚖️ ကြီးငယ်', '<div id="bigsmallList"></div>');
+    openGeneric('', '<div id="bigsmallList"></div>'); // v285: title+Limit one row in panel
     let bsSplit = null; // {limit, ledger:[{n,a}], over:[{n,a}]}
     let bsRows = [];
     let bsPerson = 'အားလုံး';
@@ -3420,9 +3420,9 @@ async function openBigSmall(sessionId) {
         const splitEl = keepInput ? document.querySelector('#bigsmallList .bs-split') : null;
         if (splitEl && $('bsLimitInput')) { splitEl.innerHTML = splitHtml; return; }
         $('bigsmallList').innerHTML =
-            '<div class="bs-panel">' +
+            '<div class="bs-panel"><div class="bs-head"><span class="bs-title">⚖️ ကြီးငယ်</span>' +
             '<label class="bs-limit-box"><span>Limit</span>' +
-            '<input id="bsLimitInput" type="number" inputmode="numeric" min="0" autocomplete="off" value="' + limit + '"></label>' +
+            '<input id="bsLimitInput" type="number" inputmode="numeric" min="0" autocomplete="off" value="' + limit + '"></label></div>' +
             '<div class="bs-split">' + splitHtml + '</div></div>';
         const bsLim = $('bsLimitInput');
         if (bsLim) {
