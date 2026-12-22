@@ -508,7 +508,13 @@ function splitCombinedFormula(line) {
     // Pho Oct 17: leading digits (e.g. "8,6,9" in "8,6,9ထိပ်600နောက်400") apply to ALL parts.
     // Parts after the first (e.g. "နောက်400") get the leading digits prepended.
     const firstKwPos = filtered[0].pos;
-    const leadingDigits = line.substring(0, firstKwPos).trim();
+    // v49 hang fix (Pho Dec 22 night): only a real digit list may be
+    // inherited by later parts. Prose before the first keyword (a pasted
+    // paragraph full of ပါ) was prepended to every part, re-split, and
+    // prepended again — exponential recursion froze the whole page
+    // (အကုန်ဖျက်/back taps dead). Non-digit leading text inherits nothing.
+    const _leadRaw = line.substring(0, firstKwPos).trim();
+    const leadingDigits = /^[\d][\d\s,.\-\/*]*$/.test(_leadRaw) ? _leadRaw : '';
     for (let i = 0; i < filtered.length; i++) {
         const start = (i === 0) ? 0 : filtered[i].pos;
         const end = (i + 1 < filtered.length) ? filtered[i + 1].pos : line.length;
@@ -626,6 +632,9 @@ function _parseLineRaw(line) {
     const results = [];
     let cleanLine = applyCustomRules((line || '').trim());
     if (!cleanLine) return results;
+    // v49: no digit anywhere = no bet (every form needs an amount) — red
+    // fast, never walk a pasted paragraph through every formula path.
+    if (!/\d/.test(convertMyanmarNumbers(cleanLine))) return results;
     // Pho Dec 21 (v41): same-line trailing "All ဒဲ့ 7500" = straight amount.
     cleanLine = cleanLine.replace(/[\s.]+(?:all|အကုန်|အားလုံး)\s*(?:ဒဲ့\s*)?(\d{3,})\s*(?:စီ)?[\s.]*$/i,
         (m0, amt) => (parseInt(amt, 10) % 50 === 0 ? ' =' + amt : m0)); // v45: bad All amount never swallowed
