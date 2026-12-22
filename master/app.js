@@ -3817,6 +3817,12 @@ async function renderVouchers() {
 on('voucherContent', 'click', (e) => {
     const t = e && e.target && typeof e.target.closest === 'function' ? e.target : null;
     if (!t) return;
+    const vCopy = t.closest('[data-vcopy-batch]');
+    if (vCopy) { copyVoucherBatch(Number(vCopy.getAttribute('data-vcopy-batch'))); return; }
+    const vShare = t.closest('[data-vshare-batch]');
+    if (vShare) { shareVoucherBatch(Number(vShare.getAttribute('data-vshare-batch'))); return; }
+    const vPrint = t.closest('[data-vprint-batch]');
+    if (vPrint) { printVoucherBatch(Number(vPrint.getAttribute('data-vprint-batch'))); return; }
     const personBtn = t.closest('[data-vnav-person]');
     if (personBtn) { voucherNav = { person: personBtn.getAttribute('data-vnav-person'), batch: null }; renderVoucherContent(); return; }
     const batchBtn = t.closest('[data-vnav-batch]');
@@ -3919,22 +3925,10 @@ async function renderVoucherContent() {
         state.lastVoucherModel = null;
         return;
     }
-    // v280 nav level 2: this person's NO list only.
-    if (voucherNav.batch === null || !cur.batches[voucherNav.batch]) {
-        voucherNav.batch = null;
-        box.innerHTML = '<button type="button" class="vnav-back" data-vnav-back="people">‹ လူစာရင်း</button>' +
-            '<div class="v-player-name' + (cur.isAkan ? ' akan' : '') + '">' + (cur.isAkan ? '⬆️ ' : '') + escHtml(cur.label) + '</div>' +
-            cur.batches.map((b, i) => {
-                const bTotal = b.items.reduce((x, r) => x + (Number(r.amount) || 0), 0);
-                return '<button type="button" class="vnav-no" data-vnav-batch="' + i + '"><b>' + escHtml(b.label) + '</b>' +
-                    '<small>' + b.items.length + ' ကွက်</small><span>' + formatMoney(bTotal) + '</span></button>';
-            }).join('');
-        state.lastVoucherText = '';
-        state.lastVoucherModel = null;
-        return;
-    }
-    // v280 nav level 3: one batch detail (existing table below).
-    const detailPlayers = [{ key: cur.key, label: cur.label, isAkan: cur.isAkan, batches: [cur.batches[voucherNav.batch]] }];
+    // v284 (Pho: voucher like 3D): person file -> ALL NO batches stacked,
+    // each with Copy pill + Total-row Share/Print. No NO-list step.
+    voucherNav.batch = null;
+    const detailPlayers = [{ key: cur.key, label: cur.label, isAkan: cur.isAkan, batches: cur.batches }];
 
     // On-screen HTML: neat table per batch with per-batch total
     let html = '';
@@ -3942,7 +3936,7 @@ async function renderVoucherContent() {
         html += '<div class="v-player-block"><div class="v-player-name">' +
             (p.isAkan ? '⬆️ ' : '') + escHtml(p.label) +
             (p.isAkan ? ' <span class="ptype">အထွက်</span>' : '') + '</div>';
-        p.batches.forEach((b) => {
+        p.batches.forEach((b, bi2) => {
             const bTotal = b.items.reduce((s, r) => s + (Number(r.amount) || 0), 0);
             // Group by formula_text for compact display (e.g. "အပူး 500" (10) 5000)
             const byFormula = {};
@@ -3972,14 +3966,18 @@ async function renderVoucherContent() {
                         '<td' + (isWin ? ' class="win-cell"' : '') + '>' + formatMoney(r.amount) + '</td></tr>';
                 }
             }).join('');
-            html += '<div class="v-batch"><div class="v-batch-no">' + escHtml(b.label) + '</div>' +
+            html += '<div class="v-batch"><div class="v-batch-head"><span class="v-batch-no">' + escHtml(b.label) + '</span>' +
+                '<button type="button" class="v-copy-pill" data-vcopy-batch="' + bi2 + '">Copy</button></div>' +
                 '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
                 rowsHtml +
-                '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
+                '</tbody><tfoot><tr><td class="v-total-actions">' +
+                '<button type="button" class="v-icon-btn" data-vshare-batch="' + bi2 + '" aria-label="Share">📤</button>' +
+                '<button type="button" class="v-icon-btn" data-vprint-batch="' + bi2 + '" aria-label="Print">🖨️</button></td>' +
+                '<td>Total ' + formatMoney(bTotal) + '</td></tr></tfoot></table></div>';
         });
         html += '</div>';
     });
-    box.innerHTML = '<button type="button" class="vnav-back" data-vnav-back="batches">‹ ' + escHtml(cur.label) + '</button>' + html;
+    box.innerHTML = '<button type="button" class="vnav-back" data-vnav-back="people">‹ ' + escHtml(cur.label) + ' ဘောက်ချာများ</button>' + html;
 
     // Plain text (Pho's format: name → NO X → lines → Total per batch)
     // Compact: "အပူး 500 (10) 5000" for formula groups
@@ -4000,18 +3998,12 @@ async function renderVoucherContent() {
                 byF[key].push(r);
             });
             fOrder.forEach((key) => {
-                const grp = byF[key];
-                if (grp.length > 1) {
-                    const ft = (grp[0].formula_text || '').trim();
-                    const total = grp.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-                    bTotal += total;
-                    lines.push(`${ft} (${grp.length}) ${total}`);
-                } else {
-                    const r = grp[0];
+                const grp = sortVoucherGroup(byF[key], (byF[key][0].formula_text || '').trim());
+                grp.forEach((r) => {
                     const amt = Number(r.amount) || 0;
                     bTotal += amt;
-                    lines.push(String(r.number).padStart(2, '0') + ' ' + amt);
-                }
+                    lines.push(String(r.number).padStart(2, '0') + '=' + amt);
+                });
             });
             lines.push('Total ' + bTotal);
         });
@@ -4022,7 +4014,42 @@ async function renderVoucherContent() {
     // and Totals; formula groups are expanded per-number in pair order.
     const _sess = state.sessions.find((x) => x.id === sid);
     state.lastVoucherModel = buildVoucherReceiptModel(detailPlayers, _sess ? sessionLabel(_sess) : '');
+    // v284 per-batch copy/share/print payloads (same = text, split by NO)
+    state.voucherBatchPayloads = cur.batches.map((b) => {
+        const one = [{ key: cur.key, label: cur.label, isAkan: cur.isAkan, batches: [b] }];
+        const bl = [(cur.isAkan ? '⬆️ ' : '') + cur.label];
+        if (_sess) bl.push(sessionLabel(_sess));
+        bl.push(b.label);
+        let bt = 0;
+        const byF2 = {}; const fo2 = [];
+        b.items.forEach((r) => { const ft = (r.formula_text || '').trim(); const k2 = ft || ('__s__' + r.id); if (!byF2[k2]) { byF2[k2] = []; fo2.push(k2); } byF2[k2].push(r); });
+        fo2.forEach((k2) => sortVoucherGroup(byF2[k2], (byF2[k2][0].formula_text || '').trim()).forEach((r) => { const a = Number(r.amount) || 0; bt += a; bl.push(String(r.number).padStart(2, '0') + '=' + a); }));
+        bl.push('Total ' + bt);
+        return { text: bl.join('\n'), model: buildVoucherReceiptModel(one, _sess ? sessionLabel(_sess) : '') };
+    });
 }
+async function copyVoucherBatch(i) {
+    const p = (state.voucherBatchPayloads || [])[i];
+    if (!p) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const ok = await copyTextHelper(p.text);
+    showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+}
+async function shareVoucherBatch(i) {
+    const p = (state.voucherBatchPayloads || [])[i];
+    if (!p) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    const dataUrl = p.model ? drawReceiptImage(p.model) : null;
+    if (dataUrl) { await shareImageBest(dataUrl, 'voucher.png', p.text, '🧾 ဘောက်ချာ'); return; }
+    await shareTextBest(p.text, '🧾 ဘောက်ချာ');
+}
+function printVoucherBatch(i) {
+    const p = (state.voucherBatchPayloads || [])[i];
+    if (!p) { showToast('ဘောက်ချာ မရှိသေးပါ'); return; }
+    $('printArea').innerHTML = '<div class="print-receipt"><div class="pr-title">🧾 ဘောက်ချာ</div><div class="pr-line"></div><pre class="pr-pre">' + escHtml(p.text) + '</pre><div class="pr-line"></div></div>';
+    window.print();
+}
+window.copyVoucherBatch = copyVoucherBatch;
+window.shareVoucherBatch = shareVoucherBatch;
+window.printVoucherBatch = printVoucherBatch;
 
 async function copyTextHelper(text) {
     try {

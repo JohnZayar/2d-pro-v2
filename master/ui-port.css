@@ -24,7 +24,7 @@
 /* normal font sizes (was: 20px board text + native h2/labels) */
 .ui-oneboard h2,.ui-oneboard .board-title{font-size:18px!important;line-height:1.35;margin:0 0 6px!important}
 .ui-oneboard label,.ui-oneboard .field-label{font-size:14px!important;line-height:1.4}
-.ui-oneboard textarea{font-size:17px!important;line-height:1.5!important;height:min(38svh,360px)!important;min-height:200px!important;width:100%;box-sizing:border-box}
+.ui-oneboard textarea{font-size:17px!important;line-height:1.5!important;height:min(54svh,560px)!important;min-height:280px!important;width:100%;box-sizing:border-box}
 .ui-oneboard .board-top-row{display:flex;gap:8px;align-items:stretch;flex-wrap:nowrap}
 .ui-oneboard .board-top-row .entry-player-fieldwrap,.ui-oneboard .board-top-row .board-picker-wrap{flex:1 1 auto;min-width:0;position:relative}
 .ui-oneboard .board-top-row button{font-size:15px!important;min-height:44px;box-sizing:border-box}
@@ -44,11 +44,11 @@
 .ui-kb[hidden]{display:none!important}
 .ui-kb-frow{display:flex;gap:4px;align-items:stretch}
 .ui-kb-fscroll{display:flex;gap:4px;overflow-x:auto;flex:1;padding-bottom:2px}
-.ui-kb .fkey{flex:0 0 auto;min-height:52px;padding:0 14px;font-size:16px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
+.ui-kb .fkey{flex:0 0 auto;min-height:42px;padding:0 12px;font-size:14px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
 .ui-kb .fkey-r{color:#f87171;font-weight:800}
-.ui-kb-bsp{flex:0 0 56px;min-height:52px;font-size:20px;border-radius:8px;border:1px solid #334155;background:#334155;color:#fff}
+.ui-kb-bsp{flex:0 0 50px;min-height:42px;font-size:17px;border-radius:8px;border:1px solid #334155;background:#334155;color:#fff}
 .ui-kb-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}
-.ui-kb-grid button{min-height:60px;font-size:22px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
+.ui-kb-grid button{min-height:48px;font-size:19px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}
 .ui-kb-grid .ui-sym{background:#0f3b2e}
 .ui-kb-grid .ui-space{font-size:15px}
 /* ---- voucher 3-step ---- */
@@ -64,3 +64,8 @@
 /* Ledger original only — no pane/limit/sort additions. */
 .ui-oneboard h2,.ui-oneboard .board-title{display:none!important}
 #tab-entry .table-container,#tab-entry .footer-bar,#screen-entry .table-container,#screen-entry .footer-bar{display:none!important}
+
+/* v284 Pho: board bigger, keyboard smaller; voucher Copy pill */
+.v-batch-head{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+.v-copy-pill{background:#f5c542;color:#111;border:none;border-radius:999px;padding:7px 22px;font-weight:800;font-size:15px;cursor:pointer}
+.v-icon-btn{background:rgba(255,255,255,.06);border:1px solid var(--border,#334155);border-radius:8px;padding:5px 10px;font-size:17px;cursor:pointer;margin-right:6px}
