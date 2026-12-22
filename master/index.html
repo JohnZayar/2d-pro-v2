@@ -306,6 +306,28 @@ window.addEventListener('load', () => {
 .bs-picker-list{display:flex;flex-direction:column;gap:6px}
 .bs-picker-row{background:rgba(251,146,60,.12);border:1px solid rgba(251,146,60,.55);color:#fb923c;border-radius:8px;padding:10px;font-weight:700;cursor:pointer;text-align:left}
 .bs-picker-empty{color:var(--muted,#93a1b8);font-size:13px;text-align:center;padding:10px 0}
+/* v280 voucher person cards (Master Offline look) */
+.vnav-card{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:10px;color:var(--text);cursor:pointer}
+.vnav-card:active{border-color:var(--yellow)}
+.vnav-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.vnav-name{font-size:17px;font-weight:800;color:var(--accent)}
+.vnav-name.akan{color:#fb923c}
+.vnav-count{font-size:12px;font-weight:700;color:var(--yellow);border:1px solid var(--yellow);border-radius:999px;padding:2px 10px;white-space:nowrap}
+.vnav-nums{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.vnav-nums div{background:rgba(0,0,0,.18);border:1px solid var(--border);border-radius:12px;padding:8px 10px}
+.vnav-nums small{display:block;color:var(--muted);font-size:11px}
+.vnav-nums b{font-size:15px}
+.vnav-nums .vnav-num.stake{background:rgba(34,211,238,.13);border:1px solid rgba(34,211,238,.55)}
+.vnav-nums .vnav-num.comm{background:rgba(212,175,55,.13);border:1px solid rgba(212,175,55,.55)}
+.vnav-nums .vnav-num.remain{background:rgba(74,222,128,.13);border:1px solid rgba(74,222,128,.55)}
+.vnav-nums .vnav-num.stake b{color:#67e8f9}
+.vnav-nums .vnav-num.comm b{color:#f5c542}
+.vnav-nums .vnav-num.remain b{color:#86efac}
+.vnav-back{background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;margin-bottom:10px}
+.vnav-no{display:flex;justify-content:space-between;align-items:center;width:100%;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:10px;color:var(--text);cursor:pointer;font-size:16px}
+.vnav-no b{color:var(--yellow)}
+.vnav-no small{color:var(--muted)}
+
 .bs-picker-cancel{width:100%;margin-top:10px;background:none;border:1px solid var(--border,#2b3a55);color:var(--text,#e2e8f0);border-radius:8px;padding:9px;font-weight:700;cursor:pointer}
 .bs-picker-btns{display:flex;gap:8px}
 .bs-picker-yes{flex:1;background:rgba(74,222,128,.16);border:1px solid #4ade80;color:#4ade80;border-radius:8px;padding:10px 2px;font-weight:800;cursor:pointer}
@@ -536,19 +558,6 @@ window.addEventListener('load', () => {
       <section id="tab-vouchers" class="tabpane">
         <div class="card">
           <div class="row"><b>🧾 ဘောက်ချာများ</b></div>
-          <div class="field mt">
-            <label>ပွဲ</label>
-            <select id="voucherSession" autocomplete="off"></select>
-          </div>
-          <div class="field">
-            <label>ထိုးသား</label>
-            <select id="voucherPerson" autocomplete="off"><option value="__all">အားလုံး</option></select>
-          </div>
-          <div class="btn-grid">
-            <button class="btn small gray" id="voucherCopyBtn">📋 ကူးရန်</button>
-            <button class="btn small gray" id="voucherPrintBtn">🖨️ Print</button>
-            <button class="btn small gray" id="voucherShareBtn">📤 Share</button>
-          </div>
         </div>
         <div id="voucherContent"></div>
       </section>
@@ -647,7 +656,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v279</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v280</b></div>
       </section>
     </main>
   </div>
@@ -839,8 +848,8 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v279"></script>
-<script src="ui-port.js?v=3" defer></script>
+<script type="module" src="app.js?v=v280"></script>
+<script src="ui-port.js?v=4" defer></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
    Reloads once onto a new shell only if nothing typed yet. */
