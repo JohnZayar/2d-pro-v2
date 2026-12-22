@@ -688,6 +688,7 @@ function _parseLineRaw(line) {
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
         .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
         .replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Dec 11 (v25): ညီကို = ညီအစ်ကို
+    cleanLine = cleanLine.replace(/ပါတ်/g, 'ပါ'); // Pho Dec 22 (v47): ပါတ် = ပါ (2.3ပါတ်1000 = 2ပါ+3ပါ)
 
     // Pho Oct 26 Fix 3: a trailing separator at line end is never meaningful.
     cleanLine = cleanLine.replace(/[\s\-,\/\.\*]+$/, '');
@@ -1562,7 +1563,7 @@ function _hasSeparatedSingleDigitPair(line) {
     s = s.replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
         .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်')
-        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်');
+        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပါတ်/g, 'ပါ').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်');
     s = _normWordAmounts(_normKhwe(convertMyanmarNumbers(s)));
     s = s.replace(/ဘူဘရိတ်/g, '0ဘရိတ်');
     s = s.replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
@@ -1692,7 +1693,7 @@ function _hasUnknownForm(line, items) {
     s = s.replace(/အရှေ့/g, 'ထိပ်').replace(/ရှေ့/g, 'ထိပ်')
         .replace(/အနောက်/g, 'နောက်').replace(/အပိတ်/g, 'နောက်').replace(/ပိတ်/g, 'နောက်')
         .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်')
-        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်')
+        .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပါတ်/g, 'ပါ').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်')
         .replace(/ဘူဘရိတ်/g, '0ဘရိတ်');
     s = s.replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
         .replace(/(?:အခွေ|ခွေ)\s*မပါ/g, 'ခွေ')
