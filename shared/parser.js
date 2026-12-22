@@ -572,6 +572,52 @@ function _mlApply(nums, spec, results) {
     }
 }
 
+
+/** Pho Dec 22 (parser v48): a space between the digit set and the
+ * formula word is the same bet as jammed — "4 ဘရိတ် 30000",
+ * "4 ထိပ် 25000", "4 ပိတ် 25000" (နောက် after alias norm),
+ * "59486 ခွေ 20000" were red while the jammed forms were green.
+ * Only digit-formula words, amount must follow; a separated list
+ * group over 2 digits is an amount, never swallowed. */
+function _normSpaceFormula(s) {
+    const KW = '(?:ဘရိတ်|ပွင့်|ထိပ်|နောက်|အခွေပူး|ခွေပူး|အခွေ|ခွေ)';
+    return s.replace(new RegExp('(^|[\\s/*=])(\\d+(?:[\\s,.\\-]+\\d+)*)\\s+(' + KW + ')(?=[\\s=\\-]*(?:\\d{3,}|50)(?!\\d))', 'g'),
+        (m, pre, list, kw) => {
+            const g = list.split(/[\s,.\-]+/).filter((x) => x.length > 0);
+            if (g.length > 1 && g.some((x) => x.length > 2)) return m;
+            return pre + list.replace(/\s+/g, '') + kw;
+        });
+}
+/** Digit set of a ထိပ် line ("4ထိပ်25000" -> "4", "4.5 ထိပ် 500" -> "4.5"),
+ * or null when the line is not a plain ထိပ် bet. */
+function _hteikDigits(text) {
+    const s = convertMyanmarNumbers((text || '').trim());
+    const m = s.match(/^([\d][\d\s,.\-]*?)\s*(?:အရှေ့|ရှေ့|ထိပ်)\s*[=\-]?\s*(\d{3,}|50)(?:\s*(?:r|အာ)\s*\d+)?$/i);
+    if (!m) return null;
+    const g = m[1].split(/[\s,.\-]+/).filter((x) => x.length > 0);
+    if (g.length > 1 && g.some((x) => x.length > 2)) return null;
+    return m[1].replace(/\s+/g, '');
+}
+/** Pho Dec 22 (parser v48): a bare ပိတ် line under a ထိပ် line inherits
+ * the ထိပ် digit — he does not rewrite it ("အပေါ်မှာ ပါပြီးသားမို့
+ * မရေးတော့တာ"): "4 ထိပ် 25000\nပိတ် 25000" = 4ထိပ် + 4ပိတ်.
+ * No ထိပ် line above = stays red, never invent a digit. */
+function _inheritPate(line) {
+    if (!line || !line.includes('\n')) return line;
+    const phys = line.split('\n');
+    return phys.map((p, i) => {
+        const m = convertMyanmarNumbers(p.trim())
+            .match(/^(?:အပိတ်|ပိတ်|အနောက်|နောက်)\s*[=\-]?\s*(\d{3,}|50)$/);
+        if (!m || parseInt(m[1], 10) % 50 !== 0) return p;
+        for (let j = i - 1; j >= 0; j--) {
+            const d = _hteikDigits(phys[j]);
+            if (d) return d + 'နောက်' + m[1];
+            if (phys[j].trim()) break;
+        }
+        return p;
+    }).join('\n');
+}
+
 /**
  * Parse a single board line into [{ number, amount }, ...].
  * Returns [] when the line cannot be parsed.
@@ -689,6 +735,7 @@ function _parseLineRaw(line) {
         .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်') // Pho Nov 6: နတ်ခတ် = နက္ခတ် (same word, က/တ spellings)
         .replace(/ညီကို/g, 'ညီအစ်ကို'); // Pho Dec 11 (v25): ညီကို = ညီအစ်ကို
     cleanLine = cleanLine.replace(/ပါတ်/g, 'ပါ'); // Pho Dec 22 (v47): ပါတ် = ပါ (2.3ပါတ်1000 = 2ပါ+3ပါ)
+    cleanLine = _normSpaceFormula(convertMyanmarNumbers(cleanLine)); // v48 space before formula word
 
     // Pho Oct 26 Fix 3: a trailing separator at line end is never meaningful.
     cleanLine = cleanLine.replace(/[\s\-,\/\.\*]+$/, '');
@@ -1695,6 +1742,7 @@ function _hasUnknownForm(line, items) {
         .replace(/(?:နတ်ခတ်|နက်ခတ်|နတ်ခက်|နက်ခ|နခက်)/g, 'နက္ခတ်')
         .replace(/ညီကို/g, 'ညီအစ်ကို').replace(/ပါတ်/g, 'ပါ').replace(/ပွင့်/g, 'ပွင့်').replace(/ဘရ်/g, 'ဘရိတ်')
         .replace(/ဘူဘရိတ်/g, '0ဘရိတ်');
+    s = _normSpaceFormula(s); // v48
     s = s.replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*မပါ/g, 'ခွေ')
         .replace(/(?:အခွေ|ခွေ)\s*မပါ/g, 'ခွေ')
         .replace(/(?:အခွေ|ခွေ)\s*(?:အပူး|ပူး)\s*ပါ/g, 'ခွေပူး');
@@ -1864,6 +1912,7 @@ function _parseKap(line) {
 }
 
 export function parseLine(line) {
+    line = _inheritPate(line); // v48 bare ပိတ် inherits ထိပ် digit above
     // Pho Dec 21 (parser v42): ဒဲ့ကပ်/အာကပ် cross form (exact shape only).
     const kap = _parseKap(line);
     if (kap) return kap;
@@ -1900,6 +1949,15 @@ export function boardLineGroups(text) {
         if (!line.trim()) continue;
         const prev = groups[groups.length - 1];
         const prevAdjacent = prev && prev.lineIdxs[prev.lineIdxs.length - 1] === i - 1;
+        // v48: bare ပိတ် line joins the ထိပ် group above (digit inherited).
+        if (prevAdjacent && (prev.kind === 'other' || prev.kind === 'closed')
+            && /^(?:အပိတ်|ပိတ်|အနောက်|နောက်)\s*[=\-]?\s*(?:\d{3,}|50)$/.test(convertMyanmarNumbers(line.trim()))
+            && prev.text.split('\n').some((t) => _hteikDigits(t))) {
+            prev.text += '\n' + line.trim();
+            prev.lineIdxs.push(i);
+            prev.kind = 'closed';
+            continue;
+        }
         const spec = _mlAmountSpec(line);
         const isList = !spec && !!_mlListNums([line]);
         // v45: All/အကုန်/အားလုံး/ဒဲ့ amount line, valid or not, belongs to
