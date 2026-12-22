@@ -190,7 +190,7 @@ function bindUI() {
     $('homeDailyDate').addEventListener('change', (e) => { _homeDailyDate = e.target.value; renderHomeDaily(); });
     $('wkPrev').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) - 1; renderWeekly(); });
     $('wkNext').addEventListener('click', () => { state.weeklyOffset = (state.weeklyOffset || 0) + 1; renderWeekly(); });
-    $('overCopyBtn').addEventListener('click', copyOverlimit);
+    // v281: whole-list overCopyBtn removed; Copy is per အပိုင်း beside Share.
     // v230: share-first-then-confirm-then-deduct. Null-safe on()
     // (version-skew guard): a stale cached HTML may lack the new buttons.
     on('overDeductBtn', 'click', confirmOverDeduct);
@@ -4365,7 +4365,8 @@ function renderOverChunksHtml(over) {
         }
         head += '</span>';
         if (!div) {
-            head += '<button class="btn small gold mini-share" type="button" onclick="shareOverChunk(' + ci + ')">📤 Share</button>';
+            head += '<button class="btn small gray mini-share" type="button" onclick="copyOverChunk(' + ci + ')">📋 Copy</button>' +
+                '<button class="btn small gold mini-share" type="button" onclick="shareOverChunk(' + ci + ')">📤 Share</button>';
         }
         head += '</div>';
         if (!div) {
@@ -4384,6 +4385,7 @@ function renderOverChunksHtml(over) {
                 return '<tr><td>' + escHtml(o.number) + '</td><td><b>' + formatMoney(amt) + '</b></td></tr>';
             }).join('');
             subs.push('<div class="over-sub"><div class="over-chunk-head"><span>အပိုင်း ' + (ci + 1) + ' No' + (m + 1) + '</span>' +
+                '<button class="btn small gray mini-share" type="button" onclick="copyOverChunkPart(' + ci + ', ' + m + ')">📋 Copy</button>' +
                 '<button class="btn small gold mini-share" type="button" onclick="shareOverChunkPart(' + ci + ', ' + m + ')">📤 Share</button></div>' +
                 '<table class="data"><tr><th>ဂဏန်း</th><th>အကျွံ</th></tr>' + rows + '</table></div>');
         }
@@ -4434,12 +4436,10 @@ async function renderOverlimit() {
     const sid = state.activeSessionId;
     state.overSessionId = sid;
     const s = state.sessions.find((x) => x.id === sid);
-    const lbl = $('overSessionLabel');
-    if (lbl) lbl.textContent = s ? sessionLabel(s) : 'Session မရှိပါ';
+    // v281: session label crossed out — over follows header session silently.
     const box = $('overContent');
     if (!sid) {
         box.innerHTML = '<div class="empty">ပွဲ မရှိသေးပါ</div>';
-        $('overLimitLabel').textContent = '';
         state.lastOverText = '';
         return;
     }
@@ -4468,7 +4468,7 @@ async function renderOverlimit() {
         showToast('❌ ' + (e.message || e));
         return;
     }
-    $('overLimitLabel').textContent = 'Limit ' + formatMoney(limit);
+    // v281: Limit label crossed out.
 
     if (!over.length) {
         box.innerHTML = '<div class="empty">✅ အကျွံ မရှိပါ<br>Limit ' + formatMoney(limit) + ' ကျော်တာ မရှိဘူး</div>';
@@ -4477,18 +4477,49 @@ async function renderOverlimit() {
     }
 
     // v231: chunked display (fix point 1) — two columns only, ဂဏန်း | အကျွံ.
-    box.innerHTML = renderOverChunksHtml(over) +
-        '<div class="small muted mt">အနီရောင် = Limit ကျော်နေတဲ့ ဂဏန်းများ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ပါ</div>';
+    box.innerHTML = renderOverChunksHtml(over);
 
     state.lastOverText = over.map((o) => o.number + ' ' + o.excess).join('\n');
 }
 
-async function copyOverlimit() {
-    const t = state.lastOverText;
-    if (!t) { showToast('အကျွံ မရှိပါ'); return; }
+/* v281: Copy per အပိုင်း beside Share (Pho Dec 22) — whole-list
+ * အကျွံစာရင်း ကူးရန် removed. Same rows text as the old whole copy
+ * (`number excess` lines), scoped to that one sheet; fresh recompute
+ * like Share so the copied rows are current. Copy does NOT stage a
+ * deduct (only Share does, v230 canon). */
+async function copyOverRows(rows) {
+    if (!rows || !rows.length) { showToast('အကျွံ မရှိပါ'); return; }
+    const t = rows.map((o) => o.number + ' ' + o.excess).join('\n');
     const ok = await copyTextHelper(t);
-    showToast(ok ? '✅ အကျွံစာရင်း ကူးပြီးပြီ' : '❌ ကူးမရပါ');
+    showToast(ok ? '✅ ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 }
+async function copyOverChunk(idx) {
+    const sid = state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    let over;
+    try { ({ over } = await calcOverlimit(sid)); }
+    catch (e) { showToast('❌ ' + (e.message || e)); return; }
+    await copyOverRows(chunkOverRows(over, overChunkSize)[idx]);
+}
+async function copyOverChunkPart(ci, partIdx) {
+    const sid = state.activeSessionId;
+    if (!sid) { showToast('အကျွံ မရှိပါ'); return; }
+    const parts = overChunkDivides[ci];
+    if (!parts) { showToast('❌ မျှ မဖွင့်ရသေးပါ'); return; }
+    let over;
+    try { ({ over } = await calcOverlimit(sid)); }
+    catch (e) { showToast('❌ ' + (e.message || e)); return; }
+    const chunk = chunkOverRows(over, overChunkSize)[ci];
+    if (!chunk || !chunk.length) { showToast('❌ အကျွံ ပြောင်းသွားပြီ — ပြန်စစ်ပါ'); return; }
+    const rows = [];
+    for (const o of chunk) {
+        const amt = splitAmount(o.excess, parts)[partIdx];
+        if (amt > 0) rows.push({ number: String(o.number), excess: amt });
+    }
+    await copyOverRows(rows);
+}
+window.copyOverChunk = copyOverChunk; // harness + console
+window.copyOverChunkPart = copyOverChunkPart; // harness + console
 
 /* ================= v230 — အကျွံ Share + အတည်ပြု → လည်ဂျာက နှုတ် =================
  * Pho Dec 9 (offline 2D/3D settled, option B): share first, then confirm,

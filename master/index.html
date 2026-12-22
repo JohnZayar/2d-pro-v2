@@ -563,12 +563,7 @@ window.addEventListener('load', () => {
       </section>
       <section id="tab-akan" class="tabpane">
         <div class="card">
-          <div class="row"><b>🔴 အကျွံဂဏန်းများ</b><span class="small muted" id="overLimitLabel"></span></div>
-          <div class="small muted mt">Limit ကျော်တဲ့ ဂဏန်းတွေ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ဖို့</div>
-          <div class="field mt">
-            <label>ပွဲ</label>
-            <div id="overSessionLabel" class="sess-label">Session</div>
-          </div>
+          <!-- v281: title/Limit/explain/session crossed OUT (Pho Dec 22) -->
           <div class="field mt">
             <label>အကန်ဒိုင်</label>
             <select id="overBookieSelect" autocomplete="off"><option value="">-- အကန်ဒိုင်ရွေးရန် --</option></select>
@@ -584,9 +579,7 @@ window.addEventListener('load', () => {
               <button type="button" class="chunk-pill" id="overChunk30">30</button>
             </div>
           </div>
-          <div class="btn-grid">
-            <button class="btn small gray" id="overCopyBtn">📋 အကျွံစာရင်း ကူးရန်</button>
-          </div>
+          <!-- v281: whole-list အကျွံစာရင်း ကူးရန် removed — Copy per အပိုင်း beside Share -->
           <!-- v230: share-first-then-confirm-then-deduct (Pho Dec 9, option B).
                Hidden until a share succeeds; same screen, never auto-deduct. -->
           <div id="overConfirmBar" class="over-confirm" hidden>
@@ -656,7 +649,7 @@ window.addEventListener('load', () => {
           <button id="nuclearWipeBtn" class="btn red block">🗑️ အကုန်ရှင်း (Server + App)</button>
           <div class="small muted" style="margin-top:6px">Server + ဖုန်း ၂ ခုလုံး အကုန် ဖျက် — ပြန်မရဘူး</div>
         </div>
-        <div class="small muted" style="text-align:center;margin-top:8px"><b>v280</b></div>
+        <div class="small muted" style="text-align:center;margin-top:8px"><b>v281</b></div>
       </section>
     </main>
   </div>
@@ -848,7 +841,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=v280"></script>
+<script type="module" src="app.js?v=v281"></script>
 <script src="ui-port.js?v=4" defer></script>
 <script>
 /* App-open cache registration (Pho Dec 16): instant reopen from Viber.
