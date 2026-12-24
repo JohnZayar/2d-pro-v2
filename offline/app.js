@@ -1498,132 +1498,18 @@ function entryClearBoxes() {
 /** v84 one-board keyboard (Pho Dec 17): every key types INTO the one
  *  board at the cursor — formula row, digits, = . / space ↵, R, ⌫.
  *  Inserting fires the same preview + Save gate as typing/pasting. */
-/* v85 amount auto-zeros (Pho Dec 17 14:57-14:58): typing an amount
- * shows two zeros at once — 5 -> 500, 10 -> 1000, 15 -> 1500,
- * 65 -> 6500 — cursor stays stuck right after the zeros, so one
- * backspace drops one zero: 6500 -> 650. While the auto zeros are
- * live, the next digit goes in BEFORE them (1|00 then 5 -> 15|00 =
- * 1500) and the cursor returns to right after the zeros.
- * Starts ONLY in a clear amount position — right after = r R @ အာ
- * or an amount formula (အပူး ပူး ပါဝါ နက္ခတ် စုံစုံ မမ စုံမ မစုံ
- * ညီအစ်ကို ခွေပူးပါ ခွေပူးမပါ) — never in a number position
- * (45 46 stays 45 46; ထိပ်/နောက်/ပတ်/ဘရိတ်/ခွေ take a digit or
- * digits first, so they never start it). Any other key, a cursor
- * move, or phone-keyboard typing ends it; the zeros already shown
- * are real text and stay. */
-let boardAutoZeros = null; /* { pos, count: 2|1, digits, tentative?, zeroKeys? } */
-const BOARD_AMOUNT_FORMULAS = ['ခွေပူးမပါ', 'ခွေပူးပါ', 'ညီအစ်ကို', 'နက္ခတ်', 'အပူး', 'စုံစုံ', 'စုံမ', 'မစုံ', 'ပါဝါ', 'ပူး', 'မမ'];
-function boardAmountStart(before) {
-    if (/[=rR@]$/.test(before) || before.endsWith('အာ')) return true;
-    return BOARD_AMOUNT_FORMULAS.some(f => before.endsWith(f));
-}
-/* v99 (Pho Dec 17 23:25-23:29): space is ONLY a pair separator —
- * "45 56 78" stays clean, no zeros ever stick after a space.
- * Amount is written with / or = : "45/5" -> "45/500",
- * "45 /5" -> "45 /500", "45 =5" -> "45 =500" (= already covered
- * by boardAmountStart). Slash amount starts only when the line
- * carries no amount yet and the token before / is a pair / pair
- * list / formula — so a completed bet's next entry after /
- * (55-2000/76@5000) never gets zeros on its pair. */
-function boardSlashAmountStart(before) {
-    /* v100: tolerate "/ " (slash then space) and Myanmar digits in the
-     * pair token; judge only the CURRENT entry segment (after the last
-     * /), so 55-2000/76/5 gets zeros on its amount while the pair 76
-     * after a completed bet never does. */
-    const m = before.match(/\/\s*$/);
-    if (!m) return false;
-    const line = before.slice(before.lastIndexOf('\n') + 1, before.length - m[0].length).trimEnd();
-    if (!line) return false;
-    const seg = line.split('/').pop().trim();
-    /* pair list typed with = separators (56=67=78/5): slash amount */
-    const segNorm = seg.replace(/[၀-၉]/g, d => '၀၁၂၃၄၅၆၇၈၉'.indexOf(d));
-    if (/^\d{2}([=.\- ]\d{2})*$/.test(segNorm)) return true;
-    if (!seg || /[=@]/.test(seg) || /(^|[^0-9])r[0-9]/.test(seg)) return false;
-    if (/\d\s*-\s*\d{3,}/.test(seg)) return false; /* seg already a completed bet */
-    const tok = seg.split(/\s+/).pop()
-        .replace(/[၀-၉]/g, d => '၀၁၂၃၄၅၆၇၈၉'.indexOf(d));
-    if (/^\d{2}([.\-]\d{2})*$/.test(tok)) return true;
-    if (/^(\d{2}){2,}$/.test(tok)) return true;
-    if (BOARD_AMOUNT_FORMULAS.some(f => tok.endsWith(f))) return true;
-    return /\d(ထိပ်|နောက်|ပတ်|ဘရိတ်|ခွေ)$/.test(tok);
-}
-/* v100 amend (Pho Dec 17 23:45-23:46): pairs are also typed with =
- * separators — "56=67=78=79" — while numbers are still being entered,
- * so zeros started after = or / are TENTATIVE. If the token is a
- * 2-digit pair and the next key is a separator (= / . space -), the
- * zeros drop and the pair stays clean. Typing the amount in full
- * (78 then 0,0 or the 00 key) confirms the zeros instead: 7800.
- * Enter/Save keep the zeros (45=5 stays 45=500). */
-function boardAutoTentativeStart(before) {
-    return /=$/.test(before) || boardSlashAmountStart(before);
-}
-function boardAutoLive(ta) {
-    if (!boardAutoZeros) return false;
-    const st = ta.selectionStart, en = ta.selectionEnd;
-    const zeros = '0'.repeat(boardAutoZeros.count);
-    if (st !== boardAutoZeros.pos || en !== st ||
-        ta.value.slice(st - boardAutoZeros.count, st) !== zeros) {
-        boardAutoZeros = null;
-        return false;
-    }
-    return true;
-}
+/* Auto-zeros REMOVED Dec 24 2026 (Pho: 2D 3D တွေ သုည ၂လုံး
+ * အော်တိုကပ်ဖြုတ်ပေးပါ ကျန်တာမထိဘူး): board keys insert exactly
+ * what is tapped (manual 00 key still inserts 00), backspace deletes
+ * one char / the selection, phone keyboard is never rewritten. */
 function insertBoardText(t) {
     const ta = $('boardTextarea');
     if (!ta) return;
     const st = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
     const en = ta.selectionEnd == null ? st : ta.selectionEnd;
-    const isDigitKey = /^[0-9]$/.test(t) || t === '00';
-    if (st === en && boardAutoLive(ta) && boardAutoZeros.tentative &&
-        boardAutoZeros.digits === 2 && /^[=\/. -]$/.test(t)) {
-        /* separator after a tentative pair: zeros drop, pair stays */
-        const at = st - boardAutoZeros.count;
-        ta.value = ta.value.slice(0, at) + t + ta.value.slice(st);
-        boardAutoZeros = null;
-        try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
-        try { ta.selectionStart = ta.selectionEnd = at + t.length; } catch (e) {}
-        updateBoardPreview();
-        syncEntrySaveGate();
-        return;
-    }
-    if (st === en && boardAutoLive(ta) && boardAutoZeros.tentative &&
-        boardAutoZeros.digits >= 2 && boardAutoZeros.count === 2 &&
-        (t === '0' || t === '00') && (boardAutoZeros.zeroKeys || 0) < 2) {
-        /* amount typed in full (78 then 0,0 / 00 key): zeros confirm,
-         * text already reads 7800 — do not add more zeros */
-        boardAutoZeros.zeroKeys = Math.min(2, (boardAutoZeros.zeroKeys || 0) + t.length);
-        if (boardAutoZeros.zeroKeys >= 2) boardAutoZeros.tentative = false;
-        try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
-        try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (e) {}
-        updateBoardPreview();
-        syncEntrySaveGate();
-        return;
-    }
-    if (isDigitKey && st === en && boardAutoLive(ta)) {
-        /* digit goes before the auto zeros; cursor back after them */
-        const at = st - boardAutoZeros.count;
-        ta.value = ta.value.slice(0, at) + t + ta.value.slice(at);
-        boardAutoZeros.pos = st + t.length;
-        boardAutoZeros.digits = (boardAutoZeros.digits || 1) + t.length;
-        boardAutoZeros.zeroKeys = 0;
-        try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
-        try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (e) {}
-        updateBoardPreview();
-        syncEntrySaveGate();
-        return;
-    }
-    boardAutoZeros = null;
-    const after = ta.value.slice(en);
-    const before = ta.value.slice(0, st);
-    const startZeros = /^[1-9]$/.test(t) && st === en &&
-        (after === '' || /^[\s]/.test(after)) &&
-        (boardAmountStart(before) || boardSlashAmountStart(before));
-    const ins = startZeros ? t + '00' : t;
-    ta.value = ta.value.slice(0, st) + ins + ta.value.slice(en);
+    ta.value = ta.value.slice(0, st) + t + ta.value.slice(en);
     try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
-    try { ta.selectionStart = ta.selectionEnd = st + ins.length; } catch (e) {}
-    if (startZeros) boardAutoZeros = { pos: st + ins.length, count: 2, digits: 1,
-        tentative: boardAutoTentativeStart(before), zeroKeys: 0 };
+    try { ta.selectionStart = ta.selectionEnd = st + t.length; } catch (e) {}
     updateBoardPreview();
     syncEntrySaveGate();
 }
@@ -1635,88 +1521,13 @@ window.entryBoardBackspace = function entryBoardBackspace() {
     const en = ta.selectionEnd == null ? st : ta.selectionEnd;
     if (st === en && st === 0) return;
     const from = st === en ? st - 1 : st;
-    /* backspace with auto zeros live drops ONE zero (6500 -> 650);
-     * dropping the last one ends the auto state. */
-    const wasAuto = st === en && boardAutoLive(ta);
     ta.value = ta.value.slice(0, from) + ta.value.slice(en);
     try { ta.focus({ preventScroll: true }); } catch (e) { try { ta.focus(); } catch (_) {} }
     try { ta.selectionStart = ta.selectionEnd = from; } catch (e) {}
-    if (wasAuto) {
-        boardAutoZeros.count -= 1;
-        boardAutoZeros.pos = from;
-        boardAutoZeros.zeroKeys = Math.max(0, (boardAutoZeros.zeroKeys || 0) - 1);
-        if (boardAutoZeros.count <= 0) boardAutoZeros = null;
-    } else boardAutoZeros = null;
     updateBoardPreview();
     syncEntrySaveGate();
 };
-/* v100 (Pho Dec 17 23:42 "ဖုန်ကီးဘုတ်နဲ့လဲမရဘူး"): phone-keyboard
- * typing gets the same auto-zeros as the in-app keyboard. Only a
- * SINGLE typed character (inputType insertText, one digit) can start
- * or continue it — Paste/Scan/programmatic sets never fire this path
- * (paste reports insertFromPaste; Scan sets .value directly), so a
- * pasted slip is never rewritten. Next typed digit goes before the
- * zeros, phone backspace drops one zero, anything else ends it. */
 function boardPhoneInput(e) {
-    const ta = $('boardTextarea');
-    if (!ta || (e && e.isComposing)) { updateBoardPreview(); syncEntrySaveGate(); return; }
-    const type = e && e.inputType;
-    const data = e && e.data;
-    const st = ta.selectionStart, en = ta.selectionEnd;
-    if (type === 'insertText' && typeof data === 'string' && data.length === 1 &&
-        /^[=\/. -]$/.test(data) && st != null && st === en && boardAutoZeros &&
-        boardAutoZeros.tentative && boardAutoZeros.digits === 2 &&
-        st - 1 === boardAutoZeros.pos &&
-        ta.value.slice(boardAutoZeros.pos - boardAutoZeros.count, boardAutoZeros.pos) ===
-            '0'.repeat(boardAutoZeros.count)) {
-        /* phone separator after a tentative pair: zeros drop */
-        const at = boardAutoZeros.pos - boardAutoZeros.count;
-        ta.value = ta.value.slice(0, at) + data + ta.value.slice(st);
-        boardAutoZeros = null;
-        try { ta.selectionStart = ta.selectionEnd = at + 1; } catch (_) {}
-    } else if (type === 'insertText' && typeof data === 'string' && data.length === 1 &&
-        /^[0-9၀-၉]$/.test(data) && st != null && st === en && st >= 1 &&
-        ta.value[st - 1] === data) {
-        const before = ta.value.slice(0, st - 1);
-        const after = ta.value.slice(st);
-        if (boardAutoZeros && boardAutoZeros.tentative &&
-            boardAutoZeros.digits >= 2 && boardAutoZeros.count === 2 &&
-            /^[0၀]$/.test(data) && (boardAutoZeros.zeroKeys || 0) < 2 &&
-            st - 1 === boardAutoZeros.pos &&
-            ta.value.slice(boardAutoZeros.pos - boardAutoZeros.count, boardAutoZeros.pos) ===
-                '0'.repeat(boardAutoZeros.count)) {
-            /* amount typed in full on phone keyboard: zero confirms */
-            ta.value = ta.value.slice(0, st - 1) + ta.value.slice(st);
-            boardAutoZeros.zeroKeys = (boardAutoZeros.zeroKeys || 0) + 1;
-            if (boardAutoZeros.zeroKeys >= 2) boardAutoZeros.tentative = false;
-            try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (_) {}
-        } else if (boardAutoZeros && st - 1 === boardAutoZeros.pos &&
-            ta.value.slice(boardAutoZeros.pos - boardAutoZeros.count, boardAutoZeros.pos) ===
-                '0'.repeat(boardAutoZeros.count)) {
-            /* digit landed after the zeros: move it before them */
-            const at = boardAutoZeros.pos - boardAutoZeros.count;
-            ta.value = ta.value.slice(0, at) + data +
-                ta.value.slice(at, st - 1) + ta.value.slice(st);
-            boardAutoZeros.pos += 1;
-            boardAutoZeros.digits = (boardAutoZeros.digits || 1) + 1;
-            boardAutoZeros.zeroKeys = 0;
-            try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (_) {}
-        } else if (/^[1-9၁-၉]$/.test(data) && (after === '' || /^\s/.test(after)) &&
-            (boardAmountStart(before) || boardSlashAmountStart(before))) {
-            ta.value = ta.value.slice(0, st) + '00' + after;
-            boardAutoZeros = { pos: st + 2, count: 2, digits: 1,
-                tentative: boardAutoTentativeStart(before), zeroKeys: 0 };
-            try { ta.selectionStart = ta.selectionEnd = boardAutoZeros.pos; } catch (_) {}
-        } else boardAutoZeros = null;
-    } else if (type === 'deleteContentBackward' && boardAutoZeros &&
-        st != null && st === en && st === boardAutoZeros.pos - 1 &&
-        ta.value.slice(st - (boardAutoZeros.count - 1), st) ===
-            '0'.repeat(boardAutoZeros.count - 1)) {
-        boardAutoZeros.count -= 1;
-        boardAutoZeros.pos = st;
-        boardAutoZeros.zeroKeys = Math.max(0, (boardAutoZeros.zeroKeys || 0) - 1);
-        if (boardAutoZeros.count <= 0) boardAutoZeros = null;
-    } else boardAutoZeros = null;
     updateBoardPreview();
     syncEntrySaveGate();
 }
@@ -2495,7 +2306,6 @@ window.deletePreviewLine = function deletePreviewLine(idx) {
         else if (cur > r.start) cur = r.start;
         cur = Math.max(0, Math.min(cur, r.text.length));
     }
-    boardAutoZeros = null;
     ta.value = r.text;
     if (wasFocused && typeof cur === 'number') {
         try { ta.setSelectionRange(cur, cur); } catch (err) {}
