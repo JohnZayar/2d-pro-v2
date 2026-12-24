@@ -1,4 +1,4 @@
-/* ui-port.js v4 — 2D Master Offline v106 redesign ported to Master online /
+/* ui-port.js v5 — 2D Master Offline v106 redesign ported to Master online /
  * Agent online / Agent Offline (Pho approved Dec 21 2026).
  *
  * SEPARABLE BY DESIGN: this file + ui-port.css are the whole port.
@@ -10,8 +10,9 @@
  * the app renders and inserts text into the board textarea).
  *
  * Ported: one-board entry (board embedded in entry screen, big board,
- * big board keyboard digit 60px/formula 52px), auto-zeros (offline
- * v99-v102 canon, in-app + phone keyboard, Paste/Scan untouched),
+ * big board keyboard digit 60px/formula 52px). Auto-zeros REMOVED
+ * Dec 24 2026 (Pho: သုည ၂လုံးအော်တိုကပ်ဖြုတ်, ကျန်တာမထိ) — board
+ * keys insert exactly what is tapped; phone keyboard untouched.
  * voucher 3-step nav (person cards -> NO list -> detail). Ledger original only.
  * totals only (agent_name-filtered, same filter as getSessionRecords).
  */
@@ -23,85 +24,26 @@
   var money = function (n) { return Number(n || 0).toLocaleString('en-US'); };
   var num = function (s) { return Number(String(s || '').replace(/[^0-9.-]/g, '')) || 0; };
 
-  /* ================= auto-zeros (offline v99-v102 canon) ================= */
-  var FORMULAS = ['ခွေပူးမပါ', 'ခွေပူးပါ', 'ညီအစ်ကို', 'နက္ခတ်', 'အပူး', 'စုံစုံ', 'စုံမ', 'မစုံ', 'ပါဝါ', 'ပူး', 'မမ'];
-  function amountStart(before) {
-    if (/[=rR@]$/.test(before) || before.endsWith('အာ')) return true;
-    return FORMULAS.some(function (f) { return before.endsWith(f); });
-  }
-  function slashAmountStart(before) {
-    var m = before.match(/\/\s*$/); if (!m) return false;
-    var line = before.slice(before.lastIndexOf('\n') + 1, before.length - m[0].length).trimEnd();
-    if (!line) return false;
-    var seg = line.split('/').pop().trim();
-    var segNorm = seg.replace(/[၀-၉]/g, function (d) { return '၀၁၂၃၄၅၆၇၈၉'.indexOf(d); });
-    if (/^\d{2}([=.\- ]\d{2})*$/.test(segNorm)) return true;
-    if (!seg || /[=@]/.test(seg) || /(^|[^0-9])r[0-9]/.test(seg)) return false;
-    if (/\d\s*-\s*\d{3,}/.test(seg)) return false;
-    var tok = seg.split(/\s+/).pop().replace(/[၀-၉]/g, function (d) { return '၀၁၂၃၄၅၆၇၈၉'.indexOf(d); });
-    if (/^\d{2}([.\-]\d{2})*$/.test(tok)) return true;
-    if (/^(\d{2}){2,}$/.test(tok)) return true;
-    if (FORMULAS.some(function (f) { return tok.endsWith(f); })) return true;
-    return /\d(ထိပ်|နောက်|ပတ်|ဘရိတ်|ခွေ)$/.test(tok);
-  }
-  function tentativeStart(before) { return /=$/.test(before) || slashAmountStart(before); }
-
-  function BoardKeys(ta) {
-    this.ta = ta; this.zeros = null; this.suppress = false;
-    var self = this;
-    ta.addEventListener('input', function (e) { if (!self.suppress) self.phone(e); });
-  }
+  /* ================= board keys (plain insert) =================
+   * Auto-zeros removed Dec 24 2026: a tapped key inserts exactly
+   * itself (the manual 00 key still inserts 00); backspace deletes
+   * one char / the selection. Phone keyboard is never rewritten. */
+  function BoardKeys(ta) { this.ta = ta; this.suppress = false; }
   BoardKeys.prototype.fire = function () {
     this.suppress = true;
     try { this.ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
     this.suppress = false;
   };
-  BoardKeys.prototype.live = function () {
-    if (!this.zeros) return false;
-    var ta = this.ta, st = ta.selectionStart, en = ta.selectionEnd;
-    if (st !== this.zeros.pos || en !== st ||
-        ta.value.slice(st - this.zeros.count, st) !== '0'.repeat(this.zeros.count)) {
-      this.zeros = null; return false;
-    }
-    return true;
-  };
   BoardKeys.prototype.focusAt = function (pos) {
     try { this.ta.focus({ preventScroll: true }); } catch (e) { try { this.ta.focus(); } catch (_) {} }
     try { this.ta.selectionStart = this.ta.selectionEnd = pos; } catch (e) {}
   };
-  /* In-app keyboard insert — same rules as offline insertBoardText. */
   BoardKeys.prototype.insert = function (t) {
     var ta = this.ta;
     var st = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
     var en = ta.selectionEnd == null ? st : ta.selectionEnd;
-    var isDigit = /^[0-9]$/.test(t) || t === '00';
-    if (st === en && this.live() && this.zeros.tentative && this.zeros.digits === 2 && /^[=\/. -]$/.test(t)) {
-      var at = st - this.zeros.count;
-      ta.value = ta.value.slice(0, at) + t + ta.value.slice(st);
-      this.zeros = null; this.focusAt(at + t.length); this.fire(); return;
-    }
-    if (st === en && this.live() && this.zeros.tentative && this.zeros.digits >= 2 &&
-        this.zeros.count === 2 && (t === '0' || t === '00') && (this.zeros.zeroKeys || 0) < 2) {
-      this.zeros.zeroKeys = Math.min(2, (this.zeros.zeroKeys || 0) + t.length);
-      if (this.zeros.zeroKeys >= 2) this.zeros.tentative = false;
-      this.focusAt(this.zeros.pos); this.fire(); return;
-    }
-    if (isDigit && st === en && this.live()) {
-      var at2 = st - this.zeros.count;
-      ta.value = ta.value.slice(0, at2) + t + ta.value.slice(at2);
-      this.zeros.pos = st + t.length;
-      this.zeros.digits = (this.zeros.digits || 1) + t.length;
-      this.zeros.zeroKeys = 0;
-      this.focusAt(this.zeros.pos); this.fire(); return;
-    }
-    this.zeros = null;
-    var after = ta.value.slice(en), before = ta.value.slice(0, st);
-    var startZeros = /^[1-9]$/.test(t) && st === en &&
-      (after === '' || /^\s/.test(after)) && (amountStart(before) || slashAmountStart(before));
-    var ins = startZeros ? t + '00' : t;
-    ta.value = ta.value.slice(0, st) + ins + ta.value.slice(en);
-    this.focusAt(st + ins.length);
-    if (startZeros) this.zeros = { pos: st + ins.length, count: 2, digits: 1, tentative: tentativeStart(before), zeroKeys: 0 };
+    ta.value = ta.value.slice(0, st) + t + ta.value.slice(en);
+    this.focusAt(st + t.length);
     this.fire();
   };
   BoardKeys.prototype.backspace = function () {
@@ -110,65 +52,9 @@
     var en = ta.selectionEnd == null ? st : ta.selectionEnd;
     if (st === en && st === 0) return;
     var from = st === en ? st - 1 : st;
-    var wasAuto = st === en && this.live();
     ta.value = ta.value.slice(0, from) + ta.value.slice(en);
     this.focusAt(from);
-    if (wasAuto) {
-      this.zeros.count -= 1; this.zeros.pos = from;
-      this.zeros.zeroKeys = Math.max(0, (this.zeros.zeroKeys || 0) - 1);
-      if (this.zeros.count <= 0) this.zeros = null;
-    } else this.zeros = null;
     this.fire();
-  };
-  /* Phone keyboard: single typed char only — Paste/Scan never rewritten. */
-  BoardKeys.prototype.phone = function (e) {
-    var ta = this.ta;
-    if (!e || e.isComposing) return;
-    var type = e.inputType, data = e.data;
-    var st = ta.selectionStart, en = ta.selectionEnd;
-    if (type === 'insertText' && typeof data === 'string' && data.length === 1 &&
-        /^[=\/. -]$/.test(data) && st != null && st === en && this.zeros &&
-        this.zeros.tentative && this.zeros.digits === 2 && st - 1 === this.zeros.pos &&
-        ta.value.slice(this.zeros.pos - this.zeros.count, this.zeros.pos) === '0'.repeat(this.zeros.count)) {
-      var at = this.zeros.pos - this.zeros.count;
-      ta.value = ta.value.slice(0, at) + data + ta.value.slice(st);
-      this.zeros = null;
-      try { ta.selectionStart = ta.selectionEnd = at + 1; } catch (_) {}
-      this.fire();
-    } else if (type === 'insertText' && typeof data === 'string' && data.length === 1 &&
-        /^[0-9၀-၉]$/.test(data) && st != null && st === en && st >= 1 && ta.value[st - 1] === data) {
-      var before = ta.value.slice(0, st - 1), after = ta.value.slice(st);
-      if (this.zeros && this.zeros.tentative && this.zeros.digits >= 2 && this.zeros.count === 2 &&
-          /^[0၀]$/.test(data) && (this.zeros.zeroKeys || 0) < 2 && st - 1 === this.zeros.pos &&
-          ta.value.slice(this.zeros.pos - this.zeros.count, this.zeros.pos) === '0'.repeat(this.zeros.count)) {
-        ta.value = ta.value.slice(0, st - 1) + ta.value.slice(st);
-        this.zeros.zeroKeys = (this.zeros.zeroKeys || 0) + 1;
-        if (this.zeros.zeroKeys >= 2) this.zeros.tentative = false;
-        try { ta.selectionStart = ta.selectionEnd = this.zeros.pos; } catch (_) {}
-        this.fire();
-      } else if (this.zeros && st - 1 === this.zeros.pos &&
-          ta.value.slice(this.zeros.pos - this.zeros.count, this.zeros.pos) === '0'.repeat(this.zeros.count)) {
-        var at2 = this.zeros.pos - this.zeros.count;
-        ta.value = ta.value.slice(0, at2) + data + ta.value.slice(at2, st - 1) + after;
-        this.zeros.pos += 1;
-        this.zeros.digits = (this.zeros.digits || 1) + 1;
-        this.zeros.zeroKeys = 0;
-        try { ta.selectionStart = ta.selectionEnd = this.zeros.pos; } catch (_) {}
-        this.fire();
-      } else if (/^[1-9၁-၉]$/.test(data) && (after === '' || /^\s/.test(after)) &&
-          (amountStart(before) || slashAmountStart(before))) {
-        ta.value = ta.value.slice(0, st) + '00' + after;
-        this.zeros = { pos: st + 2, count: 2, digits: 1, tentative: tentativeStart(before), zeroKeys: 0 };
-        try { ta.selectionStart = ta.selectionEnd = this.zeros.pos; } catch (_) {}
-        this.fire();
-      } else this.zeros = null;
-    } else if (type === 'deleteContentBackward' && this.zeros && st != null && st === en &&
-        st === this.zeros.pos - 1 &&
-        ta.value.slice(st - (this.zeros.count - 1), st) === '0'.repeat(this.zeros.count - 1)) {
-      this.zeros.count -= 1; this.zeros.pos = st;
-      this.zeros.zeroKeys = Math.max(0, (this.zeros.zeroKeys || 0) - 1);
-      if (this.zeros.count <= 0) this.zeros = null;
-    } else this.zeros = null;
   };
 
   /* ================= one-board entry + big keyboard ================= */
