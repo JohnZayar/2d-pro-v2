@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.65';
+const APP_VERSION = '1.0.66';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -829,11 +829,6 @@ async function renderPlayers() {
     // below are for THIS session (the working session, same as entry /
     // ledger / big-small). Before, the list showed e.g. 20,500 while the
     // PM voucher showed 251,000, with nothing saying which session.
-    const sessLbl = document.getElementById('playersSessionLabel');
-    if (sessLbl) {
-        const cur = (sessions || []).find((s) => s.id === currentSessionId);
-        sessLbl.textContent = '📅 ' + (cur ? (cur.name || 'Session') : 'Session မရှိသေးပါ');
-    }
     const totals = {};
     sessRecs.forEach((r) => {
         const k = r.player_name || '';
@@ -960,17 +955,6 @@ async function refreshEntryScreen() {
     }
     paintPersonSelect(pSel);
 
-    // Session select — the dropdown must always show the session saves go
-    // to (currentSessionId).
-    const sSel = $('entrySessionSelect');
-    const _hiddenSess = hiddenSessionIds();
-    sSel.innerHTML = sessions.filter((s) => s.id === currentSessionId || !_hiddenSess.has(s.id)).map((s) =>
-        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('') ||
-        '<option value="">Session မရှိပါ</option>';
-    if (currentSessionId) {
-        sSel.value = currentSessionId;
-    }
-
     await renderEntryTable();
     renderPlayerPanel('entry');
     syncEntryBoardPerson('entry');
@@ -989,16 +973,11 @@ async function switchWorkingSession(id) {
     // keeps its own picked session ONLY while the user tapped that screen's
     // own session picker (ledger dropdown / big-small Date chip / records
     // dropdown); the next working-session switch follows the new one again.
-    ledgerSessManual = false;
-    bsSessManual = false;
-    recordsSessManual = false;
     try { localStorage.setItem(LS_SESSION, id); } catch (e) {}
     const s = await db.get('sessions', id).catch(() => null);
     if (s) {
         const iso = sessDateISO(s);
         if (iso) {
-            const d = $('dailyDate');
-            if (d) d.value = iso;
             const monday = getWeekMonday(new Date(iso + 'T00:00:00'));
             const thisMonday = getWeekMonday(new Date());
             weekOffset = Math.round((monday - thisMonday) / (7 * 24 * 60 * 60 * 1000));
@@ -1018,12 +997,6 @@ function updateSessionBanner(s) {
         if (_nw && currentSessionId === s.id) banner.innerHTML = '📌 <b>' + escHtml(s.name || 'Session') + '</b> &nbsp;🏆 <b>' + escHtml(_nw) + '</b>';
     }).catch(() => {});
 }
-
-window.onEntrySessionChange = function onEntrySessionChange(sel) {
-    if (!sel.value) return;
-    switchWorkingSession(sel.value);
-    refreshEntryScreen();
-};
 
 /** Home banner tap (v1.0.19): the whole app's AM/PM picker. Lists every
  *  session, newest first, the current one marked ✓. */
@@ -1406,7 +1379,7 @@ const LEDGER_UNLOCK_CODE = '650669';
  *  v1.0.4: the same field also takes the secret 6-digit ledger code —
  *  see LEDGER_UNLOCK_CODE above. */
 window.saveWinningNumber = async function saveWinningNumber() {
-    const sessId = currentSessionId || ($('recordsSession') || {}).value;
+    const sessId = currentSessionId;
     if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     const raw = (($('winNumberInput') || {}).value || '').replace(/\D/g, '');
     // 6 digits = the secret ledger code, NOT a winning number.
@@ -1463,11 +1436,9 @@ async function refreshWinSection() {
         : 'မထည့်ရသေးပါ';
 }
 
-let recordsSessManual = false; // user changed the records screen's own session dropdown (v1.0.19, same rule as ledger v1.0.10)
 
 window.renderRecordsView = async function renderRecordsView() {
     const playerSel = $('recordsPlayer');
-    const sessSel = $('recordsSession');
     const content = $('recordsViewContent');
     const allBtn = $('btnAllVoucher');
     if (allBtn) allBtn.textContent = voucherShowAll ? '👤 တစ်ဦးချင်း' : '📋 All ဘောက်ချာ';
@@ -1475,7 +1446,6 @@ window.renderRecordsView = async function renderRecordsView() {
     const [players, sessions] = await Promise.all([getPlayers(), getAgentSessions()]);
 
     const prevPlayer = playerSel.value;
-    const prevSess = sessSel.value;
 
     // Per-person ONLY: no "__all" option in the player select.
     // Option text shows the auto 4-digit code (same name → different code).
@@ -1493,22 +1463,11 @@ window.renderRecordsView = async function renderRecordsView() {
     }
     paintPersonSelect(playerSel);
 
-    sessSel.innerHTML = sessions.map((s) =>
-        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    // v1.0.19 (Pho Dec 9 18:40 — home banner picks the whole app's
-    // session): follow the WORKING session unless the user changed THIS
-    // screen's own dropdown (same as the ledger v1.0.10 rule).
-    if (recordsSessManual && prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
-        sessSel.value = prevSess;
-    } else if (currentSessionId) {
-        sessSel.value = currentSessionId;
-    }
-
     // v1.0.9: an akan person never opens the All (bettor) voucher.
     const _selPerson = players.find((p) => p.name === playerSel.value);
     if (_selPerson && isAkanPerson(_selPerson)) voucherShowAll = false;
     const selPlayer = voucherShowAll ? '__all' : playerSel.value;
-    const sessId = sessSel.value;
+    const sessId = currentSessionId; // v1.0.66: home card date only
     // v1.0.3: the voucher only DISPLAYS the winning number (set in
     // Settings now) — no win-entry UI on this screen at all.
     if (!sessId) {
@@ -1962,8 +1921,8 @@ function buildVoucherReceiptModel() {
 /** Big-small sheet as a receipt model — same source as buildBsSheetText
  *  (the rendered sheet DOM), so the image carries the same numbers,
  *  amounts and Total as the shared sheet text. */
-function buildBsReceiptModel(sheetIdx) {
-    const sheet = document.querySelector('.bs-sheet[data-sheet="' + sheetIdx + '"]');
+function buildBsReceiptModel(sheetIdx, pane) {
+    const sheet = document.querySelector('.bs-sheet[data-pane="' + (pane || 'ledger') + '"][data-sheet="' + sheetIdx + '"]');
     if (!sheet) return null;
     const rows = Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
         const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
@@ -1971,11 +1930,11 @@ function buildBsReceiptModel(sheetIdx) {
     });
     if (!rows.length) return null;
     const head = sheet.querySelector('.bs-sheet-head');
-    const foot = sheet.querySelector('tfoot td:last-child');
+    const footTotal = rows.reduce((sum, r) => sum + (Number(String(r.amt).replace(/,/g, '')) || 0), 0);
     return {
         title: '📄 ကြီးငယ်',
         sub: head ? head.textContent.trim() : 'အစောင် ' + sheetIdx,
-        sections: [{ head: '', groups: [{ label: '', rows, total: foot ? foot.textContent.trim() : '' }] }],
+        sections: [{ head: '', groups: [{ label: '', rows, total: footTotal ? formatMoney(footTotal) : '' }] }],
         total: '',
     };
 }
@@ -2763,11 +2722,11 @@ function toISODate(d) {
 }
 
 window.renderDaily = async function renderDaily() {
-    const dateInput = $('dailyDate');
     const playerSel = $('dailyPlayer');
     const content = $('dailyContent');
-    if (!dateInput.value) dateInput.value = toISODate(new Date());
-    const key = dateInput.value;
+    // v1.0.66: daily follows the home-card selected date (both AM+PM).
+    const _curSess = currentSessionId ? await db.get('sessions', currentSessionId).catch(() => null) : null;
+    const key = (_curSess && sessDateISO(_curSess)) || toISODate(new Date());
 
     const [players, allRecs, sessions] = await Promise.all([getPlayers().catch(() => []), getAgentRecords(), getAgentSessions().catch(() => [])]);
     const sessById = new Map((sessions || []).map((s) => [s.id, s]));
@@ -3067,12 +3026,10 @@ let bsWhole = true;        // whole-sheet view (default) — one sheet, no chunk
 let bsOrder = 'ledger';    // 'ledger' = number asc 00→99 (default);
                            // 'bigsmall' = amount desc, ties number asc
 let bsSessionId = null;    // session shown on the big-small screen
-let bsSessManual = false;  // user tapped a session chip in the Date panel
 
 /** Hide the Date / split picker panels (called on any big-small action). */
 function hideBsPanels() {
-    const d = $('bsDatePanel'), s = $('bsSplitPanel');
-    if (d) d.hidden = true;
+    const s = $('bsSplitPanel');
     if (s) s.hidden = true;
 }
 
@@ -3093,31 +3050,32 @@ window.toggleBsSort = function toggleBsSort() {
     renderBigSmall();
 };
 
-window.toggleBsDatePanel = function toggleBsDatePanel() {
-    const d = $('bsDatePanel'), s = $('bsSplitPanel');
-    if (!d) return;
-    const show = d.hidden;
-    if (s) s.hidden = true;
-    d.hidden = !show;
-};
+
 
 window.toggleBsSplitPanel = function toggleBsSplitPanel() {
-    const d = $('bsDatePanel'), s = $('bsSplitPanel');
+    const s = $('bsSplitPanel');
     if (!s) return;
-    const show = s.hidden;
-    if (d) d.hidden = true;
-    s.hidden = !show;
+    s.hidden = !s.hidden;
 };
 
-window.pickBsSession = function pickBsSession(id) {
-    bsSessionId = id;
-    bsSessManual = true; // the user deliberately picked this session here
-    hideBsPanels();
-    renderBigSmall();
-};
+
 
 /** Current big-small session (harness/debug helper). */
 window.getBsSessionId = function getBsSessionId() { return bsSessionId; };
+
+
+/** v1.0.66: Limit beside ကြီးငယ် title, live per digit (Master Offline
+ *  canon; blank = 0 = unlimited). Saves on the shown session. */
+window.setBsLimit = async function setBsLimit() {
+    const inp = $('bsLimitInput');
+    if (!inp || !bsSessionId) return;
+    const v = Math.max(0, Math.floor(Number(String(inp.value || '').trim()) || 0));
+    try {
+        const s = await db.get('sessions', bsSessionId);
+        if (s && sessionLimit(s) !== v) await db.put('sessions', Object.assign({}, s, { limit: v }));
+    } catch (e) { console.error('bs limit save', e); }
+    renderBigSmall();
+};
 
 window.renderBigSmall = async function renderBigSmall() {
     const content = $('bsContent');
@@ -3127,31 +3085,8 @@ window.renderBigSmall = async function renderBigSmall() {
     // screen's Date panel. The old "keep the first-picked session
     // forever" stuck on AM after the entry switch to PM, so the sheet
     // showed the wrong session's numbers.
-    if (!bsSessManual || !bsSessionId || !sessions.some((s) => s.id === bsSessionId)) {
-        bsSessionId = (currentSessionId && sessions.some((s) => s.id === currentSessionId))
-            ? currentSessionId : (sessions[0] ? sessions[0].id : null);
-    }
-    // Top-row buttons: the sort button shows the CURRENT order name;
-    // the split button is highlighted while the split view is on.
-    const sortBtn = $('bsSortBtn');
-    if (sortBtn) sortBtn.textContent = bsOrder === 'ledger' ? 'လည်ဂျာ' : 'ကြီးငယ်';
-    const splitBtn = $('bsSplitBtn');
-    if (splitBtn) splitBtn.classList.toggle('active', !bsWhole);
-    // Date panel: the session picker (same options as the old dropdown).
-    const datePanel = $('bsDatePanel');
-    if (datePanel) {
-        datePanel.innerHTML = sessions.length
-            ? sessions.map((s) => '<button class="btn-chip' + (s.id === bsSessionId ? ' active' : '') + '" onclick="pickBsSession(\'' + s.id + '\')">' + escHtml(s.name || 'Session') + '</button>').join('')
-            : '<div class="empty-state">Session မရှိသေးပါ</div>';
-    }
-    // Split panel: choose 10 / 20 / 30 entries per sheet.
-    const splitPanel = $('bsSplitPanel');
-    if (splitPanel) {
-        splitPanel.innerHTML = [10, 20, 30].map((n) =>
-            '<button class="btn-chip' + (!bsWhole && bsSplit === n ? ' active' : '') + '" onclick="setBsSplit(' + n + ')">' + n + ' ကွက်</button>'
-        ).join('');
-    }
-    hideBsPanels();
+    bsSessionId = currentSessionId; // v1.0.66 home-card date only
+    // Pho Dec 30: အစောင်ခွဲ + လည်ဂျာ(sort) top buttons removed entirely.
     if (!bsSessionId) {
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
@@ -3171,67 +3106,60 @@ window.renderBigSmall = async function renderBigSmall() {
         if ((r.record_type || 'pos') === 'akan') perNum[n].hedge += Number(r.amount) || 0;
         else perNum[n].gross += Number(r.amount) || 0;
     });
-    const totals = Object.keys(perNum)
-        .map((n) => ({ number: n, amount: Math.max(0, (perNum[n].gross - perNum[n].hedge) - bsLimit) }))
-        .filter((t) => t.amount !== 0);
-    if (!totals.length) {
+    // v1.0.66 (Pho Dec 30 2026 "၂ခြမ်းခွဲတဲ့ပုံစံ"): two panes like
+    // Master ကြီးငယ် — လည်ဂျာ capped at Limit | အကျွံ excess.
+    // net = bettor - akan (already-hedged never added back). Limit 0 =
+    // unlimited (Agent canon): လည်ဂျာ shows full net, အကျွံ empty.
+    // Always All; no per-person view.
+    const netRows = Object.keys(perNum)
+        .map((n) => ({ number: n, net: perNum[n].gross - perNum[n].hedge }))
+        .filter((t) => t.net > 0);
+    const limInp = $('bsLimitInput');
+    if (limInp && document.activeElement !== limInp) limInp.value = bsLimit || '';
+    if (!netRows.length) {
         content.innerHTML = '<div class="empty-state">စာရင်း မရှိသေးပါ</div>';
         return;
     }
-    // Per-number totals (v1.0.5, Pho Dec 8 12:26): cells with NO money
-    // are excluded, not shown. v1.0.7 (Pho Dec 8 13:38): Limite DEDUCTION
-    // — each number's SHOWN amount is total − Limite (floor 0); the sheet
-    // is copied to the bookie, so it shows post-Limite amounts. Limite 0
-    // (default) → full amounts. Cells that deduct to 0 are excluded, like
-    // any other no-money cell. Sort (v1.0.7, Pho Dec 8 13:15–13:16):
-    // လည်ဂျာ = number ascending 00→99 (default); ကြီးငယ် = biggest
-    // DISPLAYED amount first, ties by number ascending. Numeric sort (not
-    // string) so e.g. '5' still orders before '55'. The chunking below
-    // follows the DISPLAYED order.
-    if (bsOrder === 'bigsmall') {
-        totals.sort((a, b) => (b.amount - a.amount) || (Number(a.number) - Number(b.number)));
-    } else {
-        totals.sort((a, b) => Number(a.number) - Number(b.number));
-    }
+    const ledgerRows = netRows.map((t) => ({ number: t.number, amount: bsLimit > 0 ? Math.min(t.net, bsLimit) : t.net })).filter((t) => t.amount > 0);
+    const overRows = bsLimit > 0 ? netRows.map((t) => ({ number: t.number, amount: Math.max(0, t.net - bsLimit) })).filter((t) => t.amount > 0) : [];
+    const sortRows = (rows) => bsOrder === 'bigsmall'
+        ? rows.sort((a, b) => (b.amount - a.amount) || (Number(a.number) - Number(b.number)))
+        : rows.sort((a, b) => Number(a.number) - Number(b.number));
+    sortRows(ledgerRows); sortRows(overRows);
     const sessName = (sessions.find((s) => s.id === sessId) || {}).name || 'Session';
-    const dateLabel = formatDateStr(new Date());
-    const grand = totals.reduce((s, t) => s + t.amount, 0);
-
-    // No control rows in the body anymore (v1.0.7): the top-row buttons
-    // hold Date / အစောင်ခွဲ / ကြီးငယ်·လည်ဂျာ; divide is removed entirely.
-    let html = '';
-
-    // Sheets: whole view = ONE sheet with everything; split view chunks
-    // the displayed list by bsSplit rows each.
-    const sheets = bsWhole ? [totals] : [];
-    if (!bsWhole) {
-        for (let i = 0; i < totals.length; i += bsSplit) {
-            sheets.push(totals.slice(i, i + bsSplit));
-        }
-    }
-    sheets.forEach((rows, idx) => {
-        const sheetTotal = rows.reduce((s, t) => s + t.amount, 0);
-        html += '<div class="bs-sheet" data-sheet="' + (idx + 1) + '">' +
-            '<div class="bs-sheet-head">📄 အစောင် ' + (idx + 1) + ' / ' + sheets.length +
-            ' · ' + escHtml(sessName) + ' · ' + escHtml(dateLabel) + '</div>' +
-            '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
-            rows.map((t) =>
-                '<tr><td>' + escHtml(t.number) + '</td><td>' + formatMoney(t.amount) + '</td></tr>'
-            ).join('') +
-            '</tbody><tfoot><tr><td>Total</td><td>' + formatMoney(sheetTotal) + '</td></tr></tfoot></table>' +
-            '<div class="bs-sheet-actions">' +
-            '<button class="btn-action" onclick="copyBsSheet(' + (idx + 1) + ')">📋 ကူးမယ်</button>' +
-            '<button class="btn-action" onclick="shareBsSheet(' + (idx + 1) + ')">↗️ မျှဝေမယ်</button>' +
-            '</div></div>';
-    });
-    html += '<div class="voucher-total"><span>စုစုပေါင်း</span><b>' + formatMoney(grand) + '</b></div>';
-    content.innerHTML = html;
+    const paneHtml = (pane, title, rows) => {
+        const sheets = bsWhole ? [rows] : [];
+        if (!bsWhole) for (let i = 0; i < rows.length; i += bsSplit) sheets.push(rows.slice(i, i + bsSplit));
+        if (!rows.length) sheets.length = 0;
+        let h = '<div class="bs-pane bs-pane-' + pane + '"><div class="bs-pane-head">' + title + '</div>';
+        if (!rows.length) h += '<div class="bs-pane-empty">စာရင်း မရှိသေးပါ</div>';
+        sheets.forEach((srows, idx) => {
+            // Pho Dec 30 marked: sheet-head date line removed entirely.
+            h += '<div class="bs-sheet" data-pane="' + pane + '" data-sheet="' + (idx + 1) + '">' +
+                '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>ပမာဏ</th></tr></thead><tbody>' +
+                srows.map((t) => '<tr><td>' + escHtml(t.number) + '</td><td>' + formatMoney(t.amount) + '</td></tr>').join('') +
+                '</tbody></table></div>'; // Pho Dec 30: inner Total removed, bottom pane Total only
+        });
+        const paneTotal = rows.reduce((s, t) => s + t.amount, 0);
+        // Pho Dec 30: 'အကွက်ရေလိုသေးတယ်' — kwet count in bottom Total.
+        h += '<div class="voucher-total"><span>Total · ' + rows.length + ' ကွက်</span><b>' + formatMoney(paneTotal) + '</b></div>';
+        // Pho Dec 30: 'ကူးမယ် မျှမယ် အောက်ဆုံးမှာ တတန်းထဲ' — Copy+Share
+        // side by side in ONE row at the very bottom of each pane.
+        if (rows.length) h += '<div class="bs-sheet-actions">' +
+            '<button class="btn-action" onclick="copyBsSheet(1,\'' + pane + '\')">📋 ကူးမယ်</button>' +
+            '<button class="btn-action" onclick="shareBsSheet(1,\'' + pane + '\')">↗️ မျှဝေမယ်</button></div>';
+        h += '</div>';
+        return h;
+    };
+    content.innerHTML = '<div class="bs-panes">' +
+        paneHtml('ledger', 'လည်ဂျာ', ledgerRows) +
+        paneHtml('over', 'အကျွံ', overRows) + '</div>';
 };
 
 /** Plain text of one sheet, exactly like the paper sheet — for copy/share
  *  to the bookie (ဒိုင်) via message. */
-function buildBsSheetText(sheetIdx) {
-    const sheet = document.querySelector('.bs-sheet[data-sheet="' + sheetIdx + '"]');
+function buildBsSheetText(sheetIdx, pane) {
+    const sheet = document.querySelector('.bs-sheet[data-pane="' + (pane || 'ledger') + '"][data-sheet="' + sheetIdx + '"]');
     if (!sheet) return '';
     const rows = Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
         const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
@@ -3242,25 +3170,25 @@ function buildBsSheetText(sheetIdx) {
         return cells[0] + ' = ' + (cells[1] || '').replace(/,/g, '');
     });
     const head = sheet.querySelector('.bs-sheet-head');
-    const foot = sheet.querySelector('tfoot td:last-child');
+    const footTotal = rows.reduce((sum, r) => sum + (Number(String(r.split(' = ')[1] || '').replace(/,/g, '')) || 0), 0);
     const lines = [head ? head.textContent.trim() : 'အစောင် ' + sheetIdx];
     lines.push(...rows);
-    if (foot) lines.push('Total = ' + foot.textContent.trim().replace(/,/g, ''));
+    if (footTotal) lines.push('Total = ' + footTotal);
     return lines.join('\n');
 }
 
-window.copyBsSheet = async function copyBsSheet(sheetIdx) {
-    const text = buildBsSheetText(sheetIdx);
+window.copyBsSheet = async function copyBsSheet(sheetIdx, pane) {
+    const text = buildBsSheetText(sheetIdx, pane);
     if (!text) { showToast('အစောင် မရှိပါ'); return; }
     const ok = await copyTextToClipboard(text);
     showToast(ok ? '✅ အစောင် ' + sheetIdx + ' ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 };
 
-window.shareBsSheet = async function shareBsSheet(sheetIdx) {
-    const text = buildBsSheetText(sheetIdx);
+window.shareBsSheet = async function shareBsSheet(sheetIdx, pane) {
+    const text = buildBsSheetText(sheetIdx, pane);
     if (!text) { showToast('အစောင် မရှိပါ'); return; }
     // v1.0.15: image first, text as fallback (never a dead button).
-    const model = buildBsReceiptModel(sheetIdx);
+    const model = buildBsReceiptModel(sheetIdx, pane);
     const dataUrl = model ? drawReceiptImage(model) : null;
     if (dataUrl) { await shareImageBest(dataUrl, 'bigsmall-sheet-' + sheetIdx + '.png', text, '📄 ကြီးငယ် အစောင် ' + sheetIdx); return; }
     await shareTextBest(text, '📄 ကြီးငယ် အစောင် ' + sheetIdx);
@@ -3288,7 +3216,6 @@ window.shareBsSheet = async function shareBsSheet(sheetIdx) {
 // — 10×10 grid, vertically scrollable, Limite shown (see renderLedgerGrid).
 
 let ledgerUnlocked = false;
-let ledgerSessManual = false; // user changed the ledger's own session dropdown
 
 /** Restore the permanent unlock at boot (enterApp). The flag survives
  *  leave/restart — only a full App Reset clears it (app_settings wipe). */
@@ -3326,23 +3253,9 @@ function updateLedgerCard() {
  *  marked, the winning number marked, and Total + boxes (total ÷ Limite)
  *  below. Uses this app's own local session data. */
 window.renderLedgerGrid = async function renderLedgerGrid() {
-    const sessSel = $('ledgerSession');
     const content = $('ledgerContent');
     const sessions = await getAgentSessions();
-    const prevSess = sessSel.value;
-    sessSel.innerHTML = sessions.map((s) =>
-        '<option value="' + s.id + '">' + escHtml(s.name || 'Session') + '</option>').join('');
-    // v1.0.10 (Pho Dec 8 15:50 — "လည်ဂျာမှာစာရင်းမဝင်"): follow the
-    // WORKING session (currentSessionId) unless the user changed THIS
-    // screen's own dropdown. The old "keep prevSess forever" stuck on AM
-    // after the entry switch to PM, so the grid showed AM (empty) while
-    // the PM bettor + hedge records sat in the other session.
-    if (ledgerSessManual && prevSess && Array.from(sessSel.options).some((o) => o.value === prevSess)) {
-        sessSel.value = prevSess;
-    } else if (currentSessionId) {
-        sessSel.value = currentSessionId;
-    }
-    const sessId = sessSel.value;
+    const sessId = currentSessionId; // v1.0.66: home card date only
     if (!sessId) {
         content.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         return;
@@ -3451,7 +3364,7 @@ window.renderOverlimit = async function renderOverlimit() {
     const box = $('overContent');
     const lbl = $('overLimitLabel');
     if (!box) return;
-    const sessId = ($('ledgerSession') || {}).value || currentSessionId;
+    const sessId = currentSessionId;
     if (!sessId) {
         box.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
         if (lbl) lbl.textContent = '';
@@ -3498,7 +3411,7 @@ window.copyOverlimit = async function copyOverlimit() {
 window.editLedgerLimit = async function editLedgerLimit() {
     const label = $('ledgerLimitLabel');
     if (!label || label.dataset.editing === '1') return;
-    const sessId = ($('ledgerSession') || {}).value || currentSessionId;
+    const sessId = currentSessionId;
     if (!sessId) { showToast('⚠️ Session မရှိသေးပါ'); return; }
     const cur = await db.get('sessions', sessId).catch(() => null);
     const curLimit = cur ? sessionLimit(cur) : 0;
@@ -3524,7 +3437,7 @@ window.cancelLedgerLimitEdit = function cancelLedgerLimitEdit() {
     window.renderLedgerGrid();
 };
 window.saveLedgerLimitInline = async function saveLedgerLimitInline() {
-    const sessId = ($('ledgerSession') || {}).value || currentSessionId;
+    const sessId = currentSessionId;
     const inp = $('ledgerLimitEditInput');
     if (!sessId || !inp) return;
     const raw = String(inp.value || '').trim();
@@ -3610,16 +3523,11 @@ function bindUI() {
     // Records (voucher) screen
     on('btnAllVoucher', 'click', () => window.toggleAllVoucher());
     on('recordsPlayer', 'change', () => window.renderRecordsView());
-    on('recordsSession', 'change', () => { recordsSessManual = true; window.renderRecordsView(); });
     // Daily / Weekly
-    on('dailyDate', 'change', () => window.renderDaily());
     on('dailyPlayer', 'change', () => window.renderDaily());
     // Big-small ledger (v1.0.7 top row: Date / အစောင်ခွဲ / ကြီးငယ်·လည်ဂျာ)
-    on('bsDateBtn', 'click', () => window.toggleBsDatePanel());
-    on('bsSplitBtn', 'click', () => window.toggleBsSplitPanel());
-    on('bsSortBtn', 'click', () => window.toggleBsSort());
+    on('bsLimitInput', 'input', () => window.setBsLimit());
     // Hidden 2D ledger (tab appears only after the secret-code unlock)
-    on('ledgerSession', 'change', () => { ledgerSessManual = true; window.renderLedger2d(); });
     on('ledger2dCard', 'click', () => window.openScreen('ledger2d'));
     // Home menu cards
     on('entryCard', 'click', () => window.openScreen('entry'));
