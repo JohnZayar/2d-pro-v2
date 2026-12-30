@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.66';
+const APP_VERSION = '1.0.67';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -3141,8 +3141,10 @@ window.renderBigSmall = async function renderBigSmall() {
                 '</tbody></table></div>'; // Pho Dec 30: inner Total removed, bottom pane Total only
         });
         const paneTotal = rows.reduce((s, t) => s + t.amount, 0);
-        // Pho Dec 30: 'အကွက်ရေလိုသေးတယ်' — kwet count in bottom Total.
-        h += '<div class="voucher-total"><span>Total · ' + rows.length + ' ကွက်</span><b>' + formatMoney(paneTotal) + '</b></div>';
+        // Pho Dec 30: 'အကွက်က တက်ငွေကို လီမစ်နဲ့စားတဲ့အကွက်လေ' —
+        // kwet = pane total money ÷ Limit (floor, Master canon); Limit 0 = 0.
+        const kwet = bsLimit > 0 ? Math.floor(paneTotal / bsLimit) : 0;
+        h += '<div class="voucher-total"><span>Total · ' + kwet + ' ကွက်</span><b>' + formatMoney(paneTotal) + '</b></div>';
         // Pho Dec 30: 'ကူးမယ် မျှမယ် အောက်ဆုံးမှာ တတန်းထဲ' — Copy+Share
         // side by side in ONE row at the very bottom of each pane.
         if (rows.length) h += '<div class="bs-sheet-actions">' +
@@ -3354,49 +3356,8 @@ async function calcOverlimit(sessId) {
 }
 window.calcOverlimit = calcOverlimit; // harness + console can drive it
 
-let lastOverText = ''; // for copyOverlimit
-
-/** Render the SEPARATE အကျွံ section in the 2D ledger (Pho Dec 8 10:08):
- *  its own list under the grid — ဂဏန်း | စုစုပေါင်း | အကျွံ (excess).
- *  Follows the ledger screen's selected session. Empty when nothing is
- *  over Limite. */
-window.renderOverlimit = async function renderOverlimit() {
-    const box = $('overContent');
-    const lbl = $('overLimitLabel');
-    if (!box) return;
-    const sessId = currentSessionId;
-    if (!sessId) {
-        box.innerHTML = '<div class="empty-state">Session မရှိသေးပါ</div>';
-        if (lbl) lbl.textContent = '';
-        lastOverText = '';
-        return;
-    }
-    const { limit, over } = await calcOverlimit(sessId);
-    if (lbl) lbl.textContent = 'Limite ' + formatMoney(limit);
-    if (!over.length) {
-        box.innerHTML = '<div class="empty-state">✅ အကျွံ မရှိပါ<br>Limite ' + formatMoney(limit) + ' ကျော်တာ မရှိဘူး</div>';
-        lastOverText = '';
-        return;
-    }
-    box.innerHTML = '<table class="v-table"><thead><tr><th>ဂဏန်း</th><th>စုစုပေါင်း</th><th>အကျွံ</th></tr></thead><tbody>' +
-        over.map((o) =>
-            '<tr class="over-row"><td>' + escHtml(o.number) + '</td>' +
-            '<td>' + formatMoney(o.total) + '</td>' +
-            '<td><b>' + formatMoney(o.excess) + '</b></td></tr>'
-        ).join('') +
-        '</tbody></table><div class="small muted mt">အနီရောင် = Limite ကျော်နေတဲ့ ဂဏန်းများ — ပိုနေတာကို တခြားဒိုင်မှာ သွားကန်ပါ</div>';
-    lastOverText = over.map((o) => o.number + ' ' + o.excess).join('\n');
-};
-
-/** Copy the over-limit list ("number excess" per line, Master style). */
-window.copyOverlimit = async function copyOverlimit() {
-    if (!lastOverText) { showToast('အကျွံ မရှိပါ'); return; }
-    const ok = await copyTextToClipboard(lastOverText);
-    showToast(ok ? '✅ အကျွံစာရင်း ကူးပြီးပြီ' : '❌ ကူးမရပါ');
-};
-
 /** Save the session Limite from the ledger screen (Master-style limit
- *  edit, stored on the session row). The grid + အကျွံ section re-render.
+ *  edit, stored on the session row). The grid re-renders.
  *  v1.0.7 (Pho Dec 8 13:36): 0 is a REAL value = unlimited (no limit);
  *  a BLANK input saves nothing (never clobbers the saved Limite). */
 /** v1.0.9 (Pho Dec 8 14:40 — "လီမစ်က ထိ ပြင်, Save တခါထဲ, နေရာမယူ,
@@ -3458,8 +3419,7 @@ window.saveLedgerLimitInline = async function saveLedgerLimitInline() {
 /** Alias used by chunk-2 refreshActiveScreen for the 'ledger2d' pane:
  *  the big grid AND the separate အကျွံ section. */
 window.renderLedger2d = async function renderLedger2d() {
-    await window.renderLedgerGrid();
-    await window.renderOverlimit();
+    await window.renderLedgerGrid(); // Pho Dec 30: bottom အကျွံ section removed
 };
 
 /* ================= App Reset (Settings) ================= */
