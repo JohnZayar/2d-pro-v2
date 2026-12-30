@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 /* Null-safe listener (version-skew guard): stale cached HTML may lack a newer element. */
 function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
 
-const APP_VERSION = '1.0.67';
+const APP_VERSION = '1.0.68';
 const LS_AGENT_NAME = 'a2d_agent_name';
 const LS_SESSION = 'a2d_session';
 
@@ -3186,15 +3186,141 @@ window.copyBsSheet = async function copyBsSheet(sheetIdx, pane) {
     showToast(ok ? '✅ အစောင် ' + sheetIdx + ' ကူးပြီးပြီ' : '❌ ကူးမရပါ');
 };
 
+/* v1.0.68 (Pho Dec 30: 'မျှဝေမယ် viberပို့ အကန်နှုတ်' / 'အကျွံသတ်သတ်
+   လည်ဂျာ သတ်သတ်ပဲ Viberပို့ရင် ပြန်လာရင် နှုတ်မလား? နံမည်ရွေးOk'):
+   each pane shares on its own. မျှဝေမယ် → pick a name (akan orange,
+   bottom of list) → OK → that pane's text goes to Viber (native
+   Viber-targeted intent in the APK, system share fallback) → on return
+   to the app ask 'နှုတ်မလား?' → OK records akan deduct rows for the
+   chosen name with exactly the sent numbers/amounts; cancel deducts
+   nothing. ကူးမယ် (Copy) is unchanged and never deducts.
+   One prompt per share: the pending share is cleared BEFORE deducting,
+   so a second return/focus can never double-deduct. Pending survives
+   in localStorage if the app is killed while in Viber. */
+let bsPendingShare = null;
+try { bsPendingShare = JSON.parse(localStorage.getItem('a2d_bs_pending_share') || 'null'); } catch (e) { bsPendingShare = null; }
+function bsSavePending() {
+    try {
+        if (bsPendingShare) localStorage.setItem('a2d_bs_pending_share', JSON.stringify(bsPendingShare));
+        else localStorage.removeItem('a2d_bs_pending_share');
+    } catch (e) { /* storage full/blocked — in-memory pending still works */ }
+}
+window.getBsPendingShare = function getBsPendingShare() { return bsPendingShare; };
+
+function buildBsSheetRows(sheetIdx, pane) {
+    const sheet = document.querySelector('.bs-sheet[data-pane="' + (pane || 'ledger') + '"][data-sheet="' + sheetIdx + '"]');
+    if (!sheet) return [];
+    return Array.from(sheet.querySelectorAll('tbody tr')).map((tr) => {
+        const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
+        return { number: String(cells[0] || '').padStart(2, '0'), amount: Number(String(cells[1] || '').replace(/,/g, '')) || 0 };
+    }).filter((r) => r.amount > 0);
+}
+
+function bsShareModal(html) {
+    let m = document.getElementById('bsShareModal');
+    if (!m) { m = document.createElement('div'); m.id = 'bsShareModal'; m.className = 'bs-share-modal'; document.body.appendChild(m); }
+    m.innerHTML = html; m.hidden = false;
+    return m;
+}
+function bsCloseShareModal() { const m = document.getElementById('bsShareModal'); if (m) { m.hidden = true; m.innerHTML = ''; } }
+window.bsCloseShareModal = bsCloseShareModal;
+
 window.shareBsSheet = async function shareBsSheet(sheetIdx, pane) {
+    pane = pane || 'ledger';
+    const rows = buildBsSheetRows(sheetIdx, pane);
     const text = buildBsSheetText(sheetIdx, pane);
-    if (!text) { showToast('အစောင် မရှိပါ'); return; }
-    // v1.0.15: image first, text as fallback (never a dead button).
-    const model = buildBsReceiptModel(sheetIdx, pane);
-    const dataUrl = model ? drawReceiptImage(model) : null;
-    if (dataUrl) { await shareImageBest(dataUrl, 'bigsmall-sheet-' + sheetIdx + '.png', text, '📄 ကြီးငယ် အစောင် ' + sheetIdx); return; }
-    await shareTextBest(text, '📄 ကြီးငယ် အစောင် ' + sheetIdx);
+    if (!rows.length || !text) { showToast('အစောင် မရှိပါ'); return; }
+    if (bsPendingShare) { showToast('⚠️ အရင်ပို့ထားတာ နှုတ်/မနှုတ် အရင်ဖြေပါ'); bsMaybePromptDeduct(); return; }
+    const players = await getPlayers(); // akan already sorted to the bottom
+    if (!players.length) { showToast('❌ လူစာရင်းမှာ အကန်အရင်ထည့်ပါ'); return; }
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    const paneTitle = pane === 'over' ? 'အကျွံ' : 'လည်ဂျာ';
+    let picked = '';
+    const m = bsShareModal(
+        '<div class="bs-share-box"><div class="bs-share-title">နံမည်ရွေးပါ · ' + paneTitle + ' · ' + formatMoney(total) + '</div>' +
+        '<div class="bs-share-list">' + players.map((p) =>
+            '<button type="button" class="bs-share-name' + (isAkanPerson(p) ? ' akan' : '') + '" data-name="' + escHtml(p.name) + '">' +
+            escHtml(personOptionLabel(p)) + '</button>').join('') + '</div>' +
+        '<div class="bs-share-btns"><button type="button" class="btn-action" id="bsShareCancel">မပို့ဘူး</button>' +
+        '<button type="button" class="btn-action bs-share-ok" id="bsShareOk" disabled>OK · Viber ပို့မယ်</button></div></div>');
+    m.querySelectorAll('.bs-share-name').forEach((b) => b.addEventListener('click', () => {
+        picked = b.dataset.name || '';
+        m.querySelectorAll('.bs-share-name').forEach((x) => x.classList.toggle('picked', x === b));
+        const ok = document.getElementById('bsShareOk'); if (ok) ok.disabled = !picked;
+    }));
+    const cancel = document.getElementById('bsShareCancel');
+    if (cancel) cancel.addEventListener('click', bsCloseShareModal);
+    const okBtn = document.getElementById('bsShareOk');
+    if (okBtn) okBtn.addEventListener('click', async () => {
+        if (!picked || bsPendingShare) return;
+        bsPendingShare = { pane, name: picked, rows, total, sessionId: bsSessionId || currentSessionId, awaitingReturn: true, prompted: false, ts: Date.now() };
+        bsSavePending();
+        bsCloseShareModal();
+        // Viber first (APK bridge targets com.viber.voip); any failure or
+        // web → the existing system share. Either way the return prompt
+        // fires when the user is back in the app.
+        let sent = false;
+        if (window.DeviceBridge && typeof window.DeviceBridge.shareTextToViber === 'function') {
+            try { sent = !!window.DeviceBridge.shareTextToViber(text); } catch (e) { sent = false; }
+        }
+        if (!sent) {
+            const r = await shareTextBest(text, '📄 ကြီးငယ် ' + paneTitle);
+            // Web Share resolves only after its sheet closes = user is back.
+            // Bridge chooser / copy: prompt on visibility return (copy = now).
+            if (r === 'web' || r === 'cancelled' || r === 'copy') bsMaybePromptDeduct();
+        }
+    });
 };
+
+/** On return to the app: ask once 'နှုတ်မလား?' for the pending share. */
+function bsMaybePromptDeduct() {
+    const p = bsPendingShare;
+    if (!p || !p.awaitingReturn || p.prompted) return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    p.prompted = true; bsSavePending();
+    const paneTitle = p.pane === 'over' ? 'အကျွံ' : 'လည်ဂျာ';
+    const m = bsShareModal(
+        '<div class="bs-share-box"><div class="bs-share-title">' + escHtml(p.name) + ' ကို ' + paneTitle + ' ' + formatMoney(p.total) + ' ပို့ပြီးပြီ</div>' +
+        '<div class="bs-share-q">နှုတ်မလား?</div>' +
+        '<div class="bs-share-btns"><button type="button" class="btn-action" id="bsDeductNo">မနှုတ်ဘူး</button>' +
+        '<button type="button" class="btn-action bs-share-ok" id="bsDeductYes">နှုတ်မယ်</button></div></div>');
+    const no = document.getElementById('bsDeductNo');
+    if (no) no.addEventListener('click', () => { bsPendingShare = null; bsSavePending(); bsCloseShareModal(); showToast('မနှုတ်ပါ'); });
+    const yes = document.getElementById('bsDeductYes');
+    if (yes) yes.addEventListener('click', async () => {
+        const pend = bsPendingShare;
+        bsPendingShare = null; bsSavePending(); bsCloseShareModal(); // clear first: never double-deduct
+        if (pend) await bsRecordAkanDeduct(pend);
+    });
+}
+window.bsMaybePromptDeduct = bsMaybePromptDeduct;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(bsMaybePromptDeduct, 350); });
+window.addEventListener('focus', () => setTimeout(bsMaybePromptDeduct, 350));
+window.addEventListener('pageshow', () => setTimeout(bsMaybePromptDeduct, 350));
+// App was killed while in Viber → pending restored above; ask on load.
+if (bsPendingShare && bsPendingShare.awaitingReturn && !bsPendingShare.prompted) setTimeout(bsMaybePromptDeduct, 1200);
+
+/** Record the deduct: akan rows for the chosen name, sent amounts. */
+async function bsRecordAkanDeduct(p) {
+    try {
+        const lk = await isAgentSessionLocked(p.sessionId).catch(() => ({ locked: false }));
+        if (lk.locked) { showToast('🔒 ' + lk.reason + ' — နှုတ် မရပါ'); return; }
+        const sessRecs = await getSessionRecords(p.sessionId);
+        const batchNo = await getNextBatchNo(p.name, sessRecs);
+        for (const r of p.rows) {
+            await db.put('lottery_records', {
+                id: uid(), session: p.sessionId, number: r.number, amount: r.amount,
+                agent_name: agentName, player_name: p.name, record_type: 'akan',
+                batch_no: batchNo, fromFormula: false, formula_text: '', created: Date.now()
+            });
+        }
+        showToast('✅ ' + p.name + ' အကန်နှုတ်ပြီးပြီ · ' + formatMoney(p.total));
+        renderBigSmall();
+    } catch (e) {
+        console.error('[agent-offline] akan deduct failed', e);
+        showToast('❌ နှုတ်မရပါ: ' + e.message);
+    }
+}
 
 /* ================= LEDGERS (hidden — permanent SECRET-CODE unlock) ================= */
 // Pho Dec 8 (CORRECTED 10:02 — supersedes the 08:32 per-session rule):

@@ -1392,3 +1392,18 @@ table.wtable .w-akan-name { color: #fb923c; font-weight: 700; }
 .bs-pane .voucher-total{flex:0 0 auto;font-size:14px}
 .bs-pane .bs-sheet-actions{flex:0 0 auto;flex-wrap:nowrap}
 .bs-pane .bs-sheet-actions .btn-action{flex:1;min-width:0;padding:10px 2px;font-size:13px;white-space:nowrap}
+
+/* v1.0.68: ကြီးငယ် share name picker + နှုတ်မလား prompt */
+.bs-share-modal{position:fixed;inset:0;z-index:1200;background:rgba(2,6,23,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.bs-share-modal[hidden]{display:none}
+.bs-share-box{width:100%;max-width:420px;max-height:86vh;display:flex;flex-direction:column;background:#0f172a;border:1px solid var(--border);border-radius:14px;padding:16px}
+.bs-share-title{font-weight:800;font-size:16px;color:var(--text);margin-bottom:12px;text-align:center}
+.bs-share-q{font-weight:800;font-size:20px;color:var(--text);text-align:center;margin:8px 0 16px}
+.bs-share-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.bs-share-name{padding:12px;border-radius:10px;border:1px solid var(--border);background:#1e293b;color:var(--text);font-size:16px;font-weight:700;text-align:left;cursor:pointer}
+.bs-share-name.akan{color:#fb923c}
+.bs-share-name.picked{border-color:#38bdf8;background:#0c2a3f}
+.bs-share-btns{display:flex;gap:8px}
+.bs-share-btns .btn-action{flex:1;padding:12px 4px;font-size:15px}
+.bs-share-ok{background:#0369a1;color:#fff}
+.bs-share-ok:disabled{opacity:.45}
