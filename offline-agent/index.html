@@ -62,7 +62,7 @@ window.addEventListener('load', () => {
     <div class="link-card">
         <div class="app-logo">🎯</div>
         <h1 class="app-title">2D Agent Offline</h1>
-        <p class="app-subtitle">v1.0.66 • 📴 Offline</p>
+        <p class="app-subtitle">v1.0.67 • 📴 Offline</p>
         <p class="link-desc">ဖွင့်နေတယ်…</p>
     </div>
 </div>
@@ -305,14 +305,6 @@ window.addEventListener('load', () => {
                  (tap → inline input → ✔ in one go). The အကျွံ section
                  below shows the excess over Limite, as its own list. -->
             <div id="ledgerContent" class="daily-content"></div>
-            <div class="over-section">
-                <div class="over-head">
-                    <span>🔴 အကျွံ</span>
-                    <span id="overLimitLabel" class="muted"></span>
-                    <button class="btn-action" id="overCopyBtn" type="button" onclick="copyOverlimit()">📋 ကူးမယ်</button>
-                </div>
-                <div id="overContent"></div>
-            </div>
         </section>
 
         <!-- ===== SCREEN: DAILY ===== -->
@@ -549,7 +541,7 @@ window.addEventListener('load', () => {
         </div>
         <div class="settings-row">
             <span>App Version</span>
-            <b id="settingsAppVersion">v1.0.66</b>
+            <b id="settingsAppVersion">v1.0.67</b>
         </div>
         <!-- v1.0.4 (Pho Dec 8 11:37): name-change + old ledger-PIN sections
              REMOVED — Settings stays compact. The ledger code is SECRET
@@ -575,7 +567,7 @@ window.addEventListener('load', () => {
 <div id="boardScanPhotoOverlay" class="board-scan-overlay" hidden style="display:none"><button type="button" id="boardScanPhotoClose" class="board-scan-overlay-close" aria-label="ပိတ်">✕</button><img id="boardScanPhotoBig" alt="မူရင်းပုံ"></div>
 <!-- In-page Scan camera modal (above scripts, hidden default) -->
 <div id="scanCamModal" class="scan-cam-modal" hidden style="display:none"><video id="scanCamVideo" autoplay playsinline muted></video><div class="scan-cam-bar"><button type="button" id="scanCamClose" class="scan-cam-close">ပိတ်မည်</button><button type="button" id="scanCamShot" class="scan-cam-shot" disabled>📷 ရိုက်မည်</button></div></div>
-<script type="module" src="app.js?v=66"></script>
+<script type="module" src="app.js?v=67"></script>
 
 <!-- Floating scroll-to-top button -->
 <button id="scrollTopBtn" class="scroll-top" onclick="scrollToTop()" hidden aria-label="အပေါ်တက်">⬆️</button>
